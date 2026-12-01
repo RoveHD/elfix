@@ -3,6 +3,18 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.0.82 — 1. Dezember 2026
+
+- AniWorld lädt wieder: Die Seite ist auf dieselbe Plattform wie das neue S.to
+  umgezogen (neue Adressen ohne „/stream/", Hoster als Auswahlknöpfe, neue
+  Suche). ELFIX erkennt alte und neue Adressen jetzt als dieselbe Folge, liest
+  die Hoster wieder richtig (VOE zuerst) und nutzt für AniWorld denselben
+  Bestätigungs- und Rückfallweg wie bei S.to. Gilt am Rechner und auf Android/TV.
+- Die AniWorld-Suche läuft über die neue Suchseite; gespeicherte Anbieter werden
+  automatisch umgestellt.
+- Bekannt: Alte AniWorld-Filmeinträge (/filme/film-N) gibt es bei AniWorld nicht
+  mehr – Filme stehen jetzt unter Staffel 0 und müssen einmal neu geöffnet werden.
+
 ## 2.0.81 — 26. November 2026
 
 - Der Windows-Player zeigt bei der Watchparty pro Person, ob eine Quelle gesucht,
