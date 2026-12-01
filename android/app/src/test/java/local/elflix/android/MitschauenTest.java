@@ -283,10 +283,25 @@ public class MitschauenTest {
 
     @Test
     public void derSerienteilLaesstFolgeUndBeiwerkWeg() {
-        assertEquals("aniworld.to/anime/stream/naruto",
+        assertEquals("aniworld.to/anime/naruto",
             Mitschauen.serienTeil(BASIS + "/staffel-3/episode-8?hoster=voe"));
-        assertEquals("aniworld.to/anime/stream/naruto", Mitschauen.serienTeil(BASIS + "/"));
+        assertEquals("aniworld.to/anime/naruto", Mitschauen.serienTeil(BASIS + "/"));
         assertEquals("", Mitschauen.serienTeil(null));
+    }
+
+    /**
+     * AniWorld strich im November 2026 das "/stream/" aus dem Pfad; alte
+     * Adressen leiten weiter. Ein Eintrag mit alter Adresse und die geoeffnete
+     * neue Seite sind dieselbe Folge - sonst lud der Hoster nicht.
+     */
+    @Test
+    public void alteUndNeueAniWorldAdresseSindDieselbeFolge() {
+        assertTrue(Mitschauen.gleicheFolge(
+            "https://aniworld.to/anime/stream/naruto/staffel-1/episode-3",
+            "https://aniworld.to/anime/naruto/staffel-1/episode-3"));
+        assertFalse(Mitschauen.gleicheFolge(
+            "https://aniworld.to/anime/stream/naruto/staffel-1/episode-3",
+            "https://aniworld.to/anime/naruto/staffel-1/episode-4"));
     }
 
     /**

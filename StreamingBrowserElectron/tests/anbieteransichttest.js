@@ -90,11 +90,13 @@ async function run() {
   // Vorladung oder fremde Anbieter. Bei Fehlern bleibt die Frist bestehen.
   t = aufbau();
   const c = vm.createContext({ direktAnbieterFallback: t.fallback,
-    isStoProviderLike: provider => provider.id === "sto", episodeIdentity: url => /episode-/.test(url),
+    nutztSerienPlattform: provider => ["sto", "aniworld"].includes(provider.id), episodeIdentity: url => /episode-/.test(url),
     spielerLauf: null });
   vm.runInContext(funktion("direktFallbackStarten"), c);
   const url = t.optionen.url;
-  assert.equal(c.direktFallbackStarten({ id: "aniworld" }, url, t.controller.signal), null);
+  // AniWorld laeuft seit November 2026 auf der Plattform des neuen S.to und
+  // bekommt denselben Rueckfall; ein fremder Anbieter weiterhin nicht.
+  assert.equal(c.direktFallbackStarten({ id: "filmo" }, url, t.controller.signal), null);
   assert.equal(c.direktFallbackStarten({ id: "sto" }, "https://s.to/serie/staffel-1", t.controller.signal), null);
   assert.equal(c.direktFallbackStarten({ id: "sto" }, url, t.controller.signal, { vorladen: true }), null);
   assert.equal(t.zeit.zahl, 0);
@@ -107,7 +109,7 @@ async function run() {
   for (const quelleGefunden of [false, true]) {
     t = aufbau();
     const d = vm.createContext({ direktAnbieterFallback: t.fallback, spielerLauf: null,
-      isStoProviderLike: provider => provider.id === "sto", episodeIdentity: () => true,
+      nutztSerienPlattform: provider => ["sto", "aniworld"].includes(provider.id), episodeIdentity: () => true,
       providerModel: { isHttpUrl: () => true }, watchpartyAdresseFuerProvider: (_provider, adresse) => adresse,
       merkeGeoeffneteFolge() {}, getProviderView: () => ({}), rundenFassungFuer: () => null,
       direktQuelleFuerAnsicht: async () => quelleGefunden

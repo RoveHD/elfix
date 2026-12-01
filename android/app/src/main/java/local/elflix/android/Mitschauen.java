@@ -2555,6 +2555,9 @@ public final class Mitschauen {
             .replaceAll("(?i)/(?:episode|folge)-\\d+.*$", "")
             .replaceAll("^https?://", "")
             .replaceAll("^www\\.", "")
+            // Alte und neue Anbieteradressen sind dieselbe Serie: S.to und
+            // AniWorld haben das "/stream/" aus dem Pfad gestrichen.
+            .replaceAll("/(anime|serie)/stream/", "/$1/")
             .replaceAll("/+$", "");
     }
 

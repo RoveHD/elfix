@@ -16,6 +16,13 @@
 function urlSchluessel(value) {
   try {
     const url = new URL(String(value || ""));
+    // AniWorld: /anime/<titel>/ (seit November 2026) und /anime/stream/<titel>/
+    // sind dieselbe Serie. Der Schluessel bleibt in der alten Form, damit
+    // alles, was schon unter ihm gespeichert ist, weiter gefunden wird.
+    if (url.hostname.toLowerCase().includes("aniworld")
+      && /^\/anime\/(?!stream(?:\/|$))[^/]+/i.test(url.pathname)) {
+      url.pathname = url.pathname.replace(/^\/anime\//i, "/anime/stream/");
+    }
     const pfad = url.pathname
       .replace(/\/(?:staffel|season)-\d+(?:\/(?:episode|folge)-\d+)?\/?$/i, "")
       .replace(/\/+$/, "");

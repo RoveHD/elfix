@@ -33,7 +33,10 @@ function messSkript() {
       const teile = String(pfad || "").split("/").filter(Boolean);
       const marken = ["stream", "serie", "film", "filme", "movie", "movies", "title"];
       for (let index = 0; index < teile.length - 1; index += 1) {
-        if (marken.includes(teile[index].toLowerCase())) return teile[index + 1].toLowerCase();
+        const teil = teile[index].toLowerCase();
+        // AniWorld seit November 2026: /anime/<titel>/ ohne "stream".
+        if (teil === "anime" && teile[index + 1].toLowerCase() !== "stream") return teile[index + 1].toLowerCase();
+        if (marken.includes(teil)) return teile[index + 1].toLowerCase();
       }
       return "";
     };

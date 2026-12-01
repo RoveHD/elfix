@@ -91,7 +91,8 @@ function namen(titel) {
 function serieFinden(index, stand, context) {
   let slug = "";
   try {
-    const match = /\/(?:anime|serie)\/stream\/([^/]+)/i.exec(new URL(context.url).pathname);
+    // Alte Form mit /stream/, neue (AniWorld seit November 2026) ohne.
+    const match = /\/(?:anime|serie)\/(?:stream\/)?([^/]+)/i.exec(new URL(context.url).pathname);
     slug = match ? decodeURIComponent(match[1]) : "";
   } catch { /* A caller can also supply an explicit anime title without a URL. */ }
   const titel = String(stand.titel || "");
@@ -259,7 +260,7 @@ function erstellen(optionen = {}) {
   async function anreichern(stand, context = {}) {
     if (!stand || !Array.isArray(stand.folgen) || !stand.folgen.some(f => Number(f.staffel) > 0)) return stand;
     let anime = context.art === "anime";
-    try { anime ||= /^\/anime\/stream\//i.test(new URL(context.url).pathname); } catch { /* no URL */ }
+    try { anime ||= /^\/anime\//i.test(new URL(context.url).pathname); } catch { /* no URL */ }
     if (!anime) return stand;
     try {
       const index = await lesen("/shows");

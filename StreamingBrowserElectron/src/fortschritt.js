@@ -438,13 +438,18 @@ function episodeIdentity(value) {
     const parts = url.pathname.split("/").filter(Boolean);
     if (!parts.length) return null;
 
-    const markers = ["stream", "serie", "film", "filme", "movie", "movies", "title"];
+    // AniWorld fuehrt seit November 2026 /anime/<titel>/ statt
+    // /anime/stream/<titel>/. Alte Adressen leiten dorthin weiter - beide
+    // Formen nennen dieselbe Folge. Nach "anime" zaehlt deshalb das naechste
+    // Stueck, ausser es ist das alte "stream".
+    const markers = ["anime", "stream", "serie", "film", "filme", "movie", "movies", "title"];
     let mediaSlug = "";
     for (let index = 0; index < parts.length - 1; index += 1) {
-      if (markers.includes(parts[index].toLowerCase())) {
-        mediaSlug = parts[index + 1].toLowerCase();
-        break;
-      }
+      const teil = parts[index].toLowerCase();
+      if (!markers.includes(teil)) continue;
+      if (teil === "anime" && parts[index + 1].toLowerCase() === "stream") continue;
+      mediaSlug = parts[index + 1].toLowerCase();
+      break;
     }
     // S.to fuehrt alte /serie/stream/- und neue /serie/-Adressen parallel.
     // "stream" ist dabei kein Serientitel.
@@ -675,13 +680,17 @@ function mediaSlugFromUrl(value) {
     const parts = new URL(value).pathname.split("/").filter(Boolean);
     for (let index = 0; index < parts.length; index += 1) {
       const part = parts[index].toLowerCase();
-      if (part === "anime" && parts[index + 1]?.toLowerCase() === "stream" && parts[index + 2]) {
-        const slug = parts[index + 2].toLowerCase();
-        const filmIndex = parts.findIndex((item, itemIndex) => itemIndex > index + 2 && /^(?:film|filme|movie|movies)$/i.test(item));
+      // Alte Form /anime/stream/<titel>/, neue (seit November 2026) /anime/<titel>/.
+      const altesAnime = part === "anime" && parts[index + 1]?.toLowerCase() === "stream" && parts[index + 2];
+      const neuesAnime = part === "anime" && parts[index + 1] && parts[index + 1].toLowerCase() !== "stream";
+      if (altesAnime || neuesAnime) {
+        const slugIndex = altesAnime ? index + 2 : index + 1;
+        const slug = parts[slugIndex].toLowerCase();
+        const filmIndex = parts.findIndex((item, itemIndex) => itemIndex > slugIndex && /^(?:film|filme|movie|movies)$/i.test(item));
         if (filmIndex >= 0) {
           return `${slug}:filme:${(parts[filmIndex + 1] || "index").toLowerCase()}`;
         }
-        const filmPart = parts.find((item, itemIndex) => itemIndex > index + 2 && /^(?:film|movie)-\d+$/i.test(item));
+        const filmPart = parts.find((item, itemIndex) => itemIndex > slugIndex && /^(?:film|movie)-\d+$/i.test(item));
         return filmPart ? `${slug}:filme:${filmPart.toLowerCase()}` : slug;
       }
       if ((part === "serie" || part === "series") && parts[index + 1]?.toLowerCase() === "stream" && parts[index + 2]) {

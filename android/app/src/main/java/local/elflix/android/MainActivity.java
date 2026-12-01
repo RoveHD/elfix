@@ -8444,7 +8444,9 @@ public class MainActivity extends Activity {
         String host = hostname == null ? "" : hostname.toLowerCase();
         String name = provider == null || provider.name == null ? "" : provider.name.toLowerCase();
         if (hostUnter(host, "aniworld.to") || name.contains("aniworld")) {
-            return pathName.matches("(?i)^/anime/stream/[^/]+/?$");
+            // /anime/<titel> seit November 2026, /anime/stream/<titel> davor.
+            return pathName.matches("(?i)^/anime/(stream/)?[^/]+/?$")
+                && !pathName.matches("(?i)^/anime/stream/?$");
         }
         if (host.equals("s.to") || host.endsWith(".s.to") || name.equals("s.to") || host.matches("\\d{1,3}(\\.\\d{1,3}){3}")) {
             return pathName.matches("(?i)^/serie/(stream/)?[^/]+/?$");

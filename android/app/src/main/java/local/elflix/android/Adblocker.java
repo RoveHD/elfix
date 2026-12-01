@@ -407,7 +407,9 @@ public final class Adblocker {
             && value.matches(".*(recaptcha|captcha).*")) return true;
 
         if (provider == null || !isFirstParty(host, provider)) return false;
-        if (isStoProvider(provider)) {
+        // AniWorld laeuft seit November 2026 auf derselben Plattform wie S.to:
+        // dieselbe Bestaetigung vor dem Player-Rahmen.
+        if (isStoProvider(provider) || host.contains("aniworld")) {
             return path.matches("(?i).*/(cdn-cgi|ajax|api|captcha|check|verify|verification|challenge|turnstile|prepare|preparation|video|stream|hoster)(/|$).*")
                 || query.matches("(?i).*(turnstile|cf_chl|captcha|verify|verification|challenge|prepare|preparation|hoster).*");
         }

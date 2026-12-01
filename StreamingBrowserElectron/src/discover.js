@@ -843,7 +843,7 @@ function extractCalendarEntries(html) {
     const teile = inhalt.split(/<a\s+href="/i).slice(1);
     for (const teil of teile) {
       const adresse = (teil.match(/^([^"]+)"/) || [])[1] || "";
-      if (!/\/(?:anime|serie)\/stream\//i.test(adresse)) continue;
+      if (!/\/(?:anime|serie)\/(?:stream\/)?[^/]+/i.test(adresse)) continue;
       const titel = entschaerfe((teil.match(/class="seriesTitle"[^>]*>([\s\S]*?)<\/h3>/i) || [])[1] || "");
       if (!titel) continue;
       const folge = (teil.match(/<small>\s*S(\d{1,3})E(\d{1,4})/i) || []);

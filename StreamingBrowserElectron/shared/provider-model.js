@@ -10,7 +10,7 @@ function defaultProviders() {
       id: createId(),
       name: "Aniworld",
       startUrl: "https://aniworld.to/",
-      searchUrl: "https://aniworld.to/search?q={query}",
+      searchUrl: "https://aniworld.to/suche?term={query}",
       logo: "AN",
       enabled: true,
       adblockEnabled: true,
@@ -94,7 +94,7 @@ function isValidProvider(provider) {
 
 function normalizeSearchUrl(template, startUrl) {
   if (!template) return buildProviderSearchTemplate(startUrl);
-  const normalized = normalizeUrl(template);
+  const normalized = alteAniWorldSuche(normalizeUrl(template));
   if (isGoogleSiteSearchTemplate(normalized)) return buildProviderSearchTemplate(startUrl || providerUrlFromGoogleSiteSearch(normalized));
   const literalTemplate = promoteLiteralQueryPlaceholder(normalized);
   if (literalTemplate.includes("{query}")) return literalTemplate;
@@ -185,7 +185,23 @@ function promoteLiteralQueryPlaceholder(value) {
 
 function usesTermSearch(hostname) {
   return /^\d{1,3}(?:\.\d{1,3}){3}$/.test(hostname)
+    || String(hostname || "").toLowerCase().includes("aniworld")
     || ["s.to", "serienstream.to", "serienstream.cx"].some(host => hostname === host || hostname.endsWith(`.${host}`));
+}
+
+// AniWorld zog im November 2026 auf dieselbe Plattform wie das neue S.to:
+// /search?q= leitet auf eine leere /suche ohne Treffer, gesucht wird ueber
+// /suche?term=. Gespeicherte Anbieter tragen noch die alte Vorlage.
+function alteAniWorldSuche(vorlage) {
+  try {
+    const url = new URL(String(vorlage).replace("{query}", "__q__"));
+    if (!url.hostname.toLowerCase().includes("aniworld")) return vorlage;
+    if (url.pathname.replace(/\/+$/, "") !== "/search" || url.searchParams.get("q") !== "__q__"
+      || [...url.searchParams.keys()].length !== 1) return vorlage;
+    return `${url.origin}/suche?term={query}`;
+  } catch {
+    return vorlage;
+  }
 }
 
 module.exports = {

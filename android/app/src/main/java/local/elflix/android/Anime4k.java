@@ -28,7 +28,8 @@ import java.util.regex.Pattern;
 @androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
 final class Anime4k {
     private static final String TAG = "ElfixAnime4k";
-    private static final Pattern ANIME = Pattern.compile("(?i)^/anime/stream/.*");
+    // AniWorld: /anime/stream/... bis November 2026, seither /anime/...
+    private static final Pattern ANIME = Pattern.compile("(?i)^/anime/.*");
 
     private Anime4k() {}
 

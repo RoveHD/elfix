@@ -218,8 +218,13 @@ function hosterlinkScript() {
       // lief Vidmoly, obwohl VOE oben stehen sollte.
       const sprachKnoten = knoten.closest("[data-lang-key], [data-language-label]") || kachel;
       const name = kachel.querySelector("h4, .hoster, .provider-chip__name, [class*='oster']");
+      // Die neue Plattform (S.to, AniWorld seit November 2026) traegt den
+      // Hoster am Knopf selbst: data-provider-name="VOE". Die Kachel drumherum
+      // ist ein schlichtes <li> ohne Angabe - ohne diese Zeile blieb der Name
+      // leer, und die Hoster-Reihenfolge (VOE zuerst) griff nicht.
       const beschriftung = String(
         (zusatz && zusatz.hoster)
+        || knoten.getAttribute("data-provider-name")
         || (name && name.textContent)
         || kachel.getAttribute("data-provider-name")
         || kachel.getAttribute("title")
@@ -258,10 +263,13 @@ function hosterlinkScript() {
       try { nimm(knoten, new URL(ziel, location.href).href); } catch (_) {}
     });
 
-    // Das neue S.to.
+    // Das neue S.to - und AniWorld seit November 2026, dieselbe Plattform.
     document.querySelectorAll("[data-play-url]").forEach((knoten) => {
       const ziel = knoten.getAttribute("data-play-url") || "";
       if (!ziel) return;
+      // "Anbieter" mit data-auto-embed="0" bettet die Seite selbst nicht ein:
+      // ein Verweis nach draussen, keine Quelle fuer den Player.
+      if (knoten.getAttribute("data-auto-embed") === "0") return;
       try { nimm(knoten, new URL(ziel, location.href).href); } catch (_) {}
     });
 

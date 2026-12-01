@@ -61,6 +61,10 @@ function staffelAusPfad(pfad, mediaSlug) {
     if ((teil === "serie" || teil === "stream") && teile[index + 1] && !slug) {
       slug = teile[index + 1].toLowerCase();
     }
+    // AniWorld seit November 2026: /anime/<titel>/ ohne "stream".
+    if (teil === "anime" && teile[index + 1] && teile[index + 1].toLowerCase() !== "stream" && !slug) {
+      slug = teile[index + 1].toLowerCase();
+    }
     const treffer = teil.match(/^(?:staffel|season)-(\d+)$/i);
     if (treffer) staffel = Number(treffer[1]);
   }
@@ -134,6 +138,7 @@ function seitenSkript() {
         if (part === "anime" && parts[index + 1]?.toLowerCase() === "stream" && parts[index + 2]) return parts[index + 2];
         if (part === "serie" && parts[index + 1]?.toLowerCase() === "stream" && parts[index + 2]) return parts[index + 2];
         if ((part === "serie" || part === "stream") && parts[index + 1]) return parts[index + 1];
+        if (part === "anime" && parts[index + 1]) return parts[index + 1];
       }
       return parts.find((part) => !/^(anime|serie|stream|staffel-\\d+|episode-\\d+)$/i.test(part)) || "";
     })().toLowerCase();
@@ -167,6 +172,7 @@ function seitenSkript() {
           if (part === "anime" && parts[index + 1]?.toLowerCase() === "stream" && parts[index + 2]) slug = parts[index + 2].toLowerCase();
           if (part === "serie" && parts[index + 1]?.toLowerCase() === "stream" && parts[index + 2]) slug = parts[index + 2].toLowerCase();
           if ((part === "serie" || part === "stream") && parts[index + 1] && !slug) slug = parts[index + 1].toLowerCase();
+          if (part === "anime" && parts[index + 1] && parts[index + 1].toLowerCase() !== "stream" && !slug) slug = parts[index + 1].toLowerCase();
           const seasonMatch = part.match(/^(?:staffel|season)-(\\d+)$/i);
           if (seasonMatch) season = Number(seasonMatch[1]);
           const episodeMatch = part.match(/^(?:episode|folge)-(\\d+)$/i);
@@ -740,6 +746,7 @@ function uebersichtSkript() {
           return teile[i + 2].toLowerCase();
         }
         if (teil === "stream" && teile[i + 1]) return teile[i + 1].toLowerCase();
+        if (teil === "anime" && naechstes) return naechstes;
       }
       return "";
     })();

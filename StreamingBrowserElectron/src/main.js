@@ -4368,7 +4368,10 @@ async function readNextEpisodeLink(view) {
       const teile = String(pfad || "").split("/").filter(Boolean);
       const marken = ["stream", "serie", "film", "filme", "movie", "movies", "title"];
       for (let index = 0; index < teile.length - 1; index += 1) {
-        if (marken.includes(teile[index].toLowerCase())) return teile[index + 1].toLowerCase();
+        const teil = teile[index].toLowerCase();
+        // AniWorld seit November 2026: /anime/<titel>/ ohne "stream".
+        if (teil === "anime" && teile[index + 1].toLowerCase() !== "stream") return teile[index + 1].toLowerCase();
+        if (marken.includes(teil)) return teile[index + 1].toLowerCase();
       }
       return "";
     };
@@ -6132,11 +6135,23 @@ function isChallengeOrVerificationUrl(url, provider) {
   if (!provider) return false;
   const isProviderAlias = isProviderFirstParty(parsed.hostname, provider);
   if (!isProviderAlias) return false;
-  if (isStoProviderLike(provider)) {
+  if (nutztSerienPlattform(provider)) {
     return /\/(?:cdn-cgi|ajax|api|captcha|check|verify|verification|challenge|turnstile|prepare|preparation|video|stream|hoster)(?:\/|$)/i.test(pathName)
       || /(?:turnstile|cf_chl|captcha|verify|verification|challenge|prepare|preparation|hoster)/i.test(parsed.search);
   }
   return /\/(?:cdn-cgi|captcha|check|verify|verification|challenge|turnstile)(?:\/|$)/i.test(pathName);
+}
+
+/**
+ * Laeuft dieser Anbieter auf der Plattform des neuen S.to?
+ *
+ * AniWorld ist im November 2026 auf dieselbe Plattform umgezogen: Hoster als
+ * data-play-url="/r?t=...", Bestaetigungsdialog vor dem Player-Rahmen,
+ * /suche?term=. Alles, was fuer S.to an diesem Ablauf haengt (Bestaetigung
+ * zeigen, Anbieterseite als Rueckfall), gilt deshalb fuer beide.
+ */
+function nutztSerienPlattform(provider) {
+  return isStoProviderLike(provider) || isAniWorldProvider(provider);
 }
 
 function isStoProviderLike(provider) {
@@ -10272,7 +10287,7 @@ function anbieterQuelleBeobachten(view, episodeUrl, wunschLesen = null) {
 }
 
 function direktFallbackStarten(provider, url, signal, optionen = {}) {
-  if (!isStoProviderLike(provider) || !episodeIdentity(url) || optionen.vorladen) return null;
+  if (!nutztSerienPlattform(provider) || !episodeIdentity(url) || optionen.vorladen) return null;
   return direktAnbieterFallback.starten({ provider, url, signal,
     optionen,
     unterdrueckt: Boolean(optionen.anbieterFortsetzung),
@@ -11101,7 +11116,7 @@ function spielerUpscalingAnimation() {
   if (!spielerLauf) return false;
   if (typeof spielerLauf.upscalingAnimation === "boolean") return spielerLauf.upscalingAnimation;
   let animation = false;
-  try { animation = /^\/anime\/stream\//i.test(new URL(spielerLauf.url || "").pathname); } catch { /* keine Folge */ }
+  try { animation = /^\/anime\//i.test(new URL(spielerLauf.url || "").pathname); } catch { /* keine Folge */ }
   if (!animation) {
     try {
       const titel = cleanBaseMediaTitle(spielerLauf.titel || "", spielerLauf.url);
@@ -16502,7 +16517,8 @@ function isKnownContentPath(pathName, hostname, provider) {
   const host = String(hostname || "").toLowerCase();
   const name = String(provider?.name || "").toLowerCase();
   if (host.includes("aniworld") || name.includes("aniworld")) {
-    return /^\/anime\/stream\/[^/]+\/?$/i.test(pathName);
+    // Neue Form /anime/<titel> (seit November 2026) und alte /anime/stream/<titel>.
+    return /^\/anime\/(?:stream\/)?[^/]+\/?$/i.test(pathName) && !/^\/anime\/stream\/?$/i.test(pathName);
   }
   if (host === "s.to" || host.endsWith(".s.to") || name === "s.to" || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) {
     return /^\/serie\/(?:stream\/)?[^/]+\/?$/i.test(pathName);
@@ -17167,7 +17183,7 @@ function aniWorldSeriesPageUrlFromFavoriteUrl(value) {
     const url = new URL(value);
     const slug = aniWorldMediaSlugFromUrl(url.href);
     if (!slug) return url.href;
-    url.pathname = `/anime/stream/${slug}`;
+    url.pathname = `/anime/${slug}`;
     url.search = "";
     url.hash = "";
     return url.href;
@@ -17182,6 +17198,7 @@ function aniWorldMediaSlugFromUrl(value) {
     for (let index = 0; index < parts.length; index += 1) {
       const part = parts[index].toLowerCase();
       if (part === "anime" && parts[index + 1]?.toLowerCase() === "stream" && parts[index + 2]) return parts[index + 2].toLowerCase();
+      if (part === "anime" && parts[index + 1]) return parts[index + 1].toLowerCase();
       if (part === "stream" && parts[index + 1]) return parts[index + 1].toLowerCase();
     }
     return "";

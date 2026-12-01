@@ -69,6 +69,13 @@ public final class Provider {
         if (searchUrl == null || searchUrl.trim().isEmpty() || isGoogleSiteSearch(searchUrl)) {
             return providerSearchTemplate(startUrl);
         }
+        // AniWorld zog im November 2026 auf die Plattform des neuen S.to:
+        // /search?q= landet auf einer leeren /suche, gesucht wird ueber
+        // /suche?term=. Gespeicherte Anbieter tragen noch die alte Vorlage.
+        String alteAniWorldSuche = "(?i)^(https?://[^/]*aniworld[^/]*)/search/?\\?q=\\{query\\}$";
+        if (searchUrl.matches(alteAniWorldSuche)) {
+            return searchUrl.replaceFirst(alteAniWorldSuche, "$1/suche?term={query}");
+        }
         String promoted = searchUrl.replaceFirst("([?&][^=&#]+=)(test|dragonball)(?=(&|#|$))", "$1{query}");
         if (promoted.contains("{query}")) return promoted;
         return providerSearchTemplate(startUrl);
@@ -86,6 +93,7 @@ public final class Provider {
     }
 
     private static boolean usesTermSearch(String host) {
-        return host.matches("\\d{1,3}(\\.\\d{1,3}){3}") || host.equals("s.to") || host.endsWith(".s.to");
+        return host.matches("\\d{1,3}(\\.\\d{1,3}){3}") || host.equals("s.to") || host.endsWith(".s.to")
+            || host.toLowerCase().contains("aniworld");
     }
 }

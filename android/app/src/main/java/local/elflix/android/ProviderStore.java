@@ -131,7 +131,7 @@ public final class ProviderStore {
         fallback.id = "aniworld";
         fallback.name = "Aniworld";
         fallback.startUrl = "https://aniworld.to/";
-        fallback.searchUrl = "https://aniworld.to/search?q={query}";
+        fallback.searchUrl = "https://aniworld.to/suche?term={query}";
         fallback.logo = "AN";
         fallback.enabled = true;
         fallback.adblockEnabled = true;
