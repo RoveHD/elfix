@@ -20,7 +20,7 @@ const room = "sto-probe";
 const providers = [{ id: "sto", name: "S.to", startUrl: "https://serienstream.to/" }];
 function kontext(url = folge("http://186.2.175.5")) {
   const c = vm.createContext({
-    URL, taste, episodeIdentity: fortschritt.episodeIdentity,
+    URL, taste, episodeIdentity: fortschritt.episodeIdentity, folgenadresse: require("../shared/folgenadresse"),
     enabledProviders: () => providers,
     youtube: { videoKennung: () => null }, youtubeModusGiltFuer: () => false,
     activeFavoriteId: "party", favorites: [{ id: "party", watchpartyRoom: room, url }],

@@ -1080,6 +1080,7 @@ function bindEvents() {
   document.querySelector("#updateFiltersButton").addEventListener("click", updateFilters);
   document.querySelector("#clearCacheButton").addEventListener("click", () => api.clearCache());
   document.querySelector("#openDataFolderButton").addEventListener("click", () => api.openDataFolder());
+  document.querySelector("#exportFehlerberichtButton")?.addEventListener("click", fehlerberichtExportieren);
   document.querySelector("#exportBackupButton").addEventListener("click", sicherungErstellen);
   document.querySelector("#importBackupButton").addEventListener("click", sicherungEinlesen);
   document.querySelector("#resetSettingsButton").addEventListener("click", resetAllSettings);
@@ -3863,8 +3864,66 @@ function watchpartyCard(item) {
     aktionen.append(entfernen);
   }
 
+  // Was in dieser Runde passiert ist - nur fuer den, der den Titel eingestellt
+  // hat. Das Relay prueft das ebenfalls.
+  if (item.mine && item.joined) {
+    const verlauf = document.createElement("button");
+    verlauf.type = "button";
+    verlauf.className = "text-action";
+    verlauf.textContent = "Verlauf";
+    verlauf.title = "Wer hat wann pausiert, gewechselt, gestartet - laut Relay";
+    verlauf.addEventListener("click", async (event) => {
+      event.stopPropagation();
+      if (verlauf.disabled) return;
+      verlauf.disabled = true;
+      try {
+        await raumverlaufZeigen(item);
+      } finally {
+        verlauf.disabled = false;
+      }
+    });
+    aktionen.append(verlauf);
+  }
+
   card.append(aktionen);
   return card;
+}
+
+/**
+ * Der Verlauf einer Runde in einem schlichten Kasten. Er ist zum Lesen da,
+ * nicht zum Bedienen: neueste Zeile unten, wie in einem Protokoll.
+ */
+async function raumverlaufZeigen(item) {
+  const antwort = await api.getWatchpartyVerlauf?.(item.key, item.room).catch(() => null);
+  if (!antwort?.ok) {
+    showToast(antwort?.fehler === "keine-antwort"
+      ? "Das Relay kennt den Verlauf noch nicht - es muss aktualisiert werden"
+      : antwort?.fehler === "nur-ersteller"
+        ? "Den Verlauf sieht nur, wer den Titel eingestellt hat"
+        : "Der Verlauf ist gerade nicht abrufbar");
+    return;
+  }
+  const dialog = document.createElement("dialog");
+  dialog.className = "raumverlauf-dialog";
+  const kopf = document.createElement("h3");
+  kopf.textContent = `Verlauf · ${antwort.title || item.title}`;
+  const hinweis = document.createElement("p");
+  hinweis.textContent = antwort.zeilen.length
+    ? `${antwort.zeilen.length} Ereignisse laut Relay, neueste unten. Der Verlauf beginnt mit dem letzten Neustart des Relays.`
+    : "Noch nichts - der Verlauf beginnt mit dem letzten Neustart des Relays.";
+  const liste = document.createElement("pre");
+  liste.className = "raumverlauf-liste";
+  liste.textContent = antwort.zeilen.join("\n");
+  const schliessen = document.createElement("button");
+  schliessen.type = "button";
+  schliessen.className = "secondary-action";
+  schliessen.textContent = "Schließen";
+  schliessen.addEventListener("click", () => dialog.close());
+  dialog.addEventListener("close", () => dialog.remove());
+  dialog.append(kopf, hinweis, liste, schliessen);
+  document.body.append(dialog);
+  dialog.showModal();
+  liste.scrollTop = liste.scrollHeight;
 }
 
 async function showHistory() {
@@ -9172,6 +9231,20 @@ function isUpdateBusy() {
 // Die Rueckfrage vor dem Einlesen stellt der Hauptprozess - er kennt den Inhalt
 // der Datei und kann sagen, was drinsteckt. Hier bleibt nur, das Ergebnis zu
 // melden und die Ansicht neu zu bauen.
+async function fehlerberichtExportieren() {
+  const knopf = document.querySelector("#exportFehlerberichtButton");
+  if (knopf) knopf.disabled = true;
+  try {
+    const ergebnis = await api.exportFehlerbericht?.().catch(() => null);
+    if (ergebnis?.abgebrochen) return;
+    showToast(ergebnis?.ok
+      ? `Fehlerbericht gespeichert (${Math.max(1, Math.round(ergebnis.bytes / 1024))} KB)`
+      : "Der Fehlerbericht konnte nicht gespeichert werden");
+  } finally {
+    if (knopf) knopf.disabled = false;
+  }
+}
+
 async function sicherungErstellen() {
   const ergebnis = await api.exportBackup?.().catch(() => null);
   if (!ergebnis?.saved) {

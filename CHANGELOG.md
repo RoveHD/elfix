@@ -3,6 +3,36 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.0.83 — 2. Dezember 2026
+
+- Filme auf AniWorld und S.to verschieben die Serie nicht mehr: Auf der neuen
+  Plattform stehen Filme unter „Staffel 0“, und ELFIX hielt sie bisher für eine
+  Folge der Serie – wer einen Film schaute, verlor damit den Stand der Serie.
+  Filme haben jetzt wieder ihren eigenen Eintrag. Alte Filmeinträge
+  (/filme/film-N, die bei AniWorld ins Leere führten) werden automatisch auf
+  die neue Adresse umgestellt. Gilt am Rechner und auf Android/TV.
+- Die Intro-Erkennung nutzt die neue Schnittstelle von TheIntroDB (v4), bevor
+  die alte abgeschaltet wird. Widersprechen sich Rückblick und Opening, gewinnt
+  das Opening.
+- AniWorld-Suchen sind schneller: Die alte Schnellsuche, die es nicht mehr gibt,
+  wird nach der ersten Fehlanzeige für einige Stunden übersprungen.
+- Nutzerdaten werden sicher geschrieben: Ein Absturz oder voller Datenträger
+  kann Mediathek, Einstellungen und Watchpartys nicht mehr halb überschreiben.
+  Ist eine Datei doch beschädigt, stellt ELFIX sie aus der letzten Sicherung
+  wieder her und sagt Bescheid.
+- Android/TV: Jede Fortschrittsmeldung bewegt nur noch den geänderten Eintrag
+  statt des ganzen Bestands – deutlich weniger Arbeit während der Wiedergabe.
+- Fehlerbericht: Unter „Über ELFIX“ lässt sich am Rechner und auf Android ein
+  Bericht mit den letzten Protokollen erstellen (Schlüssel und Adresszeichen
+  werden geschwärzt). Der Rechner führt dafür ein rollendes Protokoll.
+- Watchparty: Wer einen Raum erstellt hat, kann dessen Verlauf ansehen (wer
+  wann beigetreten ist, Starts, Pausen, Folgenwechsel). Dafür muss auch das
+  Watchparty-Relay aktualisiert werden.
+- Der Verlauf in der Mediathek erkennt die neuen AniWorld-Adressen.
+- Sicherheit: Electron 45.6.0 (Chromium-Sicherheitskorrekturen). Im
+  Watchparty-Relay ist eine Lücke in `ws` geschlossen, über die sich der Server
+  lahmlegen ließ – das Relay bitte aktualisieren.
+
 ## 2.0.82 — 1. Dezember 2026
 
 - AniWorld lädt wieder: Die Seite ist auf dieselbe Plattform wie das neue S.to

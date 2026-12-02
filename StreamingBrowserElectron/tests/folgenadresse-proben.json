@@ -1,0 +1,26 @@
+{
+  "zweck": "Dieselben Faelle fuer shared/folgenadresse.js (tests/folgenadressetest.js) und Folgenadresse.java (FolgenadresseTest). filmUmzug ist die neue Adresse eines Films in alter Form, sonst leer; werk ist folgenadresse.werk (leer heisst: keine s.to- oder AniWorld-Adresse; fortschritt.mediaSlugFromUrl faellt dann auf die allgemeine Regel zurueck).",
+  "proben": [
+    { "adresse": "https://aniworld.to/anime/stream/black-clover/filme/film-1", "filmUmzug": "https://aniworld.to/anime/black-clover/staffel-0/episode-1", "werk": "black-clover:filme:film-1" },
+    { "adresse": "https://aniworld.to/anime/black-clover/filme/film-1", "filmUmzug": "https://aniworld.to/anime/black-clover/staffel-0/episode-1", "werk": "black-clover:filme:film-1" },
+    { "adresse": "https://aniworld.to/anime/black-clover/staffel-0/episode-1", "filmUmzug": "", "werk": "black-clover:filme:film-1" },
+    { "adresse": "https://aniworld.to/anime/stream/one-piece/filme/film-34", "filmUmzug": "https://aniworld.to/anime/one-piece/staffel-0/episode-34", "werk": "one-piece:filme:film-34" },
+    { "adresse": "https://www.aniworld.to/anime/stream/Bleach/filme/film-3/", "filmUmzug": "https://www.aniworld.to/anime/bleach/staffel-0/episode-3", "werk": "bleach:filme:film-3" },
+    { "adresse": "https://aniworld.to/anime/stream/bleach/filme/film-3?x=1#oben", "filmUmzug": "https://aniworld.to/anime/bleach/staffel-0/episode-3?x=1#oben", "werk": "bleach:filme:film-3" },
+    { "adresse": "https://aniworld.to/anime/stream/bleach/filme", "filmUmzug": "", "werk": "bleach:filme:index" },
+    { "adresse": "https://aniworld.to/anime/bleach/staffel-0", "filmUmzug": "", "werk": "bleach:filme:index" },
+    { "adresse": "https://aniworld.to/anime/stream/bleach/filme/film-0", "filmUmzug": "", "werk": "bleach:filme:index" },
+    { "adresse": "https://aniworld.to/anime/stream/bleach/staffel-1/episode-1", "filmUmzug": "", "werk": "bleach" },
+    { "adresse": "https://aniworld.to/anime/bleach/staffel-7/episode-13", "filmUmzug": "", "werk": "bleach" },
+    { "adresse": "https://aniworld.to/anime/bleach", "filmUmzug": "", "werk": "bleach" },
+    { "adresse": "https://serienstream.to/serie/stream/futurama/filme/film-2", "filmUmzug": "https://serienstream.to/serie/futurama/staffel-0/episode-2", "werk": "futurama:filme:film-2" },
+    { "adresse": "https://s.to/serie/futurama/staffel-0/episode-2", "filmUmzug": "", "werk": "futurama:filme:film-2" },
+    { "adresse": "http://186.2.175.5/serie/stream/loki/filme/film-1", "filmUmzug": "http://186.2.175.5/serie/loki/staffel-0/episode-1", "werk": "loki:filme:film-1" },
+    { "adresse": "https://s.to/serie/stream/loki/staffel-2/episode-4", "filmUmzug": "", "werk": "loki" },
+    { "adresse": "https://serienstream.to.example/serie/stream/loki/filme/film-1", "filmUmzug": "", "werk": "" },
+    { "adresse": "https://aniworld.to/serie/stream/loki/filme/film-1", "filmUmzug": "", "werk": "" },
+    { "adresse": "https://s.to/anime/stream/naruto/filme/film-1", "filmUmzug": "", "werk": "" },
+    { "adresse": "https://filmo.to/movies/irgendwas", "filmUmzug": "", "werk": "" },
+    { "adresse": "kaputt", "filmUmzug": "", "werk": "" }
+  ]
+}

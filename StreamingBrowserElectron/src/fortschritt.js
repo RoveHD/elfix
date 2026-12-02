@@ -27,6 +27,8 @@
  */
 
 const providerModel = require("../shared/provider-model");
+// Welche Plattform, Reihe, Staffel, Folge, welcher Film: steht dort, einmal.
+const folgenadresse = require("../shared/folgenadresse");
 const youtube = require("./youtube");
 
 // Ab diesem Anteil gilt eine Folge als durchgeschaut - allein reicht das aber
@@ -208,6 +210,7 @@ function mediaTypeForProgressUrl(url, typeHint = "") {
 }
 
 function isExplicitFilmUrl(value) {
+  if (folgenadresse.lesen(value)?.filme) return true;
   try {
     const parts = new URL(value).pathname.split("/").filter(Boolean).map((part) => part.toLowerCase());
     return parts.some((part) => ["film", "filme", "movie", "movies"].includes(part) || /^(?:film|movie)-\d+$/.test(part));
@@ -433,6 +436,22 @@ function favoriteProgressTargetLabel(url) {
 }
 
 function episodeIdentity(value) {
+  // s.to und AniWorld: das Modul kennt alte und neue Formen. Ein Film hat
+  // keine Folge - auch nicht als staffel-0/episode-N, sonst landete er als
+  // "Staffel 0" auf dem Serieneintrag und verschoebe dessen Stand.
+  const plattform = folgenadresse.lesen(value);
+  if (plattform) {
+    if (plattform.filme || !plattform.folge) return null;
+    try {
+      return {
+        key: `${serienHost(new URL(value))}:${plattform.slug}`,
+        season: plattform.staffel || 0,
+        episode: plattform.folge
+      };
+    } catch {
+      return null;
+    }
+  }
   try {
     const url = new URL(value);
     const parts = url.pathname.split("/").filter(Boolean);
@@ -487,10 +506,7 @@ function episodeIdentity(value) {
 // Anbietern sind zwei Eintraege mit zwei Staenden, und "attack-on-titan" auf
 // s.to ist nicht der Eintrag von aniworld.to.
 function serienHost(url) {
-  const host = stripWww(url.hostname);
-  const sto = ["s.to", "serienstream.to", "serienstream.cx"]
-    .some((alias) => host === alias || host.endsWith(`.${alias}`)) || host === "186.2.175.5";
-  return sto && /^\/serie\//i.test(url.pathname) ? "s.to" : host;
+  return folgenadresse.lesen(url.href)?.plattform === "s.to" ? "s.to" : stripWww(url.hostname);
 }
 
 function serienKennungAusUrl(value) {
@@ -665,6 +681,9 @@ function isCompletedProgress(value) {
 }
 
 function inferMediaType(value) {
+  // s.to und AniWorld: staffel-0 ist der Filmbereich, nicht die Serie.
+  const plattform = folgenadresse.lesen(value);
+  if (plattform) return plattform.filme ? "film" : "serie";
   try {
     const parts = new URL(value).pathname.split("/").map((part) => part.toLowerCase());
     if (parts.some((part) => ["film", "filme", "movie", "movies"].includes(part))) return "film";
@@ -676,6 +695,9 @@ function inferMediaType(value) {
 }
 
 function mediaSlugFromUrl(value) {
+  // s.to und AniWorld: Reihe, oder Reihe mit Film (alte und neue Form gleich).
+  const werk = folgenadresse.werk(value);
+  if (werk) return werk;
   try {
     const parts = new URL(value).pathname.split("/").filter(Boolean);
     for (let index = 0; index < parts.length; index += 1) {

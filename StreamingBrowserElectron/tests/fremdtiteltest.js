@@ -72,6 +72,7 @@ function buehne(zustand = {}) {
     Array, Boolean, Map, Number, Object, Promise, Set, String, RegExp,
     setTimeout, clearTimeout, encodeURIComponent, AbortSignal,
     metadatenModul,
+    schnellsuche: require("../src/schnellsuche"),
     protokoll,
     trifft: zustand.trifft || (() => false),
     metadatenClient: () => {

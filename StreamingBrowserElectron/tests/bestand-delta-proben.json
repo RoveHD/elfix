@@ -1,0 +1,308 @@
+{
+  "hoechstens": 600,
+  "proben": [
+    {
+      "name": "an Ort und Stelle",
+      "vorher": [
+        {
+          "id": "a",
+          "t": 1
+        },
+        {
+          "id": "b",
+          "t": 2
+        },
+        {
+          "id": "c",
+          "t": 3
+        },
+        {
+          "id": "d",
+          "t": 4
+        }
+      ],
+      "aenderung": {
+        "eintrag": {
+          "id": "c",
+          "t": 30
+        },
+        "neu": false,
+        "vorn": false
+      },
+      "nachher": [
+        {
+          "id": "a",
+          "t": 1
+        },
+        {
+          "id": "b",
+          "t": 2
+        },
+        {
+          "id": "c",
+          "t": 30
+        },
+        {
+          "id": "d",
+          "t": 4
+        }
+      ]
+    },
+    {
+      "name": "nach vorn",
+      "vorher": [
+        {
+          "id": "a",
+          "t": 1
+        },
+        {
+          "id": "b",
+          "t": 2
+        },
+        {
+          "id": "c",
+          "t": 3
+        },
+        {
+          "id": "d",
+          "t": 4
+        }
+      ],
+      "aenderung": {
+        "eintrag": {
+          "id": "c",
+          "t": 31
+        },
+        "neu": false,
+        "vorn": true
+      },
+      "nachher": [
+        {
+          "id": "c",
+          "t": 31
+        },
+        {
+          "id": "a",
+          "t": 1
+        },
+        {
+          "id": "b",
+          "t": 2
+        },
+        {
+          "id": "d",
+          "t": 4
+        }
+      ]
+    },
+    {
+      "name": "schon vorn",
+      "vorher": [
+        {
+          "id": "a",
+          "t": 1
+        },
+        {
+          "id": "b",
+          "t": 2
+        },
+        {
+          "id": "c",
+          "t": 3
+        },
+        {
+          "id": "d",
+          "t": 4
+        }
+      ],
+      "aenderung": {
+        "eintrag": {
+          "id": "a",
+          "t": 10
+        },
+        "neu": false,
+        "vorn": false
+      },
+      "nachher": [
+        {
+          "id": "a",
+          "t": 10
+        },
+        {
+          "id": "b",
+          "t": 2
+        },
+        {
+          "id": "c",
+          "t": 3
+        },
+        {
+          "id": "d",
+          "t": 4
+        }
+      ]
+    },
+    {
+      "name": "neu",
+      "vorher": [
+        {
+          "id": "a",
+          "t": 1
+        },
+        {
+          "id": "b",
+          "t": 2
+        },
+        {
+          "id": "c",
+          "t": 3
+        },
+        {
+          "id": "d",
+          "t": 4
+        }
+      ],
+      "aenderung": {
+        "eintrag": {
+          "id": "n",
+          "t": 9
+        },
+        "neu": true,
+        "vorn": true
+      },
+      "nachher": [
+        {
+          "id": "n",
+          "t": 9
+        },
+        {
+          "id": "a",
+          "t": 1
+        },
+        {
+          "id": "b",
+          "t": 2
+        },
+        {
+          "id": "c",
+          "t": 3
+        },
+        {
+          "id": "d",
+          "t": 4
+        }
+      ]
+    },
+    {
+      "name": "neu an der Obergrenze",
+      "vorher": {
+        "fuellen": 600
+      },
+      "aenderung": {
+        "eintrag": {
+          "id": "n"
+        },
+        "neu": true,
+        "vorn": true
+      },
+      "nachher": {
+        "anzahl": 600,
+        "erste": "n",
+        "letzte": "v598"
+      }
+    },
+    {
+      "name": "unbekannte Kennung ohne neu",
+      "vorher": [
+        {
+          "id": "a",
+          "t": 1
+        },
+        {
+          "id": "b",
+          "t": 2
+        },
+        {
+          "id": "c",
+          "t": 3
+        },
+        {
+          "id": "d",
+          "t": 4
+        }
+      ],
+      "aenderung": {
+        "eintrag": {
+          "id": "x"
+        },
+        "neu": false,
+        "vorn": false
+      },
+      "nachher": [
+        {
+          "id": "x"
+        },
+        {
+          "id": "a",
+          "t": 1
+        },
+        {
+          "id": "b",
+          "t": 2
+        },
+        {
+          "id": "c",
+          "t": 3
+        },
+        {
+          "id": "d",
+          "t": 4
+        }
+      ]
+    },
+    {
+      "name": "ohne Eintrag",
+      "vorher": [
+        {
+          "id": "a",
+          "t": 1
+        },
+        {
+          "id": "b",
+          "t": 2
+        },
+        {
+          "id": "c",
+          "t": 3
+        },
+        {
+          "id": "d",
+          "t": 4
+        }
+      ],
+      "aenderung": {
+        "eintrag": null,
+        "neu": false,
+        "vorn": false
+      },
+      "nachher": [
+        {
+          "id": "a",
+          "t": 1
+        },
+        {
+          "id": "b",
+          "t": 2
+        },
+        {
+          "id": "c",
+          "t": 3
+        },
+        {
+          "id": "d",
+          "t": 4
+        }
+      ]
+    }
+  ]
+}

@@ -58,6 +58,13 @@ OHNE_RELAY.push("spielerchatzustandtest");
 OHNE_RELAY.push("watchpartypersistenztest");
 OHNE_RELAY.push("relikttest");
 OHNE_RELAY.push("aniworldplattformtest");
+OHNE_RELAY.push("protokolltest");
+OHNE_RELAY.push("fehlerberichttest");
+OHNE_RELAY.push("ablagetest");
+OHNE_RELAY.push("nutzerdatentest");
+OHNE_RELAY.push("bestanddeltatest");
+OHNE_RELAY.push("schnellsuchetest");
+OHNE_RELAY.push("folgenadressetest");
 OHNE_RELAY.push("youtubestarttest");
 OHNE_RELAY.push("youtubeteilnehmeranbindungtest");
 OHNE_RELAY.push("sponsorblockpartytest");
@@ -118,6 +125,7 @@ MIT_RELAY.push("barrierstarttest");
 MIT_RELAY.push("folgenrueckfalltest");
 MIT_RELAY.push("relayepisodecatchuptest");
 MIT_RELAY.push("folgenendetest");
+MIT_RELAY.push("raumverlauftest");
 MIT_RELAY.push("introskiptest");
 MIT_RELAY.push("rundenzustandtest");
 MIT_RELAY.push("mitgliederaufraeumtest");
@@ -263,7 +271,7 @@ async function warteAufStille(port, frist) {
     const echteIdentitaetsUndBarriereTests = new Set([
       "relayidentitytest", "mitschauentest", "direktpartytest", "watchpartymatrixtest",
       "barrierleavetest", "barrierstarttest", "mitgliederaufraeumtest",
-      "folgenrueckfalltest", "relayepisodecatchuptest", "folgenendetest",
+      "folgenrueckfalltest", "relayepisodecatchuptest", "folgenendetest", "raumverlauftest",
       "rundenzustandtest", "watchpartystodreipctest"
     ]);
     if (!echteIdentitaetsUndBarriereTests.has(datei)) {

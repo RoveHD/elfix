@@ -1335,6 +1335,7 @@
             <div class="settings-section-grid">
               <button class="soft-action settings-action-card" id="clearCacheButton">Zwischenspeicher leeren<span>Löscht Cache und Website-Daten. Logins bleiben, Watchlist und Anbieter auch.</span></button>
               <button class="soft-action settings-action-card" id="openDataFolderButton">Datenordner öffnen<span>Zeigt im Explorer, wo ELFIX Einstellungen und Watchlist speichert.</span></button>
+              <button class="soft-action settings-action-card" id="exportFehlerberichtButton">Fehlerbericht exportieren<span>Speichert Protokoll, Media-Diagnose und den Verlauf deiner Watchpartys als Textdatei. Schlüssel und Tokens werden vorher entfernt.</span></button>
               <button class="soft-action settings-action-card" id="resetSettingsButton">Einstellungen zurücksetzen<span>Setzt Aussehen und Optionen auf Standard. Anbieter und Watchlist bleiben erhalten.</span></button>
               <button class="danger-action settings-action-card" id="resetDataButton">Alles löschen<span>Entfernt auch Anbieter, Watchlist und Verlauf. Nicht rückgängig zu machen.</span></button>
             </div>
@@ -1483,6 +1484,8 @@
   <!-- Die Regeln des persoenlichen Verlaufs. Dasselbe Modul laesst sich
        im Hauptprozess und in den Pruefungen laden - die Oberflaeche
        rechnet damit nicht anders als der Rest. -->
+  <!-- Wie s.to- und AniWorld-Adressen gebaut sind; verlauf.js fragt es. -->
+  <script src="../../shared/folgenadresse.js"></script>
   <script src="../../shared/verlauf.js"></script>
 <script src="./ui-sounds.js"></script>
 <script src="./appearance-preview.js"></script>

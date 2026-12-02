@@ -29,7 +29,7 @@ function buehne() {
     setBackgroundColor() {}
   }
   const c = vm.createContext({
-    console: { log() {} }, URL, providerModel, umzug,
+    console: { log() {} }, URL, providerModel, umzug, folgenadresse: require("../shared/folgenadresse"),
     stripWww: fortschritt.stripWww, isAllowedResultHost: fortschritt.isAllowedResultHost,
     normalizeFavoriteUrl: fortschritt.normalizeFavoriteUrl,
     WebContentsView: View, browserSession: {}, VIEW_BACKGROUND_COLOR: "#000",
@@ -105,6 +105,11 @@ function gesperrt(view, url) {
   const c = vm.createContext({ providerModel, PROVIDER_FILE: "mock", fs: { readFileSync() {
     if (datei === undefined) throw Error("ENOENT"); return datei;
   } } });
+  // Wie nutzerdatenLesen in main.js (src/ablage.js), nur ohne Sicherung:
+  // fehlend oder unlesbar heisst Ersatz.
+  c.nutzerdatenLesen = (pfad, _teil, ersatz) => {
+    try { return JSON.parse(c.fs.readFileSync(pfad)); } catch { return ersatz; }
+  };
   vm.runInContext(funktion("loadProviders"), c);
   assert.equal(c.loadProviders().length, 0);
   for (datei of [undefined, "broken json", "null", "{}", '[{"name":"ungueltig"}]']) {

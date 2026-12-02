@@ -128,6 +128,17 @@ public final class Bestand {
     private Runnable geraeteFortsetzung;
     /** Aendert sich bei jeder dauerhaften Mutation, auch bei einem Geraeteabgleich. */
     private long bestandRevision;
+    /**
+     * Welcher Stand der Liste im Kern liegt (bestand-bruecke.js) - und zu
+     * welcher {@link #bestandRevision} er gehoert. Stimmt beides, geht eine
+     * Fortschrittsmeldung ohne die ganze Liste hinaus. Jede andere Aenderung
+     * zaehlt die Revision hoch und schickt damit beim naechsten Mal die Liste mit.
+     */
+    /** Die Obergrenze, die medienStandVerbuchen beim Anlegen setzt (bestand-bruecke.HOECHSTENS). */
+    static final int HOECHSTENS_EINTRAEGE = 600;
+    private String kernStand;
+    private long kernStandRevision = -1;
+    private long kernStandZaehler;
 
     private static final class FortschrittsMeldung {
         final Provider provider;
@@ -224,6 +235,42 @@ public final class Bestand {
      * dann zusammen statt zu loeschen: Verlauf, abgeschlossene Folgen, eigenes
      * Bild und Serienlaenge gehen mit.
      */
+    /**
+     * Filme in alter Form (/filme/film-N) auf ihre neue Adresse umstellen -
+     * im Kern, mit demselben Modul wie der Rechner (shared/folgenadresse.js
+     * ueber bestand-bruecke.filmeUmziehen). Die alte Adresse endet seit dem
+     * AniWorld-Umzug im 404. Laeuft einmal nach dem Start, vor dem
+     * Zusammenfuehren.
+     */
+    public void filmeUmziehen(Runnable danach) {
+        if (kern == null || !kern.istBereit()) {
+            if (danach != null) danach.run();
+            return;
+        }
+        final long ausgangsRevision = bestandRevision;
+        JSONArray argumente = new JSONArray();
+        argumente.put(eintraege);
+        kern.rufe("bestand-bruecke.filmeUmziehen", argumente, (wert, fehler) -> {
+            try {
+                if (fehler != null || wert == null) return;
+                // Inzwischen geaendert: beim naechsten Start noch einmal.
+                if (bestandRevision != ausgangsRevision) return;
+                JSONObject urteil = new JSONObject(wert);
+                int umgezogen = urteil.optInt("umgezogen", 0);
+                JSONArray neu = urteil.optJSONArray("favoriten");
+                if (umgezogen <= 0 || neu == null || neu.length() != eintraege.length()) return;
+                eintraege = neu;
+                Log.i(TAG, "Bestand: " + umgezogen + " Film(e) auf die neue Adresse umgestellt");
+                speichern();
+                if (beobachter != null) beobachter.bestandGeaendert();
+            } catch (Exception ausnahme) {
+                Log.e(TAG, "Filmumzug fehlgeschlagen", ausnahme);
+            } finally {
+                if (danach != null) danach.run();
+            }
+        });
+    }
+
     public void doppelteZusammenfuehren() {
         if (kern == null || !kern.istBereit()) return;
         final long ausgangsRevision = bestandRevision;
@@ -545,28 +592,64 @@ public final class Bestand {
     }
 
     private void fortschrittAusfuehren(FortschrittsMeldung meldung) {
+        fortschrittAusfuehren(meldung, false);
+    }
+
+    /**
+     * Eine Messung verbuchen - ueber bestand-bruecke.js.
+     *
+     * <p>Bis 2.0.83 ging hier bei jeder Meldung die ganze Liste in den Kern und
+     * die ganze Liste zurueck: bei 165 Eintraegen rund 0,9 MB JSON, alle paar
+     * Sekunden, mehrfach kopiert. Der Fire TV raeumte waehrend der Wiedergabe
+     * alle 10 s ~20 MB weg. Jetzt haelt der Kern die Liste selbst; sie geht nur
+     * hinaus, wenn er sie nicht kennt ({@code mitListe}), und zurueck kommt nur
+     * der eine geaenderte Eintrag.
+     *
+     * @param ganzeListe die Liste auf jeden Fall mitschicken - nach einem
+     *                   {@code neuLaden} des Kerns (er wurde neu geladen)
+     */
+    private void fortschrittAusfuehren(FortschrittsMeldung meldung, boolean ganzeListe) {
         final long ausgangsRevision = bestandRevision;
-        JSONObject zustand = new JSONObject();
+        final boolean mitListe = ganzeListe || kernStand == null || kernStandRevision != bestandRevision;
+        final String stand = mitListe ? "j" + bestandRevision + "-" + (++kernStandZaehler) : kernStand;
+        JSONArray argumente = new JSONArray();
         try {
-            zustand.put("favoriten", eintraege);
-            zustand.put("aktiverFavoritId", meldung.aktiverEintragId);
-            zustand.put("watchpartyFuehrt", meldung.watchpartyFuehrt);
+            argumente.put(stand);
+            argumente.put(mitListe ? eintraege : JSONObject.NULL);
+            argumente.put(meldung.aktiverEintragId);
+            argumente.put(meldung.watchpartyFuehrt);
+            argumente.put(meldung.provider.alsJson());
+            argumente.put(meldung.url);
+            argumente.put(meldung.meta);
+            argumente.put(new JSONObject());
         } catch (Exception fehler) {
             Log.e(TAG, "Zustand liess sich nicht bauen", fehler);
             fortschrittAbschliessen();
             return;
         }
-        JSONArray argumente = new JSONArray();
-        argumente.put(zustand);
-        argumente.put(meldung.provider.alsJson());
-        argumente.put(meldung.url);
-        argumente.put(meldung.meta);
-        argumente.put(new JSONObject());
+        // Ab dem Aufruf haelt der Kern diese Liste unter dieser Kennung.
+        if (mitListe) {
+            kernStand = stand;
+            kernStandRevision = bestandRevision;
+        }
 
-        kern.rufe("fortschritt.medienStandVerbuchen", argumente, (wert, fehler) -> {
+        kern.rufe("bestand-bruecke.verbuchen", argumente, (wert, fehler) -> {
             if (fehler != null) {
                 Log.e(TAG, "Fortschritt nicht verbucht: " + fehler);
+                kernStand = null;
                 fortschrittAbschliessen();
+                return;
+            }
+            // Der Kern kennt die Liste nicht (neu geladen, oder ein Stand, den
+            // Java fuer gueltig hielt, ist es nicht mehr): einmal mit Liste.
+            if (wert != null && wert.contains("\"neuLaden\":true")) {
+                kernStand = null;
+                if (mitListe) {
+                    Log.e(TAG, "Kern lehnt auch die mitgeschickte Liste ab");
+                    fortschrittAbschliessen();
+                } else {
+                    fortschrittAusfuehren(meldung, true);
+                }
                 return;
             }
             // Waehrend der Kern rechnete, kann der Geraeteabgleich oder eine
@@ -574,6 +657,9 @@ public final class Bestand {
             // auf einer alten Gesamtliste. Dieselbe Messung noch einmal auf
             // den aktuellen Stand anwenden, statt die neue Liste zu verlieren.
             if (bestandRevision != ausgangsRevision) {
+                // Der Kern hat auf der alten Liste gerechnet und sie behalten;
+                // beim naechsten Mal geht die aktuelle wieder mit.
+                kernStand = null;
                 if (fortschrittsZielWeitergezogen(meldung)) {
                     Log.i(TAG, "Alte Fortschrittsmeldung nach Folgenwechsel verworfen");
                     fortschrittAbschliessen();
@@ -620,7 +706,6 @@ public final class Bestand {
                              String erwarteterAktiverEintrag) {
         try {
             JSONObject ergebnis = new JSONObject(ergebnisJson);
-            JSONArray neueListe = ergebnis.optJSONArray("favoriten");
             JSONObject eintrag = ergebnis.optJSONObject("eintrag");
 
             JSONArray meldungen = ergebnis.optJSONArray("meldungen");
@@ -659,7 +744,9 @@ public final class Bestand {
                 sitzungsmelder.melde(provider, url, eintrag, gemeldet);
             }
 
-            if (neueListe != null) eintraege = neueListe;
+            // Nur der eine Eintrag kommt zurueck - angewandt genau so wie im
+            // Kern (bestand-bruecke.anwenden), damit beide dieselbe Liste halten.
+            eintraege = aenderungAnwenden(eintraege, ergebnis);
             // Eine Antwort gehoert weiterhin in ihren eingefrorenen Eintrag,
             // aber sie darf den inzwischen geoeffneten Titel nicht wieder zum
             // aktiven machen. Sonst wuerden erst die folgenden Messungen auf
@@ -668,11 +755,54 @@ public final class Bestand {
                 aktiverEintragId = eintrag.optString("id", aktiverEintragId);
             }
             speichern();
+            // Jetzt halten Java und Kern dieselbe Liste - unter der Kennung, die
+            // der Kern vergeben hat. Fehlt sie (aelterer Kern), geht beim
+            // naechsten Mal die Liste wieder mit.
+            String neuerStand = ergebnis.optString("stand", "");
+            kernStand = neuerStand.isEmpty() ? null : neuerStand;
+            kernStandRevision = bestandRevision;
             if (standMelder != null) standMelder.melde(eintrag);
             if (beobachter != null) beobachter.bestandGeaendert();
         } catch (Exception fehler) {
+            kernStand = null;
             Log.e(TAG, "Ergebnis des Kerns unlesbar", fehler);
         }
+    }
+
+    /**
+     * Eine Aenderung aus bestand-bruecke.verbuchen anwenden: der Eintrag ersetzt
+     * den mit derselben Kennung (oder kommt neu hinzu) und rueckt nach vorn,
+     * wenn {@code vorn} gesetzt ist. Ein neuer Eintrag haelt die Obergrenze
+     * von 600 ein, wie medienStandVerbuchen selbst.
+     *
+     * <p>Dieselbe Rechnung steht als {@code anwenden} im Kern; BestandDeltaTest
+     * prueft beide gegen dieselben Proben (tests/bestand-delta-proben.json).
+     */
+    static JSONArray aenderungAnwenden(JSONArray vorher, JSONObject aenderung) {
+        JSONObject eintrag = aenderung == null ? null : aenderung.optJSONObject("eintrag");
+        String id = eintrag == null ? "" : eintrag.optString("id", "");
+        JSONArray nachher = new JSONArray();
+        if (id.isEmpty()) {
+            for (int i = 0; i < vorher.length(); i += 1) nachher.put(vorher.opt(i));
+            return nachher;
+        }
+        int stelle = -1;
+        java.util.List<Object> liste = new java.util.ArrayList<>(vorher.length() + 1);
+        for (int i = 0; i < vorher.length(); i += 1) {
+            Object item = vorher.opt(i);
+            if (stelle < 0 && item instanceof JSONObject && id.equals(((JSONObject) item).optString("id", ""))) {
+                stelle = i;
+                continue;
+            }
+            liste.add(item);
+        }
+        if (aenderung.optBoolean("vorn", false) || stelle < 0) liste.add(0, eintrag);
+        else liste.add(stelle, eintrag);
+        if (aenderung.optBoolean("neu", false)) {
+            while (liste.size() > HOECHSTENS_EINTRAEGE) liste.remove(liste.size() - 1);
+        }
+        for (Object item : liste) nachher.put(item);
+        return nachher;
     }
 
     /**

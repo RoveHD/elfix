@@ -19,6 +19,8 @@ function harness() {
     aktiveTeilnehmer: (room, e) => [...clients].filter((c) => c.raum === room && e.members.has(c.geraetId)).map((c) => ({ geraetId: c.geraetId })),
     aktuelleHostId: (room, e) => e.hostId,
     standSetzen() {}, standFuerAlle() {}, zustandSenden() {},
+    // Der Raumverlauf ist hier nicht Gegenstand (siehe raumverlauftest).
+    verlaufMerken() {}, verlaufName: () => 'Geraet',
     standSenden(room, e) { for (const c of clients) if (c.raum === room && e.members.has(c.geraetId)) c.send(JSON.stringify({ type: 'watchstate', preparation: context.syncStand(e) })); }
   });
   vm.runInContext(functions, context);

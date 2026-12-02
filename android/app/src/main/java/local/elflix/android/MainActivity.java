@@ -68,6 +68,7 @@ import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 public class MainActivity extends Activity {
@@ -1027,7 +1028,7 @@ public class MainActivity extends Activity {
         // zusammenfuehren - dieselbe Bereinigung, die der Rechner beim Laden
         // faehrt, und dieselbe Regel (src/watchlist.js im Kern). Sie braucht
         // den Kern, deshalb erst hier und nicht in laden().
-        kern.wennBereit(() -> bestand.doppelteZusammenfuehren());
+        kern.wennBereit(() -> bestand.filmeUmziehen(bestand::doppelteZusammenfuehren));
         // Der Weg in die Rahmen muss stehen, *bevor* ihn jemand bekommt.
         //
         // Er wurde bis hierher erst weiter unten angelegt, neben Marken und
@@ -6892,7 +6893,57 @@ public class MainActivity extends Activity {
                 () -> "Lädt alle Anbieter neu und leert den Cache. Cookies und Anmeldungen bleiben "
                     + "erhalten.",
                 () -> "Alles neu laden", this::reloadAllWebViews);
+            lebendeKarte(koerper, fernseher, luecke, "Fehlerbericht",
+                () -> fehlerberichtText(fernseher),
+                () -> fehlerberichtLaeuft ? "Wird erstellt …" : (fernseher ? "Speichern" : "Teilen"),
+                this::fehlerberichtErstellen);
         });
+    }
+
+    /** Laeuft gerade ein Bericht? Ein zweiter Druck soll keinen zweiten anfangen. */
+    private volatile boolean fehlerberichtLaeuft;
+    /** Wo der letzte Bericht liegt - am Fernseher die einzige Auskunft. */
+    private volatile String letzterFehlerbericht = "";
+
+    private String fehlerberichtText(boolean fernseher) {
+        String grund = "Geräte- und App-Daten, letzter Absturz und das Protokoll dieser App als Textdatei. "
+            + "Schlüssel und Tokens werden vorher entfernt.";
+        if (!letzterFehlerbericht.isEmpty()) return grund + "\nZuletzt gespeichert: " + letzterFehlerbericht;
+        return fernseher ? grund + " Die Datei liegt danach im App-Ordner (per USB oder adb erreichbar)." : grund;
+    }
+
+    /** Siehe {@link Fehlerbericht}: lesen und schreiben im Hintergrund, teilen im Hauptfaden. */
+    private void fehlerberichtErstellen() {
+        if (fehlerberichtLaeuft) return;
+        fehlerberichtLaeuft = true;
+        String watchpartyStand = standWatchparty();
+        new Thread(() -> {
+            String meldung;
+            android.content.Intent teilen = null;
+            try {
+                java.io.File datei = Fehlerbericht.speichern(this, Fehlerbericht.erstellen(this, watchpartyStand));
+                letzterFehlerbericht = datei.getAbsolutePath();
+                teilen = isTelevision() ? null : Fehlerbericht.teilen(this, datei);
+                meldung = teilen != null ? null : "Fehlerbericht gespeichert: " + datei.getName();
+                Log.i(TAG, "Fehlerbericht gespeichert: " + datei.getAbsolutePath());
+            } catch (Exception fehler) {
+                meldung = "Fehlerbericht ging nicht: " + fehler.getMessage();
+                Log.w(TAG, "Fehlerbericht ging nicht", fehler);
+            }
+            final String text = meldung;
+            final android.content.Intent auftrag = teilen;
+            runOnUiThread(() -> {
+                fehlerberichtLaeuft = false;
+                if (auftrag != null) {
+                    try { startActivity(auftrag); } catch (Exception keinZiel) {
+                        android.widget.Toast.makeText(this, "Gespeichert, aber keine App zum Teilen gefunden",
+                            android.widget.Toast.LENGTH_LONG).show();
+                    }
+                } else if (text != null) {
+                    android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_LONG).show();
+                }
+            });
+        }, "Fehlerbericht").start();
     }
 
     /**
@@ -8157,6 +8208,9 @@ public class MainActivity extends Activity {
         HttpURLConnection connection = null;
         try {
             String endpoint = new URI(provider.startUrl).resolve("/ajax/search").toString();
+            // Die neue AniWorld-Plattform hat keine Schnellsuche mehr (404);
+            // dann gleich die Suchseite statt bei jeder Variante ~230 ms warten.
+            if (!Schnellsuche.standard().fragen(endpoint)) return results;
             String body = "keyword=" + android.net.Uri.encode(query == null ? "" : query.trim());
             connection = (HttpURLConnection) new URL(endpoint).openConnection();
             connection.setRequestMethod("POST");
@@ -8172,7 +8226,10 @@ public class MainActivity extends Activity {
             connection.getOutputStream().write(body.getBytes(StandardCharsets.UTF_8));
 
             int status = connection.getResponseCode();
-            if (status < 200 || status >= 400) return results;
+            if (status < 200 || status >= 400) {
+                Schnellsuche.standard().antwort(endpoint, status, false);
+                return results;
+            }
 
             StringBuilder json = new StringBuilder();
             try (BufferedReader reader = new BufferedReader(new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8))) {
@@ -8182,7 +8239,14 @@ public class MainActivity extends Activity {
                 }
             }
 
-            JSONArray payload = new JSONArray(json.toString());
+            JSONArray payload;
+            try {
+                payload = new JSONArray(json.toString());
+            } catch (JSONException keinFeld) {
+                Schnellsuche.standard().antwort(endpoint, status, false);
+                return results;
+            }
+            Schnellsuche.standard().antwort(endpoint, status, true);
             Set<String> seen = new HashSet<>();
             List<String> tokens = queryTokens(filter);
             for (int i = 0; i < payload.length() && results.size() < 16; i += 1) {
@@ -10782,6 +10846,11 @@ public class MainActivity extends Activity {
     }
 
     private void openProvider(Provider provider, String url, boolean preserveFavoriteProgress) {
+        // /filme/film-N endet auf der neuen Plattform im 404; derselbe Film
+        // steht unter staffel-0/episode-N (wie navigateProvider am Rechner).
+        // Vor der Weiche zum Direktspieler, damit beide Wege ihn finden.
+        String filmAdresse = Folgenadresse.filmUmzug(url);
+        if (!filmAdresse.isEmpty()) url = filmAdresse;
         if (kern != null && DirektWiedergabe.passt(url) && !url.equals(direktBrowserAusnahme)) {
             direktOeffnen(provider, url, preserveFavoriteProgress);
             return;

@@ -8099,3 +8099,39 @@ button:focus-visible,
 }
 @keyframes sprach-puls { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--red) 55%, transparent); } 50% { box-shadow: 0 0 0 6px transparent; } }
 @media (prefers-reduced-motion: reduce) { .sprach-knopf.is-hoert { animation: none; } }
+
+/* Der Verlauf einer Watchparty-Runde (nur fuer den Ersteller). Zum Lesen da:
+   feste Breite, neueste Zeile unten, scrollbar. */
+.raumverlauf-dialog {
+  width: min(880px, calc(100vw - 48px));
+  max-height: calc(100vh - 96px);
+  border: 1px solid color-mix(in srgb, var(--text), transparent 88%);
+  border-radius: var(--card-radius);
+  background: var(--bg-card-strong);
+  color: var(--text);
+  padding: 20px 22px;
+}
+
+.raumverlauf-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.raumverlauf-dialog h3 {
+  margin: 0 0 6px;
+}
+
+.raumverlauf-dialog p {
+  margin: 0 0 12px;
+  color: var(--text-secondary);
+}
+
+.raumverlauf-liste {
+  max-height: 60vh;
+  overflow: auto;
+  margin: 0 0 14px;
+  padding: 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg-card-strong), black 25%);
+  font: 12px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace;
+  white-space: pre;
+}

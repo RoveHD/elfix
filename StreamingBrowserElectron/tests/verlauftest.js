@@ -54,6 +54,13 @@ const ADRESSEN = [
   "https://serienstream.to.example/serie/loki/staffel-2/episode-4",
   "https://s.to/serie/stream/loki/staffel-1",
   "https://aniworld.to/anime/stream/black-torch",
+  // Die neue AniWorld-Form kannte verlauf.js bis 2.0.83 nicht, und Filme
+  // (staffel-0, alt /filme/film-N) sind keine Folge der Serie.
+  "https://aniworld.to/anime/black-torch/staffel-1/episode-3",
+  "https://aniworld.to/anime/stream/black-torch/staffel-1/episode-3",
+  "https://aniworld.to/anime/black-clover/staffel-0/episode-1",
+  "https://aniworld.to/anime/stream/black-clover/filme/film-1",
+  "https://serienstream.to/serie/futurama/staffel-0/episode-2",
   "https://filmo.to/movies/irgendwas",
   "kaputt"
 ];

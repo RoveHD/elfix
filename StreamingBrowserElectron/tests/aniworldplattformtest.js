@@ -31,9 +31,18 @@ pruefe("Die neue Folgenadresse wird als Folge erkannt",
 pruefe("Alte und neue Adresse nennen dieselbe Folge", JSON.stringify(alt) === JSON.stringify(neu));
 pruefe("Eine andere Folge bleibt eine andere",
   JSON.stringify(fortschritt.episodeIdentity(NEU_ANDERE)) !== JSON.stringify(neu));
-pruefe("Staffel 0 (Filme und Specials) ist eine Folge derselben Serie",
-  fortschritt.episodeIdentity(FILM_NEU)?.key === "aniworld.to:naruto"
-  && fortschritt.episodeIdentity(FILM_NEU)?.season === 0);
+// Hier stand bis 2.0.83 das Gegenteil: "Staffel 0 ist eine Folge derselben
+// Serie". Genau das schob jeden Film, den man auf der neuen Plattform schaute,
+// auf den Serieneintrag (Black Clover sprang von S5E5 auf den Film). Staffel 0
+// ist der fruehere /filme-Bereich: eigene Eintraege, eigener Stand.
+pruefe("Staffel 0 (Filme und Specials) ist keine Folge der Serie",
+  fortschritt.episodeIdentity(FILM_NEU) === null);
+pruefe("Film in neuer und alter Form ist dasselbe Werk, getrennt von der Serie",
+  fortschritt.mediaSlugFromUrl(FILM_NEU) === "naruto:filme:film-6"
+  && fortschritt.mediaSlugFromUrl("https://aniworld.to/anime/stream/naruto/filme/film-6") === "naruto:filme:film-6"
+  && fortschritt.mediaSlugFromUrl(NEU) === "naruto");
+pruefe("Staffel 0 gilt als Film", fortschritt.inferMediaType(FILM_NEU) === "film"
+  && fortschritt.inferMediaType(NEU) === "serie");
 
 pruefe("Die Serienkennung ist fuer beide Formen gleich",
   fortschritt.serienKennungAusUrl(ALT) === "aniworld.to:naruto"

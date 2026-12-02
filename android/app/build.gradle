@@ -64,6 +64,7 @@ def kernModule = [
     "src/geraete-stand.js",
     "src/sicherung.js",
     "shared/provider-model.js",
+    "shared/folgenadresse.js",
     "shared/sprachchat.js",
     "shared/bildausschnitt.js"
 ]

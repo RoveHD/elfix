@@ -53,6 +53,13 @@ function buehne(backup, { bestaetigt = true, warm = true } = {}) {
     sendActiveState() {}, publicSettings: wert => wert
   });
   c.enabledProviders = () => c.providers.filter(provider => provider.enabled);
+  // Die sicheren Lese- und Schreibwege aus main.js (src/ablage.js) - hier auf
+  // der nachgebauten Ablage, damit der Test sieht, was geschrieben wird.
+  c.ablageGesperrt = new Set();
+  c.nutzerdatenLesen = (pfad, _teil, ersatz) => {
+    try { return JSON.parse(c.fs.readFileSync(pfad)); } catch { return ersatz; }
+  };
+  c.nutzerdatenSchreiben = (pfad, text) => { if (!c.ablageGesperrt.has(pfad)) c.fs.writeFileSync(pfad, text); };
   vm.runInContext(["loadMarken", "saveMarken", "loadFassungen", "saveFassungen", "loadProviders", "reuseProviderRecords"]
     .map(funktion).join("\n"), c);
   if (warm) {

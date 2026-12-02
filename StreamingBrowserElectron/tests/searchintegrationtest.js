@@ -17,11 +17,16 @@ if (from < 0 || to < 0) throw new Error("Suchfunktionen in main.js nicht gefunde
 const actualSearch = source.slice(from, to);
 const checks = [];
 const check = (name, value) => { checks.push(Boolean(value)); console.log(`${value ? "OK  " : "FAIL"}  ${name}`); };
-async function innerhalb(promise, beschreibung) {
+// Die Frist misst nicht Geschwindigkeit, sondern ob etwas ueberhaupt passiert.
+// Unter der vollen Pruefsuite kam das Schliessen der abgebrochenen Verbindung
+// gelegentlich erst nach gut zwei Sekunden an - die Pruefung scheiterte dann,
+// obwohl der Abbruch wirkte. Zehn Sekunden fangen das ab; ein echter Fehler
+// (die Verbindung bleibt offen) faellt weiterhin auf.
+async function innerhalb(promise, beschreibung, frist = 10000) {
   let timer;
   try {
     return await Promise.race([promise, new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error(beschreibung)), 2000);
+      timer = setTimeout(() => reject(new Error(beschreibung)), frist);
     })]);
   } finally { clearTimeout(timer); }
 }
@@ -66,6 +71,7 @@ async function startServer() {
       // (Cloudflare, DDoS-Guard). Eine Attrappe hier wuerde genau die Frage
       // wegstubben, an der die Suche zuletzt vorbeigelaufen ist.
       cfSession: require("../src/cf-session"),
+      schnellsuche: require("../src/schnellsuche"),
       providerModel: { buildSearchUrl: (provider, query) => `${provider.startUrl}/search?q=${encodeURIComponent(query)}` },
       enabledProviders: () => [],
       searchQueryVariants: query => [query, `${query}-alias`],

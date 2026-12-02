@@ -12,4 +12,7 @@
 -->
 <paths>
     <cache-path name="fassungen" path="fassungen/" />
+    <!-- Der Fehlerbericht (Fehlerbericht.java) - nur dieser eine Ordner, und nur
+         auf ausdruecklichen Knopfdruck geteilt. -->
+    <external-files-path name="berichte" path="berichte/" />
 </paths>

@@ -31,6 +31,8 @@ const {
   extractReleaseDate
 } = require("./discover");
 const taste = require("./taste");
+// Wie s.to- und AniWorld-Adressen gebaut sind (alte und neue Formen, Filme).
+const folgenadresse = require("../shared/folgenadresse");
 // Der Anbieterkalender. Eigenes Modul, damit die Android-App dieselbe Runde
 // faehrt statt einer zweiten - die Parser dazu stehen in discover.js.
 const kalender = require("./kalender");
@@ -139,6 +141,9 @@ const messung = require("./messung");
 const seitendaten = require("./seitendaten");
 const bildnachreichung = require("./bildnachreichung");
 const trefferbild = require("./trefferbild");
+const protokoll = require("./protokoll");
+const schnellsuche = require("./schnellsuche");
+const ablage = require("./ablage");
 const {
   absoluteHttpUrl,
   appendMediaActivity,
@@ -256,6 +261,20 @@ function applyFavoriteSeriesBounds(favorite, meta = {}, currentUrl = favorite?.u
 
 const LEGACY_DATA_DIR = path.join(app.getPath("appData"), "GlobalSearchHub");
 const DATA_DIR = path.join(app.getPath("appData"), "ELFIX");
+// Das rollende Protokoll (src/protokoll.js): alles, was der Hauptprozess auf
+// die Konsole schreibt, landet geschwaerzt zusaetzlich in
+// DATA_DIR/protokoll/protokoll*.log - drei Dateien zu je 2 MB. Daraus entsteht
+// der Fehlerbericht in den Einstellungen.
+const appProtokoll = protokoll.erstellen({ verzeichnis: path.join(DATA_DIR, "protokoll") });
+protokoll.konsoleMitschreiben(appProtokoll);
+appProtokoll.schreiben("info", `ELFIX ${app.getVersion()} startet (Electron ${process.versions.electron}, `
+  + `${process.platform} ${require("os").release()})`);
+// Nur mitschreiben, nicht abfangen: ein "uncaughtException"-Horcher wuerde den
+// Absturz verschlucken, der Monitor sieht ihn nur.
+process.on("uncaughtExceptionMonitor", (fehler, herkunft) => {
+  appProtokoll.schreiben("error", `Unbehandelter Fehler (${herkunft}):`, fehler);
+  appProtokoll.sofort();
+});
 const PROVIDER_FILE = path.join(DATA_DIR, "providers.json");
 const SETTINGS_FILE = path.join(DATA_DIR, "settings.json");
 // Die alte Datei aus der Zeit des Eigenbau-Parsers. Sie wird beim Start
@@ -501,6 +520,7 @@ if (process.platform === "win32") app.setAppUserModelId("com.rovehd.elfix");
 app.whenReady().then(async () => {
   adblock = new AdblockEngine();
   ensureDataDir();
+  ablage.zwischenAufraeumen(DATA_DIR);
   providers = loadProviders();
   favorites = loadFavorites();
   // Einmalig: eigene Bilder aus der Zeit nachziehen, als sie nur an einer
@@ -510,7 +530,7 @@ app.whenReady().then(async () => {
   // aussortiert, gilt das sofort - sonst stuende die Reparatur nur im
   // Speicher und die Ablage saehe bis zur naechsten Aenderung weiter falsch
   // aus.
-  if (youtubeGeradegezogen) saveFavorites();
+  if (youtubeGeradegezogen || filmeUmgezogen) saveFavorites();
   settings = loadSettings();
   saveSettings();
   // Erst jetzt moeglich: der Nachtrag braucht beide Seiten - die Anbieterliste
@@ -647,6 +667,8 @@ function startlastBeginnen() {
 }
 
 app.on("before-quit", () => {
+  appProtokoll.schreiben("info", "ELFIX wird beendet");
+  appProtokoll.sofort();
   sprachchatFenster?.schliessen();
   sprachsuche?.schliessen();
   // Beim Beenden darf die optionale Ablage einmal blockieren: andernfalls
@@ -719,6 +741,7 @@ function createMainWindow() {
   mainWindow.once("ready-to-show", () => {
     hauptfensterBereit = true;
     hauptfensterZeigen();
+    setTimeout(ablageHinweiseZeigen, 1500).unref?.();
   });
   mainWindow.on("resize", () => applyBrowserBounds());
   mainWindow.on("minimize", () => {
@@ -3123,6 +3146,112 @@ ipcMain.handle("data:open-folder", () => {
   return true;
 });
 
+// --- Fehlerbericht und Raumverlauf -------------------------------------------
+//
+// Ein Bericht zum Herumschicken: was hier lief (Protokoll, Media-Diagnose), wie
+// die Watchparty verbunden ist und - fuer jeden Titel, den dieses Konto
+// eingestellt hat - was das Relay ueber die Runde weiss. Geschwaerzt wird am
+// Ende noch einmal ueber alles (protokoll.schwaerzen): Schluessel, Tokens und
+// Nachweise kommen nie hinein.
+
+function verlaufZeile(eintrag) {
+  const { at, art, ...rest } = eintrag || {};
+  const zeit = Number.isFinite(at) ? new Date(at).toLocaleTimeString("de-DE") : "--:--:--";
+  const angaben = Object.entries(rest)
+    .filter(([, wert]) => wert !== undefined && wert !== null && wert !== "" && !(Array.isArray(wert) && !wert.length))
+    .map(([name, wert]) => `${name}=${Array.isArray(wert) ? wert.join("/") : wert}`)
+    .join(" ");
+  return `${zeit}  ${String(art || "?").padEnd(18)} ${angaben}`;
+}
+
+async function raumVerlaeufeLesen() {
+  const eigene = watchpartyShared.filter((eintrag) => eintrag.mine && eintrag.joined);
+  const antworten = await Promise.all(eigene.map(async (eintrag) => ({
+    eintrag,
+    antwort: await watchparty.verlaufAnfordern(eintrag.key, eintrag.room).catch(() => ({ ok: false, fehler: "fehler" }))
+  })));
+  return antworten;
+}
+
+async function fehlerberichtErstellen() {
+  const os = require("os");
+  const zeilen = [];
+  const abschnitt = (titel) => zeilen.push("", `=== ${titel} ${"=".repeat(Math.max(3, 70 - titel.length))}`);
+  zeilen.push(`ELFIX-Fehlerbericht vom ${new Date().toLocaleString("de-DE")}`);
+  zeilen.push(`ELFIX ${app.getVersion()} · Electron ${process.versions.electron} · Chromium ${process.versions.chrome}`
+    + ` · Node ${process.versions.node}`);
+  zeilen.push(`${os.type()} ${os.release()} ${os.arch()} · RAM ${(os.totalmem() / 2 ** 30).toFixed(1)} GB,`
+    + ` frei ${(os.freemem() / 2 ** 30).toFixed(1)} GB · App laeuft seit ${Math.round(process.uptime() / 60)} min`);
+
+  abschnitt("Anbieter");
+  for (const provider of providers) {
+    zeilen.push(`${provider.enabled === false ? "aus" : "an "}  ${provider.name}  ${providerModel.hostFromUrl(provider.startUrl)}`
+      + `  Suche: ${provider.searchUrl}`);
+  }
+
+  abschnitt("Watchparty");
+  const status = watchparty.status();
+  zeilen.push(`eingeschaltet: ${Boolean(status.enabled)} · Relay: ${providerModel.hostFromUrl(watchpartySettings().serverUrl || "") || "-"}`);
+  for (const raum of status.rooms || []) {
+    zeilen.push(`Raum ${raum.room}: ${raum.connected ? "verbunden" : "getrennt"}${raum.error ? ` · ${raum.error}` : ""}`);
+  }
+  for (const eintrag of watchpartyShared.filter((item) => item.joined)) {
+    zeilen.push(`  ${eintrag.room} · ${eintrag.title} · s${eintrag.season || 0}e${eintrag.episode || 0}`
+      + ` · ${eintrag.members?.length || 0} Mitglieder · Host ${eintrag.hostName || "-"}${eintrag.mine ? " · eingestellt von mir" : ""}`);
+  }
+
+  abschnitt("Raumverlauf (Relay)");
+  const verlaeufe = await raumVerlaeufeLesen();
+  if (!verlaeufe.length) zeilen.push("Kein eigener Titel in einer verbundenen Runde.");
+  for (const { eintrag, antwort } of verlaeufe) {
+    zeilen.push(`--- ${eintrag.room} · ${eintrag.title}`);
+    if (!antwort.ok) {
+      zeilen.push(antwort.fehler === "keine-antwort"
+        ? "  Das Relay antwortet nicht auf die Frage - vermutlich eine aeltere Fassung ohne Verlauf."
+        : `  nicht abrufbar: ${antwort.fehler}`);
+      continue;
+    }
+    if (!antwort.eintraege.length) zeilen.push("  (noch nichts - der Verlauf beginnt mit dem letzten Neustart des Relays)");
+    for (const zeile of antwort.eintraege) zeilen.push(`  ${verlaufZeile(zeile)}`);
+  }
+
+  abschnitt("Media-Diagnose (neueste zuletzt)");
+  for (const row of mediaDiagnostics) {
+    zeilen.push(`${row.time}  ${row.provider}  ${row.status}  ${row.message}  ${row.title}  ${row.url}`
+      + `  ${row.currentTime}/${row.duration}s  gespielt ${row.watchedSeconds}s`);
+  }
+
+  abschnitt("Protokoll");
+  zeilen.push(appProtokoll.lesen());
+  return protokoll.schwaerzen(zeilen.join("\n"));
+}
+
+ipcMain.handle("diagnose:fehlerbericht", async () => {
+  const stempel = new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
+  const ziel = await dialog.showSaveDialog(mainWindow, {
+    title: "Fehlerbericht speichern",
+    defaultPath: path.join(app.getPath("documents"), `ELFIX-Fehlerbericht-${stempel}.txt`),
+    filters: [{ name: "Text", extensions: ["txt"] }]
+  });
+  if (ziel.canceled || !ziel.filePath) return { ok: false, abgebrochen: true };
+  try {
+    const text = await fehlerberichtErstellen();
+    await fs.promises.writeFile(ziel.filePath, text, "utf8");
+    shell.showItemInFolder(ziel.filePath);
+    return { ok: true, pfad: ziel.filePath, bytes: Buffer.byteLength(text, "utf8") };
+  } catch (fehler) {
+    console.error("[ELFIX DIAGNOSE] Fehlerbericht ging nicht:", fehler);
+    return { ok: false, fehler: String(fehler?.message || fehler) };
+  }
+});
+
+ipcMain.handle("watchparty:verlauf", async (_event, key, room) => {
+  const antwort = await watchparty.verlaufAnfordern(String(key || ""), String(room || ""))
+    .catch(() => ({ ok: false, fehler: "fehler" }));
+  if (!antwort.ok) return antwort;
+  return { ok: true, title: antwort.title, zeilen: antwort.eintraege.map(verlaufZeile) };
+});
+
 // "Hilfe & Support" fuehrt zu den Issues des Projekts - und zwar im richtigen
 // Browser, nicht in einer Ansicht von ELFIX. Wer ein Problem meldet, braucht
 // sein GitHub-Konto, seine Anmeldung und seine Erweiterungen; nichts davon
@@ -3205,13 +3334,86 @@ function leseJson(pfad, vorgabe) {
 // Sicherheitskopie nur im Weg steht.
 const SICHERUNGEN_DIR = path.join(DATA_DIR, "sicherungen");
 
+// --- Nutzerdaten sicher lesen und schreiben (src/ablage.js) ------------------
+//
+// Bis 2.0.83 wurden diese Dateien direkt ueberschrieben, und eine kaputte
+// favorites.json wurde beim Start still zur leeren Liste - das naechste
+// Speichern loeschte damit die ganze Mediathek. Jetzt: sicher schreiben,
+// kaputte Dateien zur Seite legen, aus der neuesten Sicherung holen.
+
+// Was beim Start geschehen ist und angezeigt werden muss, sobald das Fenster steht.
+const ablageHinweise = [];
+// Dateien, die beim Start da, aber gesperrt waren. Sie werden in dieser
+// Sitzung nicht geschrieben: der Inhalt im Speicher ist dann nur der Ersatz,
+// und ihn ueber eine vermutlich gesunde Datei zu legen, waere der Verlust.
+const ablageGesperrt = new Set();
+
+function nutzerdatenLesen(datei, teil, ersatz, form = (wert) => wert) {
+  const ergebnis = ablage.ladenMitRueckfall(datei, {
+    sicherungen: teil ? SICHERUNGEN_DIR : null,
+    teil,
+    pruefen: sicherung.pruefen,
+    brauchbar: (wert) => (Array.isArray(wert) ? wert.length > 0 : Boolean(wert && typeof wert === "object"))
+  });
+  const name = path.basename(datei);
+  if (ergebnis.zustand === "ok") return ergebnis.daten;
+  if (ergebnis.zustand === "fehlt") return ersatz;
+  if (ergebnis.zustand === "wiederhergestellt") {
+    const datum = ergebnis.erstellt ? new Date(ergebnis.erstellt).toLocaleString("de-DE") : path.basename(ergebnis.sicherung);
+    console.warn(`[ELFIX ABLAGE] ${name} war beschaedigt - aus ${path.basename(ergebnis.sicherung)} wiederhergestellt, `
+      + `die beschaedigte Datei liegt als ${path.basename(ergebnis.beiseite)} daneben`);
+    ablageHinweise.push(`${name} war beschädigt und wurde aus der Sicherung vom ${datum} wiederhergestellt. `
+      + `Was seit dieser Sicherung dazukam, fehlt. Die beschädigte Datei liegt als ${path.basename(ergebnis.beiseite)} im Datenordner.`);
+    const wiederhergestellt = form(ergebnis.daten);
+    // Sofort zurueck auf die Platte. Sonst stuende der gerettete Stand nur im
+    // Speicher, und ein zweiter Absturz vor dem naechsten Speichern liesse
+    // die Datei fehlen - dann holte der Start nichts mehr aus der Sicherung.
+    try { ablage.sicherSchreiben(datei, JSON.stringify(wiederhergestellt, null, 2)); }
+    catch (fehler) { console.error(`[ELFIX ABLAGE] ${name} liess sich nicht zurueckschreiben:`, fehler); }
+    return wiederhergestellt;
+  }
+  if (ergebnis.gesperrt) {
+    console.warn(`[ELFIX ABLAGE] ${name} ist gerade nicht lesbar (${ergebnis.fehler}) - wird in dieser Sitzung nicht ueberschrieben`);
+    ablageGesperrt.add(datei);
+    ablageHinweise.push(`${name} ließ sich beim Start nicht lesen (gesperrt?). ELFIX schreibt sie in dieser Sitzung nicht, `
+      + "damit nichts verloren geht. Bitte ELFIX neu starten.");
+    return ersatz;
+  }
+  console.error(`[ELFIX ABLAGE] ${name} war beschaedigt, keine Sicherung gefunden - liegt als ${path.basename(ergebnis.beiseite || "")} daneben`);
+  if (teil) {
+    ablageHinweise.push(`${name} war beschädigt, und es gab keine Sicherung dafür. `
+      + `Die Datei liegt als ${path.basename(ergebnis.beiseite || name)} im Datenordner.`);
+  }
+  return ersatz;
+}
+
+function nutzerdatenSchreiben(datei, text) {
+  if (ablageGesperrt.has(datei)) {
+    console.warn(`[ELFIX ABLAGE] ${path.basename(datei)} bleibt unangetastet (beim Start nicht lesbar)`);
+    return;
+  }
+  ablage.sicherSchreiben(datei, text);
+}
+
+function ablageHinweiseZeigen() {
+  if (!ablageHinweise.length || !mainWindow || mainWindow.isDestroyed()) return;
+  const text = ablageHinweise.splice(0).join("\n\n");
+  dialog.showMessageBox(mainWindow, {
+    type: "warning",
+    title: "ELFIX",
+    message: "Gespeicherte Daten wurden repariert",
+    detail: text,
+    buttons: ["OK", "Datenordner öffnen"]
+  }).then(({ response }) => { if (response === 1) shell.openPath(DATA_DIR); }).catch(() => {});
+}
+
 function selbstSichern(anlass) {
   try {
     ensureDataDir();
     if (!fs.existsSync(SICHERUNGEN_DIR)) fs.mkdirSync(SICHERUNGEN_DIR, { recursive: true });
     const name = sicherung.selbstName(anlass);
     const ziel = path.join(SICHERUNGEN_DIR, name);
-    fs.writeFileSync(ziel, JSON.stringify(sicherungBauen(anlass), null, 2));
+    ablage.sicherSchreiben(ziel, JSON.stringify(sicherungBauen(anlass), null, 2));
     // Aufraeumen erst danach: geht das Schreiben schief, soll wenigstens die
     // vorige stehenbleiben.
     for (const alt of sicherung.altePutzen(fs.readdirSync(SICHERUNGEN_DIR))) {
@@ -3293,21 +3495,24 @@ ipcMain.handle("data:backup-import", async () => {
     // Erst die Rueckfahrkarte. Wer die falsche Datei erwischt hat, soll nicht
     // seinen ganzen Stand verloren haben.
     selbstSichern("vor-dem-einlesen");
+    // Ein ausdrueckliches Einlesen ersetzt die Dateien bewusst - auch solche,
+    // die beim Start gesperrt waren und sonst unangetastet blieben.
+    ablageGesperrt.clear();
 
     // Die eigene Kennung bleibt, was sie ist - sie gehoert zu diesem Rechner,
     // nicht zur Sicherung.
     const uebernommen = sicherung.einstellungenUebernehmen(daten.settings, settings?.watchparty?.deviceId, settings?.watchparty?.deviceSecret);
     if (uebernommen) {
-      fs.writeFileSync(SETTINGS_FILE, JSON.stringify(normalizeSettings(uebernommen), null, 2));
+      nutzerdatenSchreiben(SETTINGS_FILE, JSON.stringify(normalizeSettings(uebernommen), null, 2));
     }
     if (Array.isArray(daten.favorites)) {
-      fs.writeFileSync(FAVORITES_FILE, JSON.stringify(daten.favorites, null, 2));
+      nutzerdatenSchreiben(FAVORITES_FILE, JSON.stringify(daten.favorites, null, 2));
     }
     if (Array.isArray(daten.providers)) {
-      fs.writeFileSync(PROVIDER_FILE, JSON.stringify(daten.providers, null, 2));
+      nutzerdatenSchreiben(PROVIDER_FILE, JSON.stringify(daten.providers, null, 2));
     }
     if (daten.watchparty) {
-      fs.writeFileSync(WATCHPARTY_FILE, JSON.stringify(daten.watchparty));
+      nutzerdatenSchreiben(WATCHPARTY_FILE, JSON.stringify(daten.watchparty));
     }
     // Die drei aus Fassung 2. Geschrieben wird nur, was wirklich dabei ist:
     // eine Sicherung der Fassung 1 kennt sie nicht, und dann soll stehen
@@ -3317,13 +3522,13 @@ ipcMain.handle("data:backup-import", async () => {
       // nacktes Array laege zwar da, waere aber beim naechsten Start nicht zu
       // lesen: genau die stille Art, auf die eine Sicherung ihren Zweck
       // verfehlt.
-      fs.writeFileSync(SESSION_FILE, JSON.stringify({
+      nutzerdatenSchreiben(SESSION_FILE, JSON.stringify({
         version: SITZUNG_SCHEMA_VERSION,
         sitzungen: daten.sitzungen
       }, null, 2));
     }
     if (daten.fassungen && typeof daten.fassungen === "object") {
-      fs.writeFileSync(FASSUNGEN_FILE, JSON.stringify(daten.fassungen, null, 2));
+      nutzerdatenSchreiben(FASSUNGEN_FILE, JSON.stringify(daten.fassungen, null, 2));
       fassungSpeicher = null;
       fassungSchmutzig = false;
       fassungWartet.clear();
@@ -3331,7 +3536,7 @@ ipcMain.handle("data:backup-import", async () => {
       loadFassungen();
     }
     if (daten.marken && typeof daten.marken === "object") {
-      fs.writeFileSync(MARKEN_FILE, JSON.stringify(daten.marken, null, 2));
+      nutzerdatenSchreiben(MARKEN_FILE, JSON.stringify(daten.marken, null, 2));
       markenSpeicher = null;
       markenSchmutzig = false;
       loadMarken();
@@ -3404,6 +3609,10 @@ ipcMain.handle("data:confirm-reset", async () => {
 
 async function navigateProvider(provider, url, optionen = {}) {
   url = watchpartyAdresseFuerProvider(provider, url);
+  // /filme/film-N leitet die neue Plattform ins Leere (404); derselbe Film
+  // steht dort unter staffel-0/episode-N. Gilt fuer alles, was eine alte
+  // Adresse mitbringt: Eintraege, Raeume, Verlauf, andere Geraete.
+  url = folgenadresse.filmUmzug(url) || url;
   merkeGeoeffneteFolge(url);
   if (!spielerMiniBehalten()) direktSpielerSchliessen("navigation");
   const signal = direktAuftragBeginnen();
@@ -6942,9 +7151,15 @@ function istAnbieterAbfrage(response, text) {
     .test(String(text || "").slice(0, 20000));
 }
 
+// Seit dem Umzug von AniWorld (November 2026) antwortet /ajax/search mit 404.
+// Eine tote Schnellsuche wird fuer sechs Stunden uebersprungen, statt jede
+// Suche und jede Variante ~230 ms auf sie warten zu lassen (src/schnellsuche.js).
+const schnellsucheStand = schnellsuche.erstellen();
+
 async function searchProviderAjax(provider, query, searchUrl, signal, filter = query) {
   if (!usesAniWorldAjaxSearch(provider)) return [];
   const endpoint = new URL("/ajax/search", provider.startUrl).href;
+  if (!schnellsucheStand.fragen(endpoint)) return [];
   const response = await anbieterAbruf(endpoint, {
     method: "POST",
     headers: {
@@ -6957,9 +7172,13 @@ async function searchProviderAjax(provider, query, searchUrl, signal, filter = q
     body: new URLSearchParams({ keyword: query }),
     redirect: "follow"
   });
-  if (!response.ok) return [];
-  const payload = await response.json().catch(() => []);
+  if (!response.ok) {
+    schnellsucheStand.antwort(endpoint, response.status, false);
+    return [];
+  }
+  const payload = await response.json().catch(() => null);
   signal?.throwIfAborted();
+  schnellsucheStand.antwort(endpoint, response.status, Array.isArray(payload));
   if (!Array.isArray(payload)) return [];
 
   const tokens = queryTokens(filter);
@@ -7200,7 +7419,7 @@ async function ladeKalender(refresh) {
 // des Relays: fehlt beim Verbinden etwas, wird es wieder eingetragen.
 function loadWatchpartyLocal() {
   try {
-    const roh = JSON.parse(fs.readFileSync(WATCHPARTY_FILE, "utf8"));
+    const roh = nutzerdatenLesen(WATCHPARTY_FILE, "watchparty", null);
     // Aus der Zeit mit nur einem Raum stehen in "joined" blosse Schluessel.
     // Ohne Raum daran gehoert der Eintrag dem einzigen, den es damals gab.
     const alterRaum = String(settings?.watchparty?.rooms?.[0] || "");
@@ -7250,7 +7469,7 @@ function watchpartyOperationenLesen(liste, art) {
 function saveWatchpartyLocal() {
   try {
     ensureDataDir();
-    fs.writeFileSync(WATCHPARTY_FILE, JSON.stringify(watchpartyLokal));
+    nutzerdatenSchreiben(WATCHPARTY_FILE, JSON.stringify(watchpartyLokal));
   } catch {
     // Ohne die Datei geht nur die Wiederherstellung verloren, sonst nichts.
   }
@@ -7800,7 +8019,9 @@ function syncGeraete() {
 
 function loadGeraeteSpiegel() {
   try {
-    return JSON.parse(fs.readFileSync(GERAETE_FILE, "utf8"));
+    // Der Spiegel des Geraeteabgleichs entsteht beim naechsten Abgleich neu -
+    // eine kaputte Fassung wird nur zur Seite gelegt, nicht wiederhergestellt.
+    return nutzerdatenLesen(GERAETE_FILE, "", null);
   } catch {
     return null;
   }
@@ -7813,7 +8034,7 @@ function geraeteSpiegelSichernSpaeter(ablage) {
     geraeteSpiegelTimer = 0;
     try {
       ensureDataDir();
-      fs.writeFileSync(GERAETE_FILE, JSON.stringify(geraeteSpiegel));
+      nutzerdatenSchreiben(GERAETE_FILE, JSON.stringify(geraeteSpiegel));
     } catch {
       // Ohne die Datei meldet der naechste Start einmal zu viel. Mehr nicht.
     }
@@ -9109,10 +9330,7 @@ function watchpartySerienSchluessel(adresse) {
   try {
     const url = new URL(adresse);
     const host = url.hostname.toLowerCase();
-    const sto = host === "s.to" || host.endsWith(".s.to")
-      || host === "serienstream.to" || host.endsWith(".serienstream.to")
-      || host === "serienstream.cx" || host.endsWith(".serienstream.cx")
-      || host === "186.2.175.5" // bisherige ELFIX-Standardadresse, auch in gespeicherten Raeumen
+    const sto = folgenadresse.istStoWirt(host) // samt frueherer ELFIX-Standard-IP
       || enabledProviders().some((provider) => {
         if (!String(provider.name || "").toLowerCase().includes("s.to")) return false;
         try { return new URL(provider.startUrl).hostname.toLowerCase() === host; }
@@ -9726,7 +9944,7 @@ let markenSchmutzig = false;
 function loadMarken() {
   if (markenSpeicher) return markenSpeicher;
   try {
-    const roh = JSON.parse(fs.readFileSync(MARKEN_FILE, "utf8"));
+    const roh = nutzerdatenLesen(MARKEN_FILE, "marken", null);
     markenSpeicher = roh && typeof roh.eintraege === "object" && roh.eintraege ? roh.eintraege : {};
   } catch {
     markenSpeicher = {};
@@ -9738,7 +9956,7 @@ function saveMarken() {
   if (!markenSchmutzig) return;
   ensureDataDir();
   try {
-    fs.writeFileSync(MARKEN_FILE, JSON.stringify({ version: 1, eintraege: loadMarken() }, null, 2));
+    nutzerdatenSchreiben(MARKEN_FILE, JSON.stringify({ version: 1, eintraege: loadMarken() }, null, 2));
     markenSchmutzig = false;
   } catch (fehler) {
     console.log("[ELFIX MARKEN] nicht gespeichert: " + (fehler?.message || fehler));
@@ -9836,7 +10054,7 @@ const FASSUNG_WARTE_MS = 4000;
 function loadFassungen() {
   if (fassungSpeicher) return fassungSpeicher;
   try {
-    const roh = JSON.parse(fs.readFileSync(FASSUNGEN_FILE, "utf8"));
+    const roh = nutzerdatenLesen(FASSUNGEN_FILE, "fassungen", null);
     fassungSpeicher = roh && typeof roh.eintraege === "object" && roh.eintraege ? roh.eintraege : {};
   } catch {
     fassungSpeicher = {};
@@ -9848,7 +10066,7 @@ function saveFassungen() {
   if (!fassungSchmutzig) return;
   ensureDataDir();
   try {
-    fs.writeFileSync(FASSUNGEN_FILE, JSON.stringify({ version: 1, eintraege: loadFassungen() }, null, 2));
+    nutzerdatenSchreiben(FASSUNGEN_FILE, JSON.stringify({ version: 1, eintraege: loadFassungen() }, null, 2));
     fassungSchmutzig = false;
   } catch (fehler) {
     console.log("[ELFIX FASSUNG] nicht gespeichert: " + (fehler?.message || fehler));
@@ -11941,7 +12159,7 @@ function skipClient() {
     laden: () => JSON.parse(fs.readFileSync(SKIPSEGMENTE_FILE, "utf8")),
     speichern: (daten) => {
       ensureDataDir();
-      fs.writeFileSync(SKIPSEGMENTE_FILE, JSON.stringify(daten));
+      ablage.sicherSchreiben(SKIPSEGMENTE_FILE, JSON.stringify(daten));
     }
   });
   return skipsegmenteClient;
@@ -11955,7 +12173,7 @@ function animeFillerClientHolen() {
     laden: () => JSON.parse(fs.readFileSync(ANIME_FILLER_FILE, "utf8")),
     speichern: (daten) => {
       ensureDataDir();
-      fs.writeFileSync(ANIME_FILLER_FILE, JSON.stringify(daten));
+      ablage.sicherSchreiben(ANIME_FILLER_FILE, JSON.stringify(daten));
     }
   });
   return animeFillerClient;
@@ -14754,7 +14972,8 @@ const SITZUNG_SICHERN_MS = 30 * 1000;
 function loadSitzungen() {
   if (sitzungenSpeicher) return sitzungenSpeicher;
   try {
-    const roh = JSON.parse(fs.readFileSync(SESSION_FILE, "utf8"));
+    // Die Sicherung haelt die Sitzungen als Liste, die Datei als { sitzungen }.
+    const roh = nutzerdatenLesen(SESSION_FILE, "sitzungen", null, (liste) => ({ sitzungen: liste }));
     sitzungenSpeicher = Array.isArray(roh?.sitzungen) ? roh.sitzungen : [];
   } catch {
     sitzungenSpeicher = [];
@@ -14766,7 +14985,7 @@ function saveSitzungen() {
   if (!sitzungenSchmutzig) return;
   ensureDataDir();
   try {
-    fs.writeFileSync(SESSION_FILE, JSON.stringify({
+    nutzerdatenSchreiben(SESSION_FILE, JSON.stringify({
       version: SITZUNG_SCHEMA_VERSION,
       sitzungen: loadSitzungen()
     }, null, 2));
@@ -16583,7 +16802,8 @@ function isNoiseTitle(title) {
 
 function loadProviders() {
   try {
-    const raw = JSON.parse(fs.readFileSync(PROVIDER_FILE, "utf8"));
+    const raw = nutzerdatenLesen(PROVIDER_FILE, "providers", null);
+    if (raw === null) return providerModel.defaultProviders();
     const loaded = providerModel.normalizeProviders(raw);
     if (loaded.length || (Array.isArray(raw) && raw.length === 0)) return loaded;
   } catch {
@@ -16594,7 +16814,7 @@ function loadProviders() {
 
 function saveProviders() {
   ensureDataDir();
-  fs.writeFileSync(PROVIDER_FILE, JSON.stringify(providers, null, 2));
+  nutzerdatenSchreiben(PROVIDER_FILE, JSON.stringify(providers, null, 2));
 }
 
 // YouTube einmalig nachtragen.
@@ -16642,8 +16862,11 @@ function youtubeAnbieterNachtragen() {
 function loadFavorites() {
   youtubeGeradegezogen = 0;
   try {
-    const raw = JSON.parse(fs.readFileSync(FAVORITES_FILE, "utf8"));
-    if (!Array.isArray(raw)) return [];
+    const gelesen = nutzerdatenLesen(FAVORITES_FILE, "favorites", []);
+    if (!Array.isArray(gelesen)) return [];
+    // Alte Filmadressen enden im 404 - siehe filmEintragUmziehen.
+    filmeUmgezogen = 0;
+    const raw = gelesen.map(filmEintragUmziehen);
     const geladen = raw.map((favorite) => normalizeLoadedFavorite({
       id: String(favorite.id || crypto.randomUUID()),
       providerId: String(favorite.providerId || ""),
@@ -16742,10 +16965,26 @@ function loadFavorites() {
     if (youtubeGeradegezogen || shortsWeg > 0) {
       console.log(`[ELFIX YOUTUBE] ${youtubeGeradegezogen} wieder offen, ${Math.max(0, shortsWeg)} Short(s) entfernt`);
     }
+    if (filmeUmgezogen) console.log(`[ELFIX] ${filmeUmgezogen} Film(e) auf die neue Adresse (staffel-0) umgestellt`);
     return geladen;
   } catch {
     return [];
   }
+}
+
+// Wie viele Eintraege beim letzten Laden eine neue Filmadresse bekamen. Wie
+// youtubeGeradegezogen: ist es mehr als null, wird einmal gespeichert.
+let filmeUmgezogen = 0;
+
+// Filme in alter Form (/filme/film-N) bekommen beim Laden ihre neue Adresse
+// staffel-0/episode-N - die alte endet seit dem Plattformumzug im 404. Die
+// Kennung des Eintrags bleibt dieselbe: fortschritt.mediaSlugFromUrl liest
+// beide Formen als <reihe>:filme:film-N, getrennt vom Serieneintrag.
+function filmEintragUmziehen(favorite) {
+  const neu = folgenadresse.filmUmzug(String(favorite?.url || ""));
+  if (!neu) return favorite;
+  filmeUmgezogen += 1;
+  return { ...favorite, url: neu, normalizedUrl: normalizeFavoriteUrl(neu) };
 }
 
 // Bis 1.15.0 klebte ein eigenes Bild an genau der Kachel, auf der es gesetzt
@@ -16864,7 +17103,7 @@ function saveFavorites() {
   spielerSpoilerAktualisieren();
   ensureDataDir();
   widersprucheGeraderichten();
-  fs.writeFileSync(FAVORITES_FILE, JSON.stringify(favorites, null, 2));
+  nutzerdatenSchreiben(FAVORITES_FILE, JSON.stringify(favorites, null, 2));
   // Der eine Punkt, an dem sich am Bestand wirklich etwas geaendert hat. Ihn
   // zu nehmen statt der zwei Dutzend Stellen, die Staende anfassen, ist der
   // Grund, warum der Abgleich nichts verpassen kann - auch nicht das Abhaken
@@ -17166,6 +17405,13 @@ function stoSeriesPageUrlFromFavoriteUrl(value) {
 
 function stoMediaSlugFromUrl(value) {
   try {
+    // /serie/<reihe>/ und /serie/stream/<reihe>/ - das Modul kennt beide.
+    const gelesen = folgenadresse.pfadLesen(new URL(value).pathname);
+    if (gelesen?.art === "serie") return gelesen.slug;
+  } catch {
+    return "";
+  }
+  try {
     const parts = new URL(value).pathname.split("/").filter(Boolean);
     for (let index = 0; index < parts.length; index += 1) {
       const part = parts[index].toLowerCase();
@@ -17193,6 +17439,12 @@ function aniWorldSeriesPageUrlFromFavoriteUrl(value) {
 }
 
 function aniWorldMediaSlugFromUrl(value) {
+  try {
+    const gelesen = folgenadresse.pfadLesen(new URL(value).pathname);
+    if (gelesen?.art === "anime") return gelesen.slug;
+  } catch {
+    return "";
+  }
   try {
     const parts = new URL(value).pathname.split("/").filter(Boolean);
     for (let index = 0; index < parts.length; index += 1) {
@@ -17238,10 +17490,8 @@ function isAniWorldHost(host) {
 }
 
 function isStoHost(host) {
-  return host === "s.to" || host.endsWith(".s.to")
-    || host === "serienstream.to" || host.endsWith(".serienstream.to")
-    || host === "serienstream.cx" || host.endsWith(".serienstream.cx")
-    || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host);
+  // Jede IPv4: s.to laesst sich auch ueber eine selbst eingestellte IP oeffnen.
+  return folgenadresse.istStoWirt(host) || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host);
 }
 
 function isAniWorldArtworkUrl(value) {
@@ -17294,7 +17544,8 @@ function isStoChannelArtworkUrl(value) {
 
 function loadSettings() {
   try {
-    return normalizeSettings(JSON.parse(fs.readFileSync(SETTINGS_FILE, "utf8")));
+    const roh = nutzerdatenLesen(SETTINGS_FILE, "settings", null);
+    return roh ? normalizeSettings(roh) : defaultSettings();
   } catch {
     return defaultSettings();
   }
@@ -17302,7 +17553,7 @@ function loadSettings() {
 
 function saveSettings() {
   ensureDataDir();
-  fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2));
+  nutzerdatenSchreiben(SETTINGS_FILE, JSON.stringify(settings, null, 2));
 }
 
 async function readPageMetadata(view) {

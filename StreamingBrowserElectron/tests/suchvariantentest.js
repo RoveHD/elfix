@@ -100,6 +100,7 @@ function umgebungBauen() {
     // echte Modul hierher und kein Platzhalter: eine zweite, eigene Erkennung
     // war der Grund, warum DDoS-Guard vor AniWorld nur dem Player auffiel.
     cfSession: require("../src/cf-session"),
+    schnellsuche: require("../src/schnellsuche"),
     providerModel, enabledProviders: () => [],
     fremdtitelSuchen: async () => [],
     absoluteHttpUrl: fortschritt.absoluteHttpUrl,

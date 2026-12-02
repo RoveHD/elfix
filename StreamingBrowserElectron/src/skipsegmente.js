@@ -7,7 +7,9 @@
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window !== "undefined") window.ElfixSkipsegmente = api;
 })(function bauen() {
-  const CACHE_VERSION = 2;
+  // 3: Opening vor Rueckblick bei Widerspruechen innerhalb einer Quelle (s. u.).
+  // Alte Ergebnisse tragen noch den verdraengten Rueckblick und werden neu geholt.
+  const CACHE_VERSION = 3;
   const CACHE_MAX = 512;
   const GUT_MS = 7 * 24 * 60 * 60 * 1000;
   const LEER_MS = 6 * 60 * 60 * 1000;
@@ -474,14 +476,25 @@
       }
       const dauer = dauerAus(context?.duration);
       if (dauer != null) query.push(`duration_ms=${Math.round(dauer * 1000)}`);
-      return `https://api.theintrodb.org/v3/media?${query.join("&")}`;
+      // v4 seit Dezember 2026: v2/v3 sind eingefroren und werden abgeschaltet
+      // (Issue #39, abgeglichen mit theintrodb.org/openapi.yaml 4.0.0). Anfrage
+      // und Segmente sind gleich geblieben; tmdb_id und imdb_id loest der
+      // Server weiter auf - in derselben Folgenzaehlung wie v3, live
+      // nachgemessen. Die Antwort traegt statt tmdb_id nur noch tvdb_id.
+      return `https://api.theintrodb.org/v4/media?${query.join("&")}`;
     }
 
     function theintrodbLesen(daten, context) {
       if (!daten || typeof daten !== "object") return [];
       const art = artAus(context?.art);
       const tmdb = context?.ids?.tmdb;
+      const tvdb = context?.ids?.tvdb;
+      // v3 nannte die angefragte tmdb_id, v4 nur noch tvdb_id. Geprueft wird,
+      // was die Antwort traegt: tmdb_id (v3), und tvdb_id, wenn danach gefragt
+      // wurde. Bei einer Anfrage per tmdb_id kennt ELFIX die tvdb_id nicht -
+      // dann bleiben Art, Staffel und Folge als Identitaetspruefung.
       if (positiveGanzzahl(tmdb) && !feldPasst(daten, "tmdb_id", tmdb)) return [];
+      if (!positiveGanzzahl(tmdb) && positiveGanzzahl(tvdb) && !feldPasst(daten, "tvdb_id", tvdb)) return [];
       if (!feldPasst(daten, "type", art === "film" ? "movie" : "tv")) return [];
       if (art !== "film"
         && (!feldPasst(daten, "season", context.season) || !feldPasst(daten, "episode", context.episode))) return [];
@@ -535,6 +548,14 @@
         }
         let segmente = [];
         try { segmente = adapter[quelle].lesen(antwort.daten, context); } catch (_) { fehler = true; }
+        // Widersprechen sich zwei Typen derselben Quelle, entscheidet der Typ und
+        // nicht, wer frueher beginnt. Gemessen an Black Clover Folge 81: AniSkip
+        // meldet das Opening 34,5-124,5 s und einen "Rueckblick" 3,1-93,1 s.
+        // Nach Startzeit gereiht kam der Rueckblick zuerst, das Opening ueberlappte
+        // ihn zur Haelfte und fiel weg - "Rueckblick ueberspringen" stand mitten
+        // im Opening, und das Opening selbst liess sich nicht ueberspringen. Das
+        // Opening ist der am haeufigsten bestaetigte Typ und geht deshalb vor.
+        segmente = segmente.slice().sort((a, b) => TYPEN.indexOf(a.type) - TYPEN.indexOf(b.type));
         for (const segment of segmente) {
           if (!offen.includes(segment.type)) continue;
           if (gefunden.some((alt) => alt.type !== segment.type && wesentlichUeberlappt(alt, segment))) continue;

@@ -1,0 +1,126 @@
+name: Pruefungen
+
+# Die ganze Pruefsuite bei jedem Push auf main und bei jedem Pull Request.
+#
+# Bis 2.0.83 liefen auf GitHub nur einige Electron- und Watchparty-Proben, und
+# auch die nur im Release-Lauf. Die rund 270 Pruefungen aus tests/run.js und die
+# Android-Unit-Tests liefen ausschliesslich von Hand - ein Rueckschritt fiel also
+# erst auf, wenn jemand lokal pruefte, oder gar nicht. Dieser Lauf baut nichts
+# und veroeffentlicht nichts; er sagt nur, ob main gruen ist.
+#
+# Dieselbe Umgebung wie Release und Testbau (windows-latest): eine Pruefung, die
+# woanders laeuft, kann durchgehen, wo das Release stehenbleibt.
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Ein neuer Push macht den laufenden Lauf desselben Zweigs ueberfluessig.
+concurrency:
+  group: pruefungen-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rechner:
+    name: Rechner und Relay
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: StreamingBrowserElectron
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: StreamingBrowserElectron/package-lock.json
+
+      - name: Abhaengigkeiten
+        run: npm ci
+
+      - name: RTX-Video-Baustein
+        run: npm run build:rtx
+
+      # Rund zwanzig Pruefungen starten ein echtes Relay - ohne dessen
+      # Abhaengigkeit werden sie uebersprungen und die Abdeckung faellt still
+      # weg. tests/run.js meldet das zwar, gruen waere der Lauf trotzdem.
+      - name: Relay-Abhaengigkeiten
+        working-directory: sync-server
+        run: npm ci --omit=dev
+
+      - name: Lint
+        run: npm run lint
+
+      # typecheck und tests/run.js - die ganze Suite, mit und ohne Relay.
+      - name: Pruefsuite
+        run: npm run test
+
+  android:
+    name: Android-Unit-Tests
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+
+      # Der Bau kopiert die gemeinsamen JS-Module und das tsurlfilter-Buendel
+      # in die App - ohne Node und die Pakete bricht er ab.
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: StreamingBrowserElectron/package-lock.json
+
+      - name: Buendel-Abhaengigkeiten
+        working-directory: StreamingBrowserElectron
+        run: npm ci --ignore-scripts
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          # Ohne diese Zeile holt die Action auch das alte Paket "tools", das es
+          # im SDK-Repository seit dem 14.9.2026 nicht mehr gibt.
+          packages: platform-tools
+
+      - name: Android-SDK-Pakete
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+
+      - name: Gradle-Zwischenspeicher
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            !~/.gradle/caches/**/*.lock
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/**/*.gradle', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+
+      - name: Unit-Tests
+        working-directory: android
+        run: .\gradlew.bat :app:testDebugUnitTest
+
+      # Ein laufender Daemon haelt Sperrdateien offen; ohne das Beenden
+      # speichert actions/cache am Ende nichts (siehe testbuild.yml).
+      - name: Gradle-Daemon beenden
+        if: always()
+        working-directory: android
+        run: .\gradlew.bat --stop

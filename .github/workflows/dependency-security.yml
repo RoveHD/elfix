@@ -15,6 +15,11 @@ on:
       - "StreamingBrowserElectron/package.json"
       - "StreamingBrowserElectron/package-lock.json"
       - "sync-server/package*.json"
+  # Taeglich, auch ohne Aenderung: neue Sicherheitsmeldungen betreffen meist
+  # Pakete, die sich hier gar nicht geaendert haben (cross-spawn fiel erst
+  # mitten im Release 2.0.82 auf, ws im Relay erst beim naechsten Blick).
+  schedule:
+    - cron: "17 5 * * *"
   workflow_dispatch:
 
 permissions:
@@ -46,3 +51,29 @@ jobs:
       - name: Install and audit relay dependencies
         working-directory: sync-server
         run: npm ci --ignore-scripts && npm audit
+
+  melden:
+    # Ein gescheiterter geplanter Lauf erzeugt sonst nur eine E-Mail. Ein
+    # offenes Issue bleibt sichtbar, bis es jemand schliesst - und es gibt
+    # immer nur eines, weitere Fehlschlaege kommentieren es.
+    name: Fehlschlag melden
+    needs: audit
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Issue anlegen oder ergaenzen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          LAUF: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          titel="Abhaengigkeitspruefung meldet Sicherheitsluecken"
+          nummer=$(gh issue list --state open --search "\"$titel\" in:title" --json number --jq '.[0].number // empty')
+          text=$(printf 'Die taegliche Pruefung ist gescheitert: %s\n\nLokal nachvollziehen: `node scripts/audit.js` in StreamingBrowserElectron und `npm audit` in sync-server.' "$LAUF")
+          if [ -n "$nummer" ]; then
+            gh issue comment "$nummer" --body "$text"
+          else
+            gh issue create --title "$titel" --body "$text"
+          fi

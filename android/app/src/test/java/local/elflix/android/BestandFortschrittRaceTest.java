@@ -15,6 +15,8 @@ import org.junit.Test;
 
 /** Verzögerte echte Bestand-Callbacks dürfen einen neueren Folgenstand nicht ersetzen. */
 public class BestandFortschrittRaceTest {
+    /** Seit 2.0.84 verbucht Android ueber bestand-bruecke.js statt mit der ganzen Liste. */
+    private static final String VERBUCHEN = "bestand-bruecke.verbuchen";
     private static final String ID = "weise-leute";
     private static final String BASIS =
         "https://aniworld.to/anime/stream/wise-mans-grandchild/staffel-1/episode-";
@@ -43,13 +45,13 @@ public class BestandFortschrittRaceTest {
         bestand.verbuchen(provider, BASIS + "4", messung(20), false);
 
         assertEquals("Nur der Kopf darf bereits im Kern laufen", 1,
-            kern.anzahl("fortschritt.medienStandVerbuchen"));
-        kern.nimm("fortschritt.medienStandVerbuchen")
+            kern.anzahl(VERBUCHEN));
+        kern.nimm(VERBUCHEN)
             .antwort(fortschritt(eintrag(BASIS + "3", 360)));
 
-        FakeKern.Aufruf folgeVier = kern.nimm("fortschritt.medienStandVerbuchen");
-        assertEquals(BASIS + "3", folgeVier.argumente.getJSONObject(0)
-            .getJSONArray("favoriten").getJSONObject(0).getString("url"));
+        FakeKern.Aufruf folgeVier = kern.nimm(VERBUCHEN);
+        // Die Antwort trug keine Stand-Kennung - also geht die Liste wieder mit.
+        assertEquals(BASIS + "3", folgeVier.argumente.getJSONArray(1).getJSONObject(0).getString("url"));
         folgeVier.antwort(fortschritt(eintrag(BASIS + "4", 20)));
 
         assertEquals(BASIS + "4", ablage.aktuell().getJSONObject(0).getString("url"));
@@ -58,40 +60,88 @@ public class BestandFortschrittRaceTest {
     @Test
     public void geraeteAbgleichAufSpaetereFolgeVerwirftAlteMessung() throws Exception {
         bestand.verbuchen(provider, BASIS + "3", messung(360), false);
-        FakeKern.Aufruf alt = kern.nimm("fortschritt.medienStandVerbuchen");
+        FakeKern.Aufruf alt = kern.nimm(VERBUCHEN);
 
         bestand.setzeRoh(liste(eintrag(BASIS + "5", 25)));
         alt.antwort(fortschritt(eintrag(BASIS + "3", 360)));
 
         assertEquals(BASIS + "5", ablage.aktuell().getJSONObject(0).getString("url"));
-        assertEquals(0, kern.anzahl("fortschritt.medienStandVerbuchen"));
+        assertEquals(0, kern.anzahl(VERBUCHEN));
     }
 
     @Test
     public void auchBereitsWartendeAlteMessungBleibtHinterGeraeteFolgeFuenf() throws Exception {
         bestand.verbuchen(provider, BASIS + "3", messung(350), false);
         bestand.verbuchen(provider, BASIS + "3", messung(360), false);
-        FakeKern.Aufruf laufend = kern.nimm("fortschritt.medienStandVerbuchen");
+        FakeKern.Aufruf laufend = kern.nimm(VERBUCHEN);
 
         bestand.setzeRoh(liste(eintrag(BASIS + "5", 25)));
         laufend.antwort(fortschritt(eintrag(BASIS + "3", 350)));
 
         assertEquals(BASIS + "5", ablage.aktuell().getJSONObject(0).getString("url"));
         assertEquals("Auch der schon wartende E3-Stand muss verworfen sein", 0,
-            kern.anzahl("fortschritt.medienStandVerbuchen"));
+            kern.anzahl(VERBUCHEN));
     }
 
     @Test
     public void alteAntwortSetztDenInzwischenAktivenEintragNichtZurueck() throws Exception {
         bestand.verbuchen(provider, BASIS + "3", messung(360), false);
-        FakeKern.Aufruf alt = kern.nimm("fortschritt.medienStandVerbuchen");
+        FakeKern.Aufruf alt = kern.nimm(VERBUCHEN);
         bestand.setzeAktivenEintrag("anderer-eintrag");
         alt.antwort(fortschritt(eintrag(BASIS + "3", 360)));
 
         bestand.verbuchen(provider, BASIS + "4", messung(20), false);
-        FakeKern.Aufruf neu = kern.nimm("fortschritt.medienStandVerbuchen");
-        assertEquals("anderer-eintrag",
-            neu.argumente.getJSONObject(0).getString("aktiverFavoritId"));
+        FakeKern.Aufruf neu = kern.nimm(VERBUCHEN);
+        assertEquals("anderer-eintrag", neu.argumente.getString(2));
+    }
+
+    /*
+     * Der Kern haelt die Liste (bestand-bruecke.js). Nach einer Antwort mit
+     * Stand-Kennung geht die naechste Meldung ohne Liste hinaus - das war der
+     * ganze Zweck: bisher je Meldung rund 0,9 MB.
+     */
+    @Test
+    public void nachEinerAntwortMitStandGehtDieListeNichtMehrMit() throws Exception {
+        bestand.verbuchen(provider, BASIS + "3", messung(360), false);
+        FakeKern.Aufruf erste = kern.nimm(VERBUCHEN);
+        assertEquals("Die erste Meldung bringt die Liste mit", 1, erste.argumente.getJSONArray(1).length());
+        erste.antwort(fortschritt(eintrag(BASIS + "3", 360)).put("stand", "k1"));
+
+        bestand.verbuchen(provider, BASIS + "3", messung(365), false);
+        FakeKern.Aufruf zweite = kern.nimm(VERBUCHEN);
+        assertEquals("k1", zweite.argumente.getString(0));
+        assertEquals("Ohne Liste", true, zweite.argumente.isNull(1));
+    }
+
+    @Test
+    public void eineJavaAenderungSchicktDieListeWiederMit() throws Exception {
+        bestand.verbuchen(provider, BASIS + "3", messung(360), false);
+        kern.nimm(VERBUCHEN)
+            .antwort(fortschritt(eintrag(BASIS + "3", 360)).put("stand", "k1"));
+
+        bestand.setzeRoh(liste(eintrag(BASIS + "5", 25)));
+        bestand.verbuchen(provider, BASIS + "5", messung(30), false);
+        FakeKern.Aufruf danach = kern.nimm(VERBUCHEN);
+        assertEquals("Der Kern kennt die abgeglichene Liste nicht", BASIS + "5",
+            danach.argumente.getJSONArray(1).getJSONObject(0).getString("url"));
+    }
+
+    @Test
+    public void einNeuGeladenerKernBekommtDieListeUndRechnetDieselbeMeldung() throws Exception {
+        bestand.verbuchen(provider, BASIS + "3", messung(360), false);
+        kern.nimm(VERBUCHEN)
+            .antwort(fortschritt(eintrag(BASIS + "3", 360)).put("stand", "k1"));
+
+        bestand.verbuchen(provider, BASIS + "4", messung(20), false);
+        FakeKern.Aufruf ohneListe = kern.nimm(VERBUCHEN);
+        assertEquals(true, ohneListe.argumente.isNull(1));
+        ohneListe.antwort(new JSONObject().put("neuLaden", true));
+
+        FakeKern.Aufruf mitListe = kern.nimm(VERBUCHEN);
+        assertEquals(BASIS + "4", mitListe.argumente.getString(5));
+        assertEquals(BASIS + "3", mitListe.argumente.getJSONArray(1).getJSONObject(0).getString("url"));
+        mitListe.antwort(fortschritt(eintrag(BASIS + "4", 20)).put("stand", "k2"));
+        assertEquals(BASIS + "4", ablage.aktuell().getJSONObject(0).getString("url"));
     }
 
     @Test
@@ -99,8 +149,8 @@ public class BestandFortschrittRaceTest {
         bestand.verbuchen(provider, BASIS + "3", messung(360), false);
         bestand.verbuchen(provider, BASIS + "4", messung(20), false);
 
-        kern.nimm("fortschritt.medienStandVerbuchen").antwortLeer();
-        kern.nimm("fortschritt.medienStandVerbuchen")
+        kern.nimm(VERBUCHEN).antwortLeer();
+        kern.nimm(VERBUCHEN)
             .antwort(fortschritt(eintrag(BASIS + "4", 20)));
 
         assertEquals(BASIS + "4", ablage.aktuell().getJSONObject(0).getString("url"));
@@ -113,7 +163,7 @@ public class BestandFortschrittRaceTest {
         FakeKern.Aufruf alterRaum = kern.nimm("watchparty-bruecke.raumEintraegeSichern");
 
         bestand.verbuchen(provider, BASIS + "4", messung(20), false);
-        kern.nimm("fortschritt.medienStandVerbuchen")
+        kern.nimm(VERBUCHEN)
             .antwort(fortschritt(eintrag(BASIS + "4", 20)));
 
         alterRaum.antwort(raumErgebnis(eintrag(BASIS + "3", 180)));
@@ -138,7 +188,7 @@ public class BestandFortschrittRaceTest {
             kern.nimm("geraete-bruecke.aenderungenUebernehmen");
 
         bestand.verbuchen(provider, BASIS + "4", messung(20), false);
-        kern.nimm("fortschritt.medienStandVerbuchen")
+        kern.nimm(VERBUCHEN)
             .antwort(fortschritt(eintrag(BASIS + "4", 20)));
         altesDelta.antwort(geraeteErgebnis(eintrag(BASIS + "3", 180), true));
 

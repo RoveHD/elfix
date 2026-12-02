@@ -93,16 +93,36 @@ function zeitpunkt(wert) {
 }
 
 /*
+ * Wer weiss, wie s.to- und AniWorld-Adressen gebaut sind: shared/folgenadresse.js.
+ * In Node per require, in der Oberflaeche als Skript davor (index.html).
+ */
+function verlaufFolgenadresse() {
+  if (typeof require === "function") {
+    try { return require("./folgenadresse"); } catch (_) { /* Oberflaeche */ }
+  }
+  return (typeof globalThis !== "undefined" && globalThis.ELFIX_FOLGENADRESSE) || null;
+}
+
+/*
  * Staffel und Folge aus einer Adresse.
  *
- * Dieselbe Regel wie `episodeIdentity` in src/fortschritt.js - dort ist sie
- * Teil des Fortschritts und haengt an dessen Nachbarn. Hier steht sie noch
- * einmal, weil dieses Modul auch als gewoehnliches Skript in der Oberflaeche
- * laeuft, wo es kein `require` gibt. Dass beide dasselbe sagen, prueft
- * tests/verlauftest.js an echten Adressen nach - auseinanderlaufen koennen sie
- * damit nicht unbemerkt.
+ * Dieselbe Regel wie `episodeIdentity` in src/fortschritt.js. Fuer s.to und
+ * AniWorld fragen beide shared/folgenadresse.js - frueher stand die Regel
+ * hier ein zweites Mal und kannte die neue AniWorld-Form /anime/<reihe>/ nie.
+ * Fuer alle anderen Anbieter gilt weiter die allgemeine Regel unten. Dass
+ * beide dasselbe sagen, prueft tests/verlauftest.js an echten Adressen.
  */
 function folgenkennung(wert) {
+  const plattform = verlaufFolgenadresse()?.lesen(wert);
+  if (plattform) {
+    // Ein Film (staffel-0 oder /filme/film-N) hat keine Folge.
+    if (plattform.filme || !plattform.folge) return null;
+    return {
+      schluessel: `${plattform.plattform === "s.to" ? "s.to" : plattform.wirt}:${plattform.slug}`,
+      staffel: plattform.staffel || 0,
+      folge: plattform.folge
+    };
+  }
   try {
     const adresse = new URL(String(wert || ""));
     let host = adresse.hostname.replace(/^www\./i, "").toLowerCase();
@@ -161,6 +181,11 @@ function serienSchluessel(favorite) {
 }
 
 function werkAusAdresse(wert) {
+  // s.to und AniWorld: alte und neue Form derselben Reihe sind ein Werk, ein
+  // Film ist ein eigenes.
+  const folgenadresse = verlaufFolgenadresse();
+  const plattform = folgenadresse?.lesen(wert);
+  if (plattform) return `${plattform.plattform === "s.to" ? "s.to" : plattform.wirt}:${folgenadresse.werk(wert)}`;
   try {
     const adresse = new URL(String(wert || ""));
     const pfad = adresse.pathname

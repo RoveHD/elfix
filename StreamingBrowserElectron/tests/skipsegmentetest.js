@@ -215,7 +215,7 @@ const serie = {
     const kontext = { art: "anime", ids: { mal: 34572 }, season: 2, episode: 20, malEpisode: 71, duration: 1430.1 };
     assert.equal((await client.lesen(kontext))[0]?.end, 157);
     assert.equal(abrufe, 1);
-    assert.equal(client.cache().version, 2);
+    assert.equal(client.cache().version, 3);
     await client.lesen(kontext);
     assert.equal(abrufe, 1, "Die neue Fassung verwendet weiterhin den Cache");
   });
@@ -388,6 +388,91 @@ const serie = {
     assert.strictEqual(skipsegmente.aktiv(segmente, 3450, 3500), null);
     assert.strictEqual(skipsegmente.beschriftung("recap"), "Rückblick überspringen");
     assert.strictEqual(skipsegmente.beschriftung("outro"), "Abspann überspringen");
+  });
+
+  // TheIntroDB v4 (Issue #39): v3 wird abgeschaltet. Die Antworten unten haben
+  // die Form der echten v4-Antworten - am 2.12.2026 live gegen v3 verglichen
+  // (u. a. Simpsons tmdb_id=456 -> tvdb_id=71663): gleiche Segmente, gleiche
+  // Staffel/Folge, nur tvdb_id statt tmdb_id. 81189 ist Breaking Bad bei TVDB.
+  const nurTheIntroDb = (antwortFuerTidb) => async (url) => {
+    if (url.includes("api.theintrodb.org")) return antwortFuerTidb(url);
+    return antwort({}, { status: 404 });
+  };
+
+  await pruefe("TheIntroDB wird ueber v4 gefragt und eine v4-Antwort ohne tmdb_id gilt", async () => {
+    const urls = [];
+    const client = skipsegmente.erstellen({ holen: nurTheIntroDb((url) => {
+      urls.push(url);
+      return antwort({ tvdb_id: 81189, type: "tv", season: 1, episode: 1,
+        intro: [{ start_ms: null, end_ms: 21377 }], credits: [{ start_ms: 3300000, end_ms: null }] });
+    }) });
+    const segmente = await client.lesen(serie);
+    assert(urls.length === 1 && urls[0].startsWith("https://api.theintrodb.org/v4/media?"), urls[0]);
+    assert(urls[0].includes("tmdb_id=1396") && urls[0].includes("season=1") && urls[0].includes("episode=1"));
+    assert(!urls.some((url) => url.includes("/v3/")));
+    const intro = segmente.find((s) => s.type === "intro");
+    assert.strictEqual(intro?.source, "TheIntroDB");
+    assert.strictEqual(intro.start, 0);
+    assert.strictEqual(intro.end, 21.377);
+    assert.strictEqual(segmente.find((s) => s.type === "outro")?.end, 3500);
+  });
+
+  await pruefe("Per tvdb_id gefragt: eine Antwort fuer eine andere tvdb_id wird verworfen", async () => {
+    const tvdbSerie = { ...serie, ids: { tvdb: 81189 } };
+    const fremd = skipsegmente.erstellen({ holen: nurTheIntroDb(() =>
+      antwort({ tvdb_id: 71663, type: "tv", season: 1, episode: 1, intro: [{ start_ms: 1000, end_ms: 60000 }] })) });
+    assert.deepStrictEqual(await fremd.lesen(tvdbSerie), []);
+    const passend = skipsegmente.erstellen({ holen: nurTheIntroDb((url) => {
+      assert(url.includes("tvdb_id=81189"), url);
+      return antwort({ tvdb_id: 81189, type: "tv", season: 1, episode: 1, intro: [{ start_ms: 1000, end_ms: 60000 }] });
+    }) });
+    assert.strictEqual((await passend.lesen(tvdbSerie)).find((s) => s.type === "intro")?.start, 1);
+  });
+
+  await pruefe("Eine Antwort fuer eine andere Folge bleibt auch in v4 draussen", async () => {
+    const client = skipsegmente.erstellen({ holen: nurTheIntroDb(() =>
+      antwort({ tvdb_id: 81189, type: "tv", season: 1, episode: 2, intro: [{ start_ms: 1000, end_ms: 60000 }] })) });
+    assert.deepStrictEqual(await client.lesen(serie), []);
+  });
+
+  await pruefe("Die 404-Codes von v4 sind ein leeres Ergebnis, kein Fehler", async () => {
+    for (const code of ["no_submissions", "episode_not_found", "media_not_found"]) {
+      const client = skipsegmente.erstellen({ holen: nurTheIntroDb(() =>
+        antwort({ error: "x", code }, { status: 404 })) });
+      assert.deepStrictEqual(await client.lesen(serie), []);
+    }
+  });
+
+  await pruefe("Widerspricht ein Rueckblick dem Opening derselben Quelle, bleibt das Opening", async () => {
+    // Woertlich die AniSkip-Antwort fuer Black Clover (MAL 34572) Folge 81,
+    // abgerufen am 2.12.2026. Vorher gewann der frueher beginnende Rueckblick,
+    // und das Opening fiel als Ueberlappung weg.
+    const client = skipsegmente.erstellen({ holen: async (url) => {
+      if (url.includes("aniskip")) return antwort({ found: true, results: [
+        { interval: { startTime: 34.5, endTime: 124.5 }, skipType: "op", skipId: "a", episodeLength: 1432.2084 },
+        { interval: { startTime: 1290.761, endTime: 1380.761 }, skipType: "ed", skipId: "b", episodeLength: 1432.2084 },
+        { interval: { startTime: 3.088, endTime: 93.088 }, skipType: "recap", skipId: "c", episodeLength: 1435.935 }
+      ] });
+      return antwort({}, { status: 404 });
+    }});
+    const segmente = await client.lesen({ art: "anime", ids: { mal: 34572 }, episode: 81, malEpisode: 81, duration: 1430.1 });
+    const intro = segmente.find((s) => s.type === "intro");
+    assert.strictEqual(intro?.start, 34.5);
+    assert.strictEqual(intro.end, 124.5);
+    assert(!segmente.some((s) => s.type === "recap"), JSON.stringify(segmente));
+    assert.strictEqual(skipsegmente.aktiv(segmente, 60, 1430.1)?.type, "intro");
+  });
+
+  await pruefe("Ein Rueckblick vor dem Opening ohne Widerspruch bleibt erhalten", async () => {
+    const client = skipsegmente.erstellen({ holen: async (url) => {
+      if (url.includes("aniskip")) return antwort({ found: true, results: [
+        { interval: { startTime: 95, endTime: 185 }, skipType: "op", skipId: "a", episodeLength: 1430 },
+        { interval: { startTime: 2, endTime: 80 }, skipType: "recap", skipId: "c", episodeLength: 1430 }
+      ] });
+      return antwort({}, { status: 404 });
+    }});
+    const segmente = await client.lesen({ art: "anime", ids: { mal: 1 }, episode: 2, malEpisode: 2, duration: 1430 });
+    assert.deepStrictEqual(segmente.map((s) => s.type), ["recap", "intro"]);
   });
 
   const bestanden = pruefungen.filter(Boolean).length;

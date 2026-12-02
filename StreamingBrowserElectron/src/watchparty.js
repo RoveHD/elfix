@@ -541,6 +541,19 @@ class Watchparty {
       return;
     }
 
+    // Die Antwort auf verlaufAnfordern. Sie gehoert genau einer offenen Frage.
+    if (nachricht.type === "verlauf") {
+      const key = String(nachricht.key || "");
+      const wartende = this.verlaufWartende?.get(key) || [];
+      this.verlaufWartende?.delete(key);
+      const antwort = nachricht.fehler
+        ? { ok: false, fehler: String(nachricht.fehler) }
+        : { ok: true, key, title: String(nachricht.title || ""), jetzt: Number(nachricht.jetzt) || Date.now(),
+          eintraege: Array.isArray(nachricht.eintraege) ? nachricht.eintraege.slice(0, 500) : [] };
+      for (const fertig of wartende) fertig(antwort);
+      return;
+    }
+
     if (nachricht?.type === "queue:state") {
       const stand = queueStand(nachricht, this.raum);
       if (!stand || stand.rev < this.abstimmung.rev) return;
@@ -882,6 +895,35 @@ class Watchparty {
   // Den Host an ein anderes Geraet weitergeben.
   hostUebergeben(key, memberId) {
     this.senden({ type: "handover", key, memberId });
+  }
+
+  /**
+   * Der Verlauf eines Titels: wer gesteuert hat, wie die Startabstimmung lief,
+   * wer weg war. Das Relay gibt ihn nur dem, der den Titel eingestellt hat.
+   * Antwortet ein aelteres Relay nicht, endet die Frage nach `frist` mit
+   * { ok: false, fehler: "keine-antwort" }.
+   */
+  verlaufAnfordern(key, frist = 5000) {
+    const schluessel = String(key || "");
+    if (!schluessel || !this.verbunden) return Promise.resolve({ ok: false, fehler: "nicht-verbunden" });
+    if (!this.verlaufWartende) this.verlaufWartende = new Map();
+    return new Promise((fertig) => {
+      let erledigt = false;
+      const einmal = (antwort) => {
+        if (erledigt) return;
+        erledigt = true;
+        clearTimeout(uhr);
+        fertig(antwort);
+      };
+      const uhr = setTimeout(() => {
+        const liste = this.verlaufWartende.get(schluessel) || [];
+        this.verlaufWartende.set(schluessel, liste.filter((eintrag) => eintrag !== einmal));
+        einmal({ ok: false, fehler: "keine-antwort" });
+      }, frist);
+      uhr.unref?.();
+      this.verlaufWartende.set(schluessel, [...(this.verlaufWartende.get(schluessel) || []), einmal]);
+      if (!this.senden({ type: "verlauf", key: schluessel })) einmal({ ok: false, fehler: "nicht-gesendet" });
+    });
   }
 
   // Ein Mitglied aus einer Serie werfen - nur fuer den, der sie eingestellt hat.

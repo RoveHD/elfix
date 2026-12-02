@@ -64,6 +64,7 @@ contextBridge.exposeInMainWorld("streamingBrowser", {
   switchWatchpartyContext: (punkt) => ipcRenderer.invoke("watchparty:switch-context", punkt),
   resyncWatchparty: (key, room) => ipcRenderer.invoke("watchparty:resync", key, room),
   kickFromWatchparty: (key, memberId, room) => ipcRenderer.invoke("watchparty:kick", key, memberId, room),
+  getWatchpartyVerlauf: (key, room) => ipcRenderer.invoke("watchparty:verlauf", key, room),
   onWatchpartyState: (callback) => ipcRenderer.on("watchparty:state", (_event, state) => callback(state)),
   // Meine Geraete: der Abgleich zwischen den Geraeten einer Person.
   getGeraeteStatus: () => ipcRenderer.invoke("geraete:status"),
@@ -153,6 +154,8 @@ contextBridge.exposeInMainWorld("streamingBrowser", {
   getMediaDiagnostics: () => ipcRenderer.invoke("media:diagnostics"),
   clearCache: () => ipcRenderer.invoke("data:clear-cache"),
   openDataFolder: () => ipcRenderer.invoke("data:open-folder"),
+  // Protokoll, Media-Diagnose und Raumverlauf als eine Textdatei.
+  exportFehlerbericht: () => ipcRenderer.invoke("diagnose:fehlerbericht"),
   openHelpIssues: () => ipcRenderer.invoke("help:open-issues"),
   // Der Ausweg aus dem Trailer-Rahmen: nur die Kennung des Videos, die
   // Adresse baut der Hauptprozess.

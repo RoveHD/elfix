@@ -270,6 +270,11 @@ class WatchpartyRaeume {
     this.raumFuer(key, room)?.rauswerfen(key, memberId);
   }
 
+  verlaufAnfordern(key, room) {
+    const raum = this.raumFuer(key, room);
+    return raum ? raum.verlaufAnfordern(key) : Promise.resolve({ ok: false, fehler: "kein-raum" });
+  }
+
   steuern(key, action, position, room) {
     let gesendet = false;
     for (const raum of this.raeumeMitTitel(key, room)) {

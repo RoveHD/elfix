@@ -140,6 +140,7 @@ const FILMO = { id: "filmo", name: "Filmo", startUrl: "https://filmo.co/", enabl
     // Hier zaehlt nur, dass der Popup-Schutz ohne frische Bestaetigung streng
     // bleibt - deshalb steht der Nachlauf standardmaessig auf "nein".
     istTorNachlauf: () => sandkasten.torNachlauf === true,
+    folgenadresse: require("../shared/folgenadresse"),
     torNachlauf: false,
     console
   };

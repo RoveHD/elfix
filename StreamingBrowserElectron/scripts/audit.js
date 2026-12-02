@@ -33,8 +33,19 @@ const AUSNAHMEN = {
   // hier verwendeten. minimatch laeuft in dieser Kette nur beim Bauen, ueber
   // die Dateimuster unserer eigenen Konfiguration; zur Laufzeit ist es nicht
   // dabei.
-  "GHSA-g3hv-75wg-m249": { bis: "2027-03-31", paket: "minimatch" }
+  "GHSA-g3hv-75wg-m249": { bis: "2027-03-31", paket: "minimatch" },
+  // minimatch >= 7.4.0 <= 11.0.7: minimatch.escape() liefert ein Muster, das
+  // mehr oder weniger trifft als der woertliche Text. Repariert in 11.0.8 -
+  // unerreichbar aus denselben Gruenden wie oben (^10.2.5 bzw. ^9.0.3).
+  // Getroffen wird nur, wer escape() aufruft; in app-builder-lib (fileMatcher)
+  // und @electron/universal steht das nirgends (geprueft 2026-12-02), dort
+  // laufen nur Minimatch/minimatch() ueber unsere eigenen Dateimuster.
+  "GHSA-c859-jr93-m5j4": { bis: "2027-03-31", paket: "minimatch" }
 };
+// tar (18 Meldungen bis 8.0.4) steht nicht hier: app-builder-lib und node-gyp
+// verlangen ^7.5.7, eine reparierte 7er-Fassung gibt es nicht. package.json
+// ueberschreibt tar deshalb auf 8.0.5 - die Aufrufe dort (create mit gzip,
+// extract mit strip) sind in 8 unveraendert und per require ladbar.
 
 function bericht() {
   try {

@@ -8,6 +8,12 @@ updates:
     groups:
       development-dependencies:
         dependency-type: development
+  # Das Relay haengt offen im Netz; ws dort ist die einzige Abhaengigkeit.
+  - package-ecosystem: npm
+    directory: /sync-server
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
   - package-ecosystem: github-actions
     directory: /
     schedule:

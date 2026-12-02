@@ -263,6 +263,7 @@ function zustandSpeichernSpaeter() {
           playbackAusgeschlossen: undefined,
           stand: undefined,
           abgeloesteFolgen: undefined,
+          verlauf: undefined,
           // Wer schon einmal geholt wurde, ist nach einem Neustart ohnehin
           // wieder offen - und als Map stuende hier sonst ein leeres Objekt.
           nachgezogen: undefined,
@@ -781,7 +782,7 @@ const server = http.createServer((req, res) => {
       // "geraete" heisst: dieses Relay kennt den Abgleich zwischen den
       // Geraeten einer Person. Ohne den Eintrag laeuft dort drueben eine
       // aeltere Fassung, und die App wartet auf einen Zustand, der nie kommt.
-      features: ["share", "enter", "kick", "persist", "syncall", "hostpause", "watchstate", "here", "bye", "handover", "episodehost", "hostzeit", "clock", "seq", "metadata", "youtube", "queue", "ytqueue", "spoilerstate", "chat", "geraete", "voice",
+      features: ["verlauf", "share", "enter", "kick", "persist", "syncall", "hostpause", "watchstate", "here", "bye", "handover", "episodehost", "hostzeit", "clock", "seq", "metadata", "youtube", "queue", "ytqueue", "spoilerstate", "chat", "geraete", "voice",
         // "tempo" heisst: der Host stellt Geschwindigkeit und Fassung fuer die
         // ganze Runde. Fehlt der Eintrag, laeuft drueben ein aelteres Relay -
         // es wirft beide Befehle weg, und jeder bleibt bei seiner Einstellung.
@@ -1247,6 +1248,30 @@ function naechsteNummer(eintrag) {
 // Welche Folge ist gemeint? Steht in jeder Nachricht, damit ein spaeter
 // eintreffendes Ereignis der vorigen Folge den laufenden Player nicht mehr
 // anfassen kann.
+// --- Der Verlauf eines Titels ------------------------------------------------
+//
+// Was in einer Runde passiert ist: wer gesteuert hat, wie die Startabstimmung
+// lief, wen der Takt nachgezogen hat, wer weg war. Bis 2.0.83 stand davon
+// nichts irgendwo - die "zufaellige Pause" liess sich nur mit einem eigenen
+// Mitschnitt-Geraet aufklaeren. Abrufen darf ihn nur, wer den Titel
+// eingestellt hat (siehe "verlauf" im Nachrichtenteil). Er liegt nur im
+// Speicher: ein Neustart des Relays beginnt ihn neu, und auf die Platte
+// gehoeren keine Namen und Zeiten fremder Geraete.
+const VERLAUF_HOECHSTENS = 300;
+
+function verlaufMerken(eintrag, art, angaben = {}) {
+  if (!eintrag) return;
+  if (!Array.isArray(eintrag.verlauf)) eintrag.verlauf = [];
+  eintrag.verlauf.push({ at: Date.now(), art, ...angaben });
+  if (eintrag.verlauf.length > VERLAUF_HOECHSTENS) {
+    eintrag.verlauf.splice(0, eintrag.verlauf.length - VERLAUF_HOECHSTENS);
+  }
+}
+
+function verlaufName(eintrag, geraetId) {
+  return (geraetId && eintrag?.members?.get(geraetId)) || "Gerät";
+}
+
 function folgenKennung(season, episode) {
   const staffel = Number(season) || 0;
   const folge = Number(episode) || 0;
@@ -1664,6 +1689,11 @@ function syncStand(eintrag) {
 function syncStatusSetzen(eintrag, id, state, detail = "") {
   const sync = eintrag.sync;
   if (!sync?.status.has(id)) return;
+  const vorherStatus = sync.status.get(id);
+  if (vorherStatus?.state !== state || (detail && vorherStatus?.detail !== text(detail, 200))) {
+    verlaufMerken(eintrag, "status", { wer: verlaufName(eintrag, id), zustand: state,
+      grund: detail ? text(detail, 200) : undefined, syncId: sync.id });
+  }
   sync.status.set(id, { name: eintrag.members.get(id) || sync.status.get(id).name,
     state, detail: text(detail, 200) });
   if (sync.recovery && state === "error") {
@@ -1675,6 +1705,8 @@ function syncStatusSetzen(eintrag, id, state, detail = "") {
 function syncAbschliessen(raumcode, eintrag, phase, reason = "") {
   const sync = eintrag.sync;
   if (!sync) return;
+  verlaufMerken(eintrag, "abstimmung-beendet", { phase, grund: reason || undefined, syncId: sync.id,
+    fehlend: [...(sync.wartetAuf || [])].map((id) => verlaufName(eintrag, id)) });
   clearTimeout(eintrag.syncTimer);
   eintrag.syncTimer = null;
   eintrag.syncAbschluss = { ...syncStand(eintrag), phase, currentMemberId: "" };
@@ -1741,6 +1773,8 @@ function syncWiederherstellungWeiter(raumcode, eintrag) {
 function syncWiederherstellungBeginnen(raumcode, eintrag) {
   const vorher = eintrag.sync;
   if (!vorher || vorher.recovery || (vorher.grund !== "episode-change" && !vorher.quelleNoetig)) return false;
+  verlaufMerken(eintrag, "wiederherstellung", { syncId: vorher.id,
+    fehlend: [...(vorher.wartetAuf || [])].map((id) => verlaufName(eintrag, id)) });
   clearTimeout(eintrag.syncTimer);
   const alleIds = [...vorher.erwartet].filter((id) => eintrag.members.has(id));
   const clients = offeneSyncTeilnehmer(raumcode, eintrag);
@@ -2044,6 +2078,8 @@ function syncVorbereiten(raumcode, eintrag, ziel, von, userId, optionen = {}) {
     erwartet: new Set(mitglieder.map((client) => client.geraetId)),
     mitgliedIds: optionen.mitgliedIds instanceof Set ? new Set(aktiveIds) : null
   };
+  verlaufMerken(eintrag, "vorbereitung", { wer: von, grund: optionen.grund || optionen.aktion || "play",
+    stelle: ziel, syncId, erwartet: mitglieder.map((client) => verlaufName(eintrag, client.geraetId)) });
   for (const client of mitglieder) client.send(daten);
   standSenden(raumcode, eintrag);
   zustandSenden(raumcode);
@@ -2099,6 +2135,8 @@ function syncEndePausiert(raumcode, eintrag, { syncId, ziel, frameTime, mitglied
 // abgegeben hat.
 function syncStarten(raumcode, eintrag) {
   if (!eintrag?.sync) return;
+  verlaufMerken(eintrag, "start", { stelle: eintrag.sync.ziel, syncId: eintrag.sync.id,
+    folge: folgenKennung(eintrag.sync.zielIdentitaet?.season, eintrag.sync.zielIdentitaet?.episode) });
   const zielIdentitaet = eintrag.sync.zielIdentitaet;
   // Quelle und Folgenkennung stammen aus derselben angenommenen Generation.
   // Ein spaeter Metadatennachtrag darf kein e2-Video als s1e1 freigeben.
@@ -2334,6 +2372,7 @@ wss.on("connection", (socket) => {
       let aufgeraeumt = false;
       for (const eintrag of raum.titel.values()) {
         if (!eintrag.members.has(socket.geraetId)) continue;
+        verlaufMerken(eintrag, "verbunden", { wer: socket.name });
         // Auch beim blossen Verbinden: wer laengst Mitglied ist, tritt nie
         // wieder ein - sein Vorgaenger bliebe sonst fuer immer stehen.
         if (vorgaengerAufraeumen(socket.raum, eintrag, socket)) aufgeraeumt = true;
@@ -2540,6 +2579,7 @@ wss.on("connection", (socket) => {
     if (nachricht.type === "enter" || nachricht.type === "leave") {
       const eintrag = raum.titel.get(text(nachricht.key, 300));
       if (!eintrag) return;
+      verlaufMerken(eintrag, nachricht.type === "enter" ? "eingetreten" : "verlassen", { wer: socket.name });
       if (nachricht.type === "enter") {
         eintrag.playbackAusgeschlossen?.delete(socket.geraetId);
         const warMitglied = eintrag.members.has(socket.geraetId);
@@ -2574,7 +2614,9 @@ wss.on("connection", (socket) => {
       const wen = text(nachricht.memberId, 64);
       if (!eintrag || !istEinsteller(eintrag, socket) || !wen) return;
       if (wen === socket.geraetId) return;
+      const wenName = verlaufName(eintrag, wen);
       if (!eintrag.members.delete(wen)) return;
+      verlaufMerken(eintrag, "rausgeworfen", { wer: socket.name, wen: wenName });
       eintrag.spoiler?.delete(wen);
       eintrag.spoilerWartet?.delete(wen);
       syncTeilnehmerEntfernen(socket.raum, eintrag, wen);
@@ -2597,6 +2639,18 @@ wss.on("connection", (socket) => {
       if (eintrag.playbackAusgeschlossen?.has(socket.geraetId)) {
         if (aktion !== "navigate") return;
         eintrag.playbackAusgeschlossen.delete(socket.geraetId);
+      }
+      // Erst hinter dem Ausschluss: ein abgewiesenes Echo eines ausgeschlossenen
+      // Players fasst nichts an, auch den Verlauf nicht.
+      {
+        const stand = eintrag.stand?.get(socket.geraetId);
+        verlaufMerken(eintrag, aktion, {
+          wer: socket.name || verlaufName(eintrag, socket.geraetId),
+          host: socket.geraetId === aktuelleHostId(socket.raum, eintrag),
+          folge: folgenKennung(stand?.season, stand?.episode),
+          stelle: zahl(nachricht.position, 100000),
+          ziel: aktion === "navigate" ? folgenKennung(folgeAusAdresse(nachricht.url).season, folgeAusAdresse(nachricht.url).episode) : undefined
+        });
       }
 
       let ziel = httpAdresse(nachricht.url);
@@ -3383,6 +3437,8 @@ wss.on("connection", (socket) => {
         eintrag.pauseAusgerichtet = false;
         eintrag.letzteAktion = null;
         fortschrittAufFolge(eintrag, zahl(nachricht.position, 100000), socket.name);
+        verlaufMerken(eintrag, "folge-beobachtet", { wer: socket.name,
+          folge: folgenKennung(eintrag.season, eintrag.episode) });
         console.log(`Folge der Runde: ${socket.name || socket.geraetId} steht bei `
           + `${folgenKennung(eintrag.season, eintrag.episode)} - die Runde zieht nach`);
         zustandSenden(socket.raum);
@@ -3514,6 +3570,8 @@ wss.on("connection", (socket) => {
         const abstand = ziel == null ? 0 : Math.abs(zahl(nachricht.position, 100000) - ziel);
         if (ziel != null && abstand > DRIFT_GRENZE_S && Date.now() - (zustand.gerueckt || 0) > DRIFT_RUHE_MS) {
           zustand.gerueckt = Date.now();
+          verlaufMerken(eintrag, "abgleich", { wer: socket.name, abstand: Math.round(abstand * 10) / 10,
+            stelle: Math.round(ziel * 10) / 10 });
           const jetzt = Date.now();
           senden({
             type: "control",
@@ -3632,6 +3690,8 @@ wss.on("connection", (socket) => {
         && hostJetzt && hostJetzt.geraetId !== socket.geraetId && hostJetzt.paused) {
         zustand.gestoppt = Date.now();
         const jetzt = Date.now();
+        verlaufMerken(eintrag, "nachhalten", { wer: socket.name, host: hostJetzt.name || "Host",
+          stelle: Math.round(hostJetzt.position * 10) / 10 });
         console.log(`Nachhalten: ${socket.name || socket.geraetId} laeuft, `
           + `${hostJetzt.name || "der Host"} steht bei ${Math.round(hostJetzt.position)}s`);
         senden({
@@ -3658,6 +3718,10 @@ wss.on("connection", (socket) => {
       // Der Host haengt an den lebenden Meldungen: wechselt jemand die Folge
       // oder taucht neu auf, kann er sich verschieben. Dann muss der volle
       // Zustand hinaus - die Leiste allein traegt ihn nicht in die Karten.
+      if (hostVorher !== aktuelleHostId(socket.raum, eintrag)) {
+        verlaufMerken(eintrag, "host", { wer: verlaufName(eintrag, aktuelleHostId(socket.raum, eintrag)),
+          vorher: hostVorher ? verlaufName(eintrag, hostVorher) : undefined });
+      }
       if (wachAuf || hostVorher !== aktuelleHostId(socket.raum, eintrag)) {
         zustandSenden(socket.raum);
       }
@@ -3739,6 +3803,20 @@ wss.on("connection", (socket) => {
     }
 
     // Auf Wunsch den Stand des Hosts nachliefern ("Synchronisieren").
+    // Der Verlauf eines Titels - nur fuer den, der ihn eingestellt hat, also
+    // ueber das Konto fuer jedes seiner Geraete.
+    if (nachricht.type === "verlauf") {
+      const eintrag = raum.titel.get(text(nachricht.key, 300));
+      if (!eintrag) return;
+      if (!istEinsteller(eintrag, socket)) {
+        senden({ type: "verlauf", key: eintrag.key, fehler: "nur-ersteller" });
+        return;
+      }
+      senden({ type: "verlauf", key: eintrag.key, title: eintrag.title || "", jetzt: Date.now(),
+        eintraege: (eintrag.verlauf || []).slice() });
+      return;
+    }
+
     if (nachricht.type === "resync") {
       const eintrag = raum.titel.get(text(nachricht.key, 300));
       if (!eintrag || !eintrag.members.has(socket.geraetId)) return;
@@ -3967,6 +4045,7 @@ wss.on("connection", (socket) => {
     for (const eintrag of raum?.titel.values() || []) {
       syncTeilnehmerEntfernen(socket.raum, eintrag, socket.geraetId, socket);
       if (weiterVerbunden) continue;
+      if (eintrag.members.has(socket.geraetId)) verlaufMerken(eintrag, "getrennt", { wer: socket.name });
       const spoilerWeg = Boolean(eintrag.spoiler?.delete(socket.geraetId));
       const wartenWeg = Boolean(eintrag.spoilerWartet?.delete(socket.geraetId));
       // Wer weg ist, steht auch nirgends mehr - sonst zeigt die Leiste eine
@@ -4043,6 +4122,8 @@ function nachzueglerHolen() {
       if (vorher && vorher.ziel === ziel && jetzt - vorher.at < NACHZIEHEN_SPERRE_MS) continue;
       eintrag.nachgezogen.set(socket.geraetId, { ziel, at: jetzt });
 
+      verlaufMerken(eintrag, "nachziehen", { wer: socket.name,
+        folge: `s${wert.season || 0}e${wert.episode}`, ziel });
       console.log(`Nachziehen: ${socket.name || socket.geraetId} steht bei `
         + `s${wert.season || 0}e${wert.episode}, die Runde bei ${ziel}`);
       socket.send(JSON.stringify({
