@@ -949,6 +949,29 @@
   font-size: 12px;
   padding: 4px 10px !important;
   width: auto !important;
+  /* Eine Zeile: zweizeilig ("Alle / anhalten") wurde der Knopf hoeher als die
+     Leiste und schob die Suche auf ein paar Zeichen zusammen. */
+  flex: 0 0 auto !important;
+  white-space: nowrap;
+}
+
+/* Die Live-Anzeige ("Live · du bist Host · Bangus") kuerzt sich in schmalen
+   Fenstern, statt das Suchfeld zu verdraengen. */
+@media (max-width: 1180px) {
+  .watchparty-live-banner {
+    max-width: 190px;
+    /* Kuerzen ja, verschwinden nein: ohne Mindestbreite blieb vom Text nur
+       der Punkt, und der Host-Knopf daneben rutschte darueber. */
+    min-width: 96px;
+    flex: 0 1 auto;
+  }
+
+  #watchpartyLiveText,
+  #youtubePartyBannerText {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 }
 
 .watchparty-live-banner.is-hidden {
@@ -1469,7 +1492,6 @@
 
   .home-main {
     padding: 14px;
-    padding-bottom: 86px;
   }
 
   .home-topbar {
@@ -1495,29 +1517,17 @@
     font-size: clamp(32px, 12vw, 48px);
   }
 
+  /* Hier stand eine Navigationsleiste am unteren Rand - aus der Zeit, als die
+     Seitenleiste noch in der Startseite sass und unter 760 Pixeln verschwand.
+     Heute steht sie im App-Rahmen und bleibt in jeder Breite als Zeichenleiste
+     stehen (".app-shell.navstyle-sidebar .home-sidebar" wiegt schwerer als
+     das display:none oben). Die untere Leiste kam also dazu: doppelte
+     Navigation, fuenf Ziele in vier Spalten - "Einstellungen" rutschte in eine
+     zweite Zeile -, rund 120 Pixel Hoehe weniger, und Mediathek,
+     Weiterschauen, Watchparty fehlten darin. Sie bleibt jetzt aus; im Stil
+     "oben" springt in schmalen Fenstern die Zeichenleiste ein (unten). */
   .home-bottom-nav {
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 12;
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 2px;
-    padding: 9px 12px 12px;
-    border-top: 1px solid var(--line);
-    background: color-mix(in srgb, var(--bg-nav), #000 22%);
-    backdrop-filter: blur(16px);
-  }
-
-  .home-bottom-nav button {
-    min-height: 48px;
-    display: grid;
-    place-items: center;
-    gap: 3px;
-    color: var(--text-secondary);
-    font-size: 12px;
-    font-weight: 750;
+    display: none;
   }
 }
 
@@ -1754,7 +1764,26 @@ button {
   display: flex;
   align-items: center;
   gap: 8px;
-  overflow: hidden;
+  /* Seitwaerts rollen statt abschneiden. Vorher stand hier overflow:hidden:
+     waehrend einer Watchparty (Live-Anzeige, Host, Alle anhalten, Live
+     verlassen) war in einem schmalen Fenster rechts einfach Schluss - was
+     nicht passte, war weg, ohne dass man es erreichen konnte. Der Balken
+     bleibt unsichtbar; das Mausrad rollt die Leiste (renderer.js). */
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.omnibox-wrap::-webkit-scrollbar {
+  height: 0;
+}
+
+/* Dass es rechts weitergeht, sieht man am Verlauf: renderer.js setzt
+   "rollt-weiter", solange rechts noch etwas verborgen ist. */
+.omnibox-wrap.rollt-weiter,
+.provider-rail.rollt-weiter {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent);
 }
 
 .nav-item,
@@ -1863,7 +1892,9 @@ body.is-content-fullscreen .fullscreen-exit-button {
 }
 
 .omnibox {
-  min-width: 0;
+  /* Ein Suchfeld, in dem nur noch "Avatar" Platz hat, ist keins mehr. Lieber
+     rollt die Leiste (siehe .omnibox-wrap). */
+  min-width: 150px;
   flex: 1 1 auto;
   height: 40px;
   border: 0;
@@ -1944,6 +1975,21 @@ body.is-content-fullscreen .fullscreen-exit-button {
   background: linear-gradient(135deg, color-mix(in srgb, var(--bg-card-strong), transparent 4%), color-mix(in srgb, var(--bg-card), #000 18%));
   box-shadow: var(--shadow);
   transition: transform calc(190ms * var(--animation-speed)) ease, box-shadow calc(190ms * var(--animation-speed)) ease, background calc(190ms * var(--animation-speed)) ease, filter calc(190ms * var(--animation-speed)) ease;
+}
+
+/* In schmalen Fenstern schrumpfen die Kacheln, statt rechts abgeschnitten zu
+   werden: der Name kuerzt sich mit "..." (.provider-name), Zeichen und Name
+   bleiben. Bei 760 Pixeln standen sonst nur drei von fuenf Anbietern da, und
+   weil der Balken unsichtbar ist und das Mausrad hier nichts tat, kam man an
+   die anderen nicht heran. Das Rad rollt die Schiene jetzt seitwaerts
+   (renderer.js, wie bei den Kachelreihen). */
+@media (max-width: 1180px) {
+  /* Nur das Schrumpfen erlauben; die Grundbreite (auch .is-large und die
+     Dichte) bleibt den Regeln dafuer. */
+  .provider-rail .provider-card {
+    flex-shrink: 1;
+    min-width: calc(var(--provider-logo-size) + 54px);
+  }
 }
 
 /* Die groessere Kachel auf der Startseite. */
@@ -5234,6 +5280,38 @@ input[type="color"] {
    wird 0px breit - dann sieht man gar nichts mehr. */
 .app-shell.navstyle-top .app-area {
   grid-template-columns: minmax(0, 1fr);
+}
+
+/* Stil "oben" in schmalen Fenstern: die obere Navigation (.nav) faellt unter
+   1120 Pixeln weg, die Seitenleiste ist in diesem Stil aus - zwischen 760 und
+   1120 Pixeln gab es damit ueberhaupt keine Navigation mehr. Dann springt die
+   Zeichenleiste ein, so schmal wie die kompakte Seitenleiste. */
+@media (max-width: 1120px) {
+  .app-shell.navstyle-top .app-sidebar {
+    display: flex;
+    padding-inline: 8px;
+  }
+
+  .app-shell.navstyle-top .app-area {
+    grid-template-columns: var(--sidebar-collapsed-width) minmax(0, 1fr);
+  }
+
+  .app-shell.navstyle-top .app-sidebar .sidebar-wordmark,
+  .app-shell.navstyle-top .app-sidebar .side-label,
+  .app-shell.navstyle-top .app-sidebar .home-sidebar-section p,
+  .app-shell.navstyle-top .app-sidebar .home-sidebar-footer > span,
+  .app-shell.navstyle-top .app-sidebar .sidebar-collapse {
+    display: none;
+  }
+
+  .app-shell.navstyle-top .app-sidebar .sidebar-mark {
+    display: grid;
+  }
+
+  .app-shell.navstyle-top .home-sidebar-brand,
+  .app-shell.navstyle-top .app-sidebar .home-side-link {
+    justify-content: center;
+  }
 }
 
 .app-shell.navstyle-sidebarRight .app-area {

@@ -81,15 +81,38 @@ public final class FavoriteStore {
      * lange Listen einmal zu langsam werden, ist das eine Frage der Anzeige -
      * und dort gehoert sie dann auch hin.
      */
+    /**
+     * Ein Faden fuer alle Schreibvorgaenge: in Reihenfolge, nie zwei zugleich
+     * auf dieselbe Zwischendatei, und nicht im Hauptthread.
+     */
+    private static final java.util.concurrent.ExecutorService SCHREIBER =
+        java.util.concurrent.Executors.newSingleThreadExecutor(auftrag -> {
+            Thread faden = new Thread(auftrag, "elfix-bestand-schreiben");
+            faden.setDaemon(true);
+            return faden;
+        });
+
     public static void speichereRoh(Context context, JSONArray eintraege) {
-        File ziel = new File(context.getFilesDir(), DATEI);
+        // Der Text entsteht hier, im aufrufenden (Haupt-)Faden: JSONArray ist
+        // nicht threadsicher, und die Liste aendert sich mit jeder Meldung.
+        // Nur das Schreiben - das, was auf dem Flash wartet - geht hinaus.
+        final byte[] daten = eintraege.toString().getBytes(StandardCharsets.UTF_8);
+        final File verzeichnis = context.getFilesDir();
+        SCHREIBER.execute(() -> schreiben(verzeichnis, daten));
+    }
+
+    static void schreiben(File verzeichnis, byte[] daten) {
+        File ziel = new File(verzeichnis, DATEI);
         // Erst danebenschreiben, dann umbenennen: bricht der Vorgang ab, ist
         // die alte Datei noch da. Ein halb geschriebener Stand waere schlimmer
-        // als ein alter.
-        File zwischen = new File(context.getFilesDir(), DATEI + ".neu");
+        // als ein alter. sync() vor dem Umbenennen: ohne es kann nach einem
+        // Stromausfall (Fire TV ausgesteckt) die umbenannte Datei leer sein,
+        // weil ihr Inhalt noch nicht auf dem Flash lag.
+        File zwischen = new File(verzeichnis, DATEI + ".neu");
         try (FileOutputStream aus = new FileOutputStream(zwischen)) {
-            aus.write(eintraege.toString().getBytes(StandardCharsets.UTF_8));
+            aus.write(daten);
             aus.flush();
+            aus.getFD().sync();
         } catch (Exception fehler) {
             Log.e(TAG, "favorites.json liess sich nicht schreiben", fehler);
             return;

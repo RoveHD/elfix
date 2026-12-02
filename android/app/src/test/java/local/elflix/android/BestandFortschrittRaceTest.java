@@ -1,6 +1,8 @@
 package local.elflix.android;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -400,13 +402,102 @@ public class BestandFortschrittRaceTest {
 
         Speicher(JSONArray daten) { this.daten = kopie(daten); }
         @Override public JSONArray laden() { return kopie(daten); }
-        @Override public void speichern(JSONArray eintraege) { daten = kopie(eintraege); }
+        int schreibvorgaenge = 0;
+        @Override public void speichern(JSONArray eintraege) { daten = kopie(eintraege); schreibvorgaenge += 1; }
         JSONArray aktuell() { return kopie(daten); }
 
         private static JSONArray kopie(JSONArray wert) {
             try { return new JSONArray(wert.toString()); }
             catch (Exception fehler) { throw new AssertionError(fehler); }
         }
+    }
+
+    /** Eine Uhr, die nur weiterlaeuft, wenn die Pruefung es sagt. */
+    private static final class HandUhr implements Bestand.Zeitgeber {
+        private final List<Runnable> wartend = new ArrayList<>();
+        long zuletztMs = -1;
+        @Override public void spaeter(Runnable auftrag, long ms) { wartend.add(auftrag); zuletztMs = ms; }
+        @Override public void abbrechen(Runnable auftrag) { wartend.remove(auftrag); }
+        int wartet() { return wartend.size(); }
+        void ablaufen() {
+            List<Runnable> jetzt = new ArrayList<>(wartend);
+            wartend.clear();
+            for (Runnable auftrag : jetzt) auftrag.run();
+        }
+    }
+
+    private Bestand gebuendelt(HandUhr uhr) throws Exception {
+        Bestand b = new Bestand(kern, ablage, null, null, uhr);
+        b.laden();
+        b.setzeAktivenEintrag(ID);
+        return b;
+    }
+
+    @Test
+    public void fortschrittKommtGebuendeltAufDiePlatte() throws Exception {
+        HandUhr uhr = new HandUhr();
+        Bestand b = gebuendelt(uhr);
+        int vorher = ablage.schreibvorgaenge;
+        b.verbuchen(provider, BASIS + "3", messung(360), false);
+        kern.nimm(VERBUCHEN).antwort(fortschritt(eintrag(BASIS + "3", 360)));
+        b.verbuchen(provider, BASIS + "3", messung(365), false);
+        kern.nimm(VERBUCHEN).antwort(fortschritt(eintrag(BASIS + "3", 365)));
+
+        assertEquals("Zwei Meldungen, noch kein Schreiben", vorher, ablage.schreibvorgaenge);
+        assertEquals("Ein einziger Auftrag wartet", 1, uhr.wartet());
+        assertEquals(Bestand.FORTSCHRITT_SPEICHERN_MS, uhr.zuletztMs);
+        assertEquals("Im Speicher steht der neue Stand sofort", 365.0,
+            b.roh().getJSONObject(0).getDouble("currentTime"), 0.01);
+        assertTrue(b.schreibenAussteht());
+
+        uhr.ablaufen();
+        assertEquals("Ein Schreiben fuer beide Meldungen", vorher + 1, ablage.schreibvorgaenge);
+        assertEquals(365.0, ablage.aktuell().getJSONObject(0).getDouble("currentTime"), 0.01);
+        assertFalse(b.schreibenAussteht());
+    }
+
+    @Test
+    public void beimVerlassenWirdAusstehendesSofortGeschrieben() throws Exception {
+        HandUhr uhr = new HandUhr();
+        Bestand b = gebuendelt(uhr);
+        b.verbuchen(provider, BASIS + "3", messung(360), false);
+        kern.nimm(VERBUCHEN).antwort(fortschritt(eintrag(BASIS + "3", 360)));
+        int vorher = ablage.schreibvorgaenge;
+
+        b.ausstehendesJetztSchreiben();
+        assertEquals(vorher + 1, ablage.schreibvorgaenge);
+        assertEquals(360.0, ablage.aktuell().getJSONObject(0).getDouble("currentTime"), 0.01);
+        assertEquals("Der Auftrag ist abgemeldet", 0, uhr.wartet());
+        b.ausstehendesJetztSchreiben();
+        assertEquals("Nichts wartet: kein zweites Schreiben", vorher + 1, ablage.schreibvorgaenge);
+    }
+
+    @Test
+    public void eineMeldungIstMehrAlsEinStandUndWirdSofortGeschrieben() throws Exception {
+        HandUhr uhr = new HandUhr();
+        Bestand b = gebuendelt(uhr);
+        int vorher = ablage.schreibvorgaenge;
+        b.verbuchen(provider, BASIS + "3", messung(1390), false);
+        JSONObject antwort = fortschritt(eintrag(BASIS + "3", 1390));
+        antwort.put("meldungen", new JSONArray().put("Folge abgeschlossen"));
+        kern.nimm(VERBUCHEN).antwort(antwort);
+
+        assertEquals(vorher + 1, ablage.schreibvorgaenge);
+        assertEquals(0, uhr.wartet());
+    }
+
+    @Test
+    public void jedesAndereSpeichernNimmtDenAusstehendenStandMit() throws Exception {
+        HandUhr uhr = new HandUhr();
+        Bestand b = gebuendelt(uhr);
+        b.verbuchen(provider, BASIS + "3", messung(360), false);
+        kern.nimm(VERBUCHEN).antwort(fortschritt(eintrag(BASIS + "3", 360)));
+        assertEquals(1, uhr.wartet());
+
+        b.speichern();
+        assertEquals(360.0, ablage.aktuell().getJSONObject(0).getDouble("currentTime"), 0.01);
+        assertEquals("Der gebuendelte Auftrag ist ueberfluessig geworden", 0, uhr.wartet());
+        assertFalse(b.schreibenAussteht());
     }
 
     private static final class FakeKern implements Bestand.KernZugang {

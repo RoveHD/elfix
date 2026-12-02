@@ -1,6 +1,8 @@
 package local.elflix.android;
 
 import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 
 import org.json.JSONArray;
@@ -163,15 +165,60 @@ public final class Bestand {
         }
     }
 
+    /**
+     * Wann ein Auftrag spaeter laeuft. In der App ein {@link Handler} auf dem
+     * Hauptthread; in den Pruefungen eine Uhr, die man von Hand weiterdreht.
+     */
+    interface Zeitgeber {
+        void spaeter(Runnable auftrag, long ms);
+        void abbrechen(Runnable auftrag);
+    }
+
+    /** Fuer Pruefungen, die nach jeder Messung sofort in die Ablage sehen. */
+    static final Zeitgeber SOFORT = new Zeitgeber() {
+        @Override public void spaeter(Runnable auftrag, long ms) { auftrag.run(); }
+        @Override public void abbrechen(Runnable auftrag) { }
+    };
+
+    /**
+     * Wie lange ein reiner Fortschrittsstand hoechstens nur im Speicher steht.
+     *
+     * <p>Die Messung meldet alle fuenf Sekunden. Bis 2.0.83 schrieb jede Meldung
+     * die ganze favorites.json neu - bei 165 Eintraegen rund 1 MB, im
+     * Hauptthread, also grob 770 MB je Stunde Wiedergabe auf den Flash des
+     * Fire TV. Jetzt steht der Stand sofort im Speicher (und im Kern), auf die
+     * Platte kommt er gebuendelt - und sofort bei allem, was mehr ist als ein
+     * weitergelaufener Stand, beim Pausieren, Beenden und im Hintergrund.
+     */
+    static final long FORTSCHRITT_SPEICHERN_MS = 30_000L;
+
+    private final Zeitgeber zeitgeber;
+    private boolean schreibenAussteht = false;
+    private final Runnable gebuendeltSchreiben = this::ausstehendesSchreiben;
+
     public Bestand(Context context, Kern kern, Beobachter beobachter, Melder melder) {
-        this(kernZugang(kern), dateiAblage(context.getApplicationContext()), beobachter, melder);
+        this(kernZugang(kern), dateiAblage(context.getApplicationContext()), beobachter, melder,
+            hauptthreadZeitgeber());
     }
 
     Bestand(KernZugang kern, Ablage ablage, Beobachter beobachter, Melder melder) {
+        this(kern, ablage, beobachter, melder, SOFORT);
+    }
+
+    Bestand(KernZugang kern, Ablage ablage, Beobachter beobachter, Melder melder, Zeitgeber zeitgeber) {
         this.kern = kern;
         this.ablage = ablage;
         this.beobachter = beobachter;
         this.melder = melder;
+        this.zeitgeber = zeitgeber == null ? SOFORT : zeitgeber;
+    }
+
+    private static Zeitgeber hauptthreadZeitgeber() {
+        Handler haupt = new Handler(Looper.getMainLooper());
+        return new Zeitgeber() {
+            @Override public void spaeter(Runnable auftrag, long ms) { haupt.postDelayed(auftrag, ms); }
+            @Override public void abbrechen(Runnable auftrag) { haupt.removeCallbacks(auftrag); }
+        };
     }
 
     private static KernZugang kernZugang(Kern kern) {
@@ -301,11 +348,50 @@ public final class Bestand {
 
     public void speichern() {
         bestandRevision += 1;
+        // Was gebuendelt wartete, steckt in dieser Liste mit drin.
+        zeitgeber.abbrechen(gebuendeltSchreiben);
+        schreibenAussteht = false;
         ablage.speichern(eintraege);
         // Kostet einen Zeichenvergleich; der Aufruf in den Kern geht nur
         // hinaus, wenn wirklich Eintraege dazugekommen oder verschwunden sind.
         werkeAuffrischen();
         nachschubHinweiseBereinigen();
+    }
+
+    /**
+     * Ein weitergelaufener Stand: sofort im Speicher, auf der Platte spaetestens
+     * nach {@link #FORTSCHRITT_SPEICHERN_MS}. Die Revision zaehlt trotzdem
+     * sofort hoch - an ihr erkennen laufende Kernaufrufe, dass sich etwas
+     * geaendert hat. Die Nachschub-Bereinigung schickt die ganze Liste in den
+     * Kern; sie laeuft deshalb mit dem Schreiben und nicht bei jeder Meldung.
+     */
+    private void fortschrittSpeichern() {
+        bestandRevision += 1;
+        werkeAuffrischen();
+        if (schreibenAussteht) return;
+        schreibenAussteht = true;
+        zeitgeber.spaeter(gebuendeltSchreiben, FORTSCHRITT_SPEICHERN_MS);
+    }
+
+    private void ausstehendesSchreiben() {
+        if (!schreibenAussteht) return;
+        schreibenAussteht = false;
+        ablage.speichern(eintraege);
+        nachschubHinweiseBereinigen();
+    }
+
+    /** Ob ein Fortschrittsstand noch nicht auf der Platte ist. */
+    boolean schreibenAussteht() {
+        return schreibenAussteht;
+    }
+
+    /**
+     * Ausstehenden Fortschritt jetzt schreiben - beim Pausieren, Beenden und
+     * wenn die App in den Hintergrund geht. Kostet nichts, wenn nichts wartet.
+     */
+    public void ausstehendesJetztSchreiben() {
+        zeitgeber.abbrechen(gebuendeltSchreiben);
+        ausstehendesSchreiben();
     }
 
     /**
@@ -754,7 +840,12 @@ public final class Bestand {
             if (aktiverEintragId.equals(erwarteterAktiverEintrag)) {
                 aktiverEintragId = eintrag.optString("id", aktiverEintragId);
             }
-            speichern();
+            // Ein neuer Eintrag oder eine Meldung (abgeschlossen, Staffel
+            // durch ...) ist mehr als ein weitergelaufener Stand: sofort.
+            boolean ereignis = ergebnis.optBoolean("neu", false)
+                || (meldungen != null && meldungen.length() > 0);
+            if (ereignis) speichern();
+            else fortschrittSpeichern();
             // Jetzt halten Java und Kern dieselbe Liste - unter der Kennung, die
             // der Kern vergeben hat. Fehlt sie (aelterer Kern), geht beim
             // naechsten Mal die Liste wieder mit.

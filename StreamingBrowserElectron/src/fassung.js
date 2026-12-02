@@ -32,6 +32,22 @@ const MAX_TITEL = 400;
 const MELDE_STAND = "__elfix:fassung:stand:";
 const MELDE_WAHL = "__elfix:fassung:wahl:";
 
+// Die neue Plattform (S.to seit Sommer, AniWorld seit November 2026) hat keine
+// Flaggen mehr. Jeder Hosterknopf traegt `data-language-id` - auf AniWorld
+// dieselben Zahlen wie frueher `data-lang-key` (1 Deutsch, 2 Japanisch mit
+// englischen, 3 mit deutschen Untertiteln), gemessen am 2026-12-02 - und
+// AniWorld dazu eine Spur wie "ja+de". Die Spur wird hier auf den alten
+// Flaggennamen abgebildet: so heisst eine neu gelernte Fassung genau wie eine
+// alte, und gespeicherte Wahlen greifen weiter, ohne neu gelernt zu werden.
+const SPUR_FLAGGE = {
+  de: "german",
+  ja: "japanese",
+  en: "english",
+  "ja+de": "japanese-german",
+  "ja+en": "japanese-english",
+  "en+de": "english-german"
+};
+
 // Die Rohangabe der Seite in Worte. Zwei Quellen: der Dateiname der Flagge
 // ("japanese-german") und ihr Titeltext ("Mit Untertitel Deutsch"). Den ersten
 // kennt discover.js laengst - dieselbe Funktion, die den Kalenderfilter
@@ -43,6 +59,9 @@ function bezeichnung(roh) {
   const klein = wert.toLowerCase();
   if (/^mit untertitel deutsch$/.test(klein)) return "Deutsche Untertitel";
   if (/^mit untertitel englisch$/.test(klein)) return "Englische Untertitel";
+  // Die Beschriftung der neuen Plattform: "Deutsch · Untertitel".
+  if (/^deutsch\s*·\s*untertitel$/.test(klein)) return "Deutsche Untertitel";
+  if (/^englisch\s*·\s*untertitel$/.test(klein)) return "Englische Untertitel";
   return discover.spracheAusFlagge(wert);
 }
 
@@ -168,6 +187,73 @@ function fassungScript(gewuenscht) {
 
     const keyVon = (node) => String(node.getAttribute("data-lang-key") || "").trim();
 
+    // --- Die neue Plattform: Sprache am Hosterknopf ---------------------------
+    // AniWorld: eine Sprachleiste (.hb-lang-item, data-track-key) und Knoepfe
+    // mit data-language-id und derselben Spur. S.to: nur die Knoepfe, nach
+    // Sprache gruppiert - gewaehlt wird mit dem Knopf selbst.
+    const knoepfe = Array.from(document.querySelectorAll(".link-box[data-language-id]"));
+    if (knoepfe.length && !document.querySelector("[data-lang-key]")) {
+      const spurFlagge = ${JSON.stringify(SPUR_FLAGGE)};
+      const idVon = (node) => String(node.getAttribute("data-language-id") || "").trim();
+      const leiste = Array.from(document.querySelectorAll(".hb-lang-item[data-track-key]"));
+      const knopfZurSpur = (spur) => knoepfe.find((knopf) => knopf.getAttribute("data-track-key") === spur);
+      const rohVonKnopf = (knopf) => (knopf && (spurFlagge[knopf.getAttribute("data-track-key") || ""]
+        || String(knopf.getAttribute("data-language-label") || "").trim())) || "";
+      const rohVonId = (id) => rohVonKnopf(knoepfe.find((knopf) => idVon(knopf) === id));
+      const laeuft = () => {
+        // AniWorld sagt es an der Leiste; sonst der markierte Knopf oder der,
+        // dessen Adresse im Player steht (S.to tauscht nur das src des Rahmens).
+        const gedrueckt = leiste.find((knopf) => knopf.getAttribute("aria-pressed") === "true"
+          || (knopf.classList && knopf.classList.contains("active")));
+        if (gedrueckt) return idVon(knopfZurSpur(gedrueckt.getAttribute("data-track-key")) || gedrueckt);
+        const rahmen = document.getElementById("player-iframe");
+        const quelle = rahmen ? String(rahmen.getAttribute("src") || "") : "";
+        const pfad = (wert) => { try { return new URL(wert, location.href).href; } catch (_) { return ""; } };
+        const imRahmen = quelle && knoepfe.find((knopf) => pfad(knopf.getAttribute("data-play-url")) === pfad(quelle));
+        // Der markierte Knopf zuerst: S.to setzt "active" sofort, tauscht den
+        // Rahmen aber erst 120 ms spaeter (gemessen am 2026-12-02).
+        const markiert = knoepfe.find((knopf) => knopf.classList && knopf.classList.contains("active"));
+        return idVon(markiert || imRahmen || { getAttribute: () => "" });
+      };
+      const aktivNeu = laeuft();
+      if (!window.__elfixFassung) {
+        document.addEventListener("click", (ereignis) => {
+          if (!ereignis.isTrusted || !ereignis.target || !ereignis.target.closest) return;
+          const spurKnopf = ereignis.target.closest(".hb-lang-item[data-track-key]");
+          const knopf = spurKnopf ? knopfZurSpur(spurKnopf.getAttribute("data-track-key"))
+            : ereignis.target.closest(".link-box[data-language-id]");
+          const id = knopf ? idVon(knopf) : "";
+          if (!id) return;
+          console.log(${JSON.stringify(MELDE_WAHL)} + id + ":" + encodeURIComponent(rohVonKnopf(knopf)));
+        }, true);
+        window.__elfixFassung = { seit: Date.now() };
+        if (aktivNeu) console.log(${JSON.stringify(MELDE_STAND)} + aktivNeu + ":" + encodeURIComponent(rohVonId(aktivNeu)));
+      }
+      if (!wunsch) return "ohne-wunsch";
+      const wunschRoh = String(wunsch.roh || "").toLowerCase();
+      const ziel = knoepfe.find((knopf) => wunsch.key && idVon(knopf) === wunsch.key)
+        || (wunschRoh ? knoepfe.find((knopf) => rohVonKnopf(knopf).toLowerCase() === wunschRoh
+          || String(knopf.getAttribute("data-language-label") || "").toLowerCase() === wunschRoh) : null);
+      // Die gemerkte Fassung gibt es bei dieser Folge nicht: stehen lassen.
+      if (!ziel) return "fehlt";
+      const zielId = idVon(ziel);
+      if (zielId === aktivNeu) return "steht";
+      // AniWorld: die Spur in der Leiste. S.to: derselbe Hoster in der anderen
+      // Sprache, sonst der erste Knopf dieser Sprache.
+      const spurKnopf = leiste.find((knopf) => knopf.getAttribute("data-track-key") === ziel.getAttribute("data-track-key"));
+      const laufenderHoster = (knoepfe.find((knopf) => idVon(knopf) === aktivNeu) || { getAttribute: () => "" })
+        .getAttribute("data-provider-name");
+      const gleicherHoster = knoepfe.find((knopf) => idVon(knopf) === zielId
+        && laufenderHoster && knopf.getAttribute("data-provider-name") === laufenderHoster);
+      const anklickenNeu = spurKnopf || gleicherHoster || ziel;
+      for (const art of ["pointerdown", "mousedown", "mouseup", "click"]) {
+        try {
+          anklickenNeu.dispatchEvent(new MouseEvent(art, { bubbles: true, cancelable: true, view: window }));
+        } catch (_) { /* kein Klick moeglich */ }
+      }
+      return (laeuft() === zielId ? "gewechselt:" : "geklickt:") + rohVonKnopf(ziel);
+    }
+
     // Welche Fassung laeuft: die der sichtbaren Hostereintraege. Das ist die
     // Auskunft der Seite selbst und nicht der Name einer Klasse, den der
     // Anbieter beim naechsten Umbau anders schreibt.
@@ -249,6 +335,7 @@ function fassungScript(gewuenscht) {
 
 module.exports = {
   MAX_TITEL,
+  SPUR_FLAGGE,
   MELDE_STAND,
   MELDE_WAHL,
   bezeichnung,

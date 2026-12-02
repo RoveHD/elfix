@@ -3,6 +3,26 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.0.84 — 2. Dezember 2026
+
+- Sub/Dub-Vorwahl wirkt wieder auf AniWorld und S.to: Die neue Plattform
+  trägt die Sprache an den Hoster-Knöpfen (AniWorld zusätzlich in einer eigenen
+  Sprachleiste), ELFIX hat sie bisher nicht gefunden. Gespeicherte Wahlen wie
+  „Japanisch, Deutsche Untertitel“ greifen ohne neues Lernen, und der eigene
+  Player zeigt die Fassung wieder richtig an. Gilt am Rechner und auf
+  Android/TV.
+- Kleines Fenster: Die Player-Leiste bricht in zwei Zeilen um, statt Autoplay,
+  Mini-Player und Vollbild rechts abzuschneiden. Kopfleiste und Anbieterleiste
+  lassen sich mit dem Mausrad seitlich rollen, ein Verlauf am Rand zeigt, dass
+  es weitergeht; die Anbieterkacheln schrumpfen mit. Unter 760 px gibt es
+  keine doppelte untere Navigation mehr, und im Stil „oben“ fehlt zwischen 760
+  und 1120 px die Navigation nicht mehr.
+- Android/TV: Der Fortschritt während der Wiedergabe wird gebündelt höchstens
+  alle 30 Sekunden im Hintergrund gespeichert statt alle 5 Sekunden der ganze
+  Bestand im Hauptthread. Neue Einträge, abgeschlossene Folgen und das
+  Verlassen der App werden weiterhin sofort gesichert, die Datei wird jetzt
+  auch tatsächlich auf den Speicher geschrieben (fsync).
+
 ## 2.0.83 — 2. Dezember 2026
 
 - Filme auf AniWorld und S.to verschieben die Serie nicht mehr: Auf der neuen

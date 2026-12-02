@@ -10837,6 +10837,16 @@ public class MainActivity extends Activity {
         return webView;
     }
 
+    /**
+     * Der Bestand, wie er gerade gilt - aus dem Speicher, nicht von der Platte.
+     * Fortschritt kommt gebuendelt auf die Platte (Bestand.FORTSCHRITT_SPEICHERN_MS);
+     * die Datei kann also bis zu 30 Sekunden hinterher sein, und sie zu lesen
+     * hiess, jedes Mal rund 1 MB im Hauptthread zu parsen.
+     */
+    private org.json.JSONArray bestandRoh() {
+        return bestand != null ? bestand.roh() : FavoriteStore.ladeRoh(this);
+    }
+
     private void openProvider(Provider provider, String url) {
         // Der Weg ohne Vorgeschichte: ein Anbieter, von Hand geoeffnet. Wer aus
         // der Watchparty kommt, geht ueber die dreistellige Fassung und setzt
@@ -11913,6 +11923,9 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        // Gebuendelter Fortschritt (Bestand.FORTSCHRITT_SPEICHERN_MS) auf die
+        // Platte, bevor das System die App womoeglich beendet.
+        if (bestand != null) bestand.ausstehendesJetztSchreiben();
         if (sprachchat != null) sprachchat.pttLoslassen();
         // Some devices deliver onPause before the PiP mode callback updates
         // isInPictureInPictureMode(). enterPictureInPictureMode already
@@ -11993,6 +12006,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onStop() {
+        if (bestand != null) bestand.ausstehendesJetztSchreiben();
         if (sprachchat != null) sprachchat.hintergrund();
         // Bei Auto-PiP kann onPause vor dem Modus-Callback kommen. Erst hier
         // entscheiden wir mit dem echten Systemzustand, ob der Player und der
@@ -12578,12 +12592,12 @@ public class MainActivity extends Activity {
             String seite = ansicht.getUrl();
             if (marken != null && marken.istMeldung(nachricht)) {
                 marken.meldung(activeProvider, seite,
-                    FavoriteStore.ladeRoh(this), nachricht, this::showToast);
+                    bestandRoh(), nachricht, this::showToast);
                 return;
             }
             if (fassungen != null && fassungen.istMeldung(nachricht)) {
                 fassungen.meldung(activeProvider, seite,
-                    FavoriteStore.ladeRoh(this), nachricht, this::showToast);
+                    bestandRoh(), nachricht, this::showToast);
             }
             return;
         }
@@ -12597,7 +12611,7 @@ public class MainActivity extends Activity {
         // gestorben. Das Skript traegt seinen eigenen Merker, ein zweites
         // Einspielen kostet also nichts.
         if (mitschauen != null) mitschauen.anPlayer(ansicht);
-        org.json.JSONArray eintraege = FavoriteStore.ladeRoh(this);
+        org.json.JSONArray eintraege = bestandRoh();
         // Waehrend einer laufenden Watchparty wird nicht gelernt - beim Gast.
         // Der Player wird dann von aussen gefahren, und ein Sprung, den die
         // Runde ausgeloest hat, ist keine Entscheidung dessen, der hier sitzt -
@@ -15814,7 +15828,7 @@ public class MainActivity extends Activity {
             // Die gemerkte Fassung anklicken, bevor der Autostart einen
             // Hoster sucht - die Seite zeigt nur die Hoster der gewaehlten.
             if (fassungen != null) {
-                fassungen.einspielen(view, provider, url, FavoriteStore.ladeRoh(MainActivity.this));
+                fassungen.einspielen(view, provider, url, bestandRoh());
             }
             provider.lastUrl = url;
             if (bestand != null) {

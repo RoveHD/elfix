@@ -1,5 +1,9 @@
 "use strict";
 
+// Spur der neuen Plattform ("ja+de") auf den alten Flaggennamen - eine Tabelle
+// fuer Vorwahl und Direktspieler.
+const { SPUR_FLAGGE } = require("./fassung");
+
 /*
  * Welcher Hoster ueberhaupt gefragt wird.
  *
@@ -193,6 +197,7 @@ function hosterlinkScript() {
      * sagt niemandem, ob er Deutsch oder Japanisch bekommt.
      */
     const sprachWort = new Map();
+    const spurFlagge = ${JSON.stringify(SPUR_FLAGGE)};
     document.querySelectorAll(".changeLanguageBox img[data-lang-key]").forEach((flagge) => {
       const schluessel = flagge.getAttribute("data-lang-key") || "";
       if (!schluessel) return;
@@ -216,7 +221,7 @@ function hosterlinkScript() {
       // nicht nur eine fehlende Anzeige - ein Eintrag ohne Fassung passt auf
       // keine gemerkte Fassung und faellt in der Reihenfolge zurueck. Deshalb
       // lief Vidmoly, obwohl VOE oben stehen sollte.
-      const sprachKnoten = knoten.closest("[data-lang-key], [data-language-label]") || kachel;
+      const sprachKnoten = knoten.closest("[data-lang-key], [data-language-id], [data-language-label]") || kachel;
       const name = kachel.querySelector("h4, .hoster, .provider-chip__name, [class*='oster']");
       // Die neue Plattform (S.to, AniWorld seit November 2026) traegt den
       // Hoster am Knopf selbst: data-provider-name="VOE". Die Kachel drumherum
@@ -237,15 +242,21 @@ function hosterlinkScript() {
       raus.push({
         adresse,
         hoster: beschriftung.slice(0, 40),
+        // Die neue Plattform: data-language-id ist dieselbe Zahl wie frueher
+        // data-lang-key - damit greift eine gemerkte Fassung ("3") wieder.
+        // Die Spur (AniWorld, "ja+de") wird zum alten Flaggennamen, damit
+        // Anzeige und Name gleich bleiben (fassung.SPUR_FLAGGE).
         sprache: String(
           (zusatz && zusatz.sprache)
           || sprachKnoten.getAttribute("data-lang-key")
+          || sprachKnoten.getAttribute("data-language-id")
           || sprachKnoten.getAttribute("data-language-label")
           || ""
         ),
         spracheRoh: String(
           (zusatz && zusatz.spracheRoh)
           || sprachWort.get(String(sprachKnoten.getAttribute("data-lang-key") || ""))
+          || spurFlagge[String(sprachKnoten.getAttribute("data-track-key") || "")]
           || sprachKnoten.getAttribute("data-language-label")
           || ""
         ),
@@ -329,7 +340,8 @@ function anbieterAuswahlScript(wunsch, auswaehlen = true) {
     const adresse = node => { try { return new URL(node.getAttribute('data-play-url'), location.href).href; } catch { return ''; } };
     const sprache = klein(wunsch.fassungName || wunsch.spracheRoh || wunsch.sprache);
     const passend = kacheln.filter(node => klein(node.getAttribute('data-provider-name')) === klein(wunsch.hoster)
-      && sprache && klein(node.getAttribute('data-language-label')) === sprache);
+      && ((sprache && klein(node.getAttribute('data-language-label')) === sprache)
+        || (wunsch.sprache && klein(node.getAttribute('data-language-id')) === klein(wunsch.sprache))));
     const ziel = kacheln.find(node => adresse(node) === wunsch.adresse) || (passend.length === 1 ? passend[0] : null);
     if (!ziel) return { bereit: false, unterstuetzt: true };
     if (!ziel.classList.contains('active')) { ${auswaehlen ? "ziel.click();" : ""} return { bereit: false, unterstuetzt: true }; }

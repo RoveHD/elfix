@@ -188,7 +188,18 @@ class Wahl {
     if (this._aus || this.wurzel.hidden) return;
     wahlAlleZu();
     this.zeichnen();
+    this.menue.style.left = "";
+    this.menue.style.right = "";
     this.menue.hidden = false;
+    // Das Menue haengt rechtsbuendig am Knopf und waechst nach links. Bricht
+    // die Leiste in einem schmalen Fenster um, steht ein Knopf aber ganz
+    // links - dann ragte das Menue aus dem Bild. In dem Fall waechst es nach
+    // rechts.
+    const lage = this.menue.getBoundingClientRect();
+    if (lage.left < 8) {
+      this.menue.style.right = "auto";
+      this.menue.style.left = "0";
+    }
     this.wurzel.classList.add("auf");
     wahlOffene.add(this);
     schichtenZeigen();

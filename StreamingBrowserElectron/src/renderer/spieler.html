@@ -65,6 +65,32 @@
   }
   .reihe { display: flex; align-items: center; gap: 12px; }
   .luecke { flex: 1; }
+  /*
+   * Die Bedienreihe bricht um, statt hinauszulaufen.
+   *
+   * Sie war eine einzige Zeile mit gut fuenfzehn Bedienelementen - zusammen
+   * breiter als 1100 Pixel. In einem kleineren Fenster wurden die Knoepfe
+   * gequetscht ("-10 s" auf zwei Zeilen), und alles ab dem Tempo lief rechts
+   * aus dem Bild: Autoplay, Mini-Player, Vollbild waren nicht mehr da.
+   * Jetzt behaelt jeder Knopf seine Breite, und was nicht passt, kommt in
+   * eine zweite Zeile. Die Luecke bleibt: in einer Zeile schiebt sie die
+   * Auswahlfelder nach rechts, nach einem Umbruch wird sie null breit.
+   */
+  #leiste .reihe:last-child { flex-wrap: wrap; row-gap: 8px; }
+  #leiste .reihe button { white-space: nowrap; flex-shrink: 0; }
+  #leiste .luecke { min-width: 0; }
+  @media (max-width: 1100px) {
+    #leiste .reihe { gap: 8px; }
+    .schicht { padding: 12px 14px; }
+    #lautstaerke { width: 72px; }
+    .wahlKnopf { max-width: 150px; }
+  }
+  @media (max-width: 640px) {
+    /* Der Tonknopf bleibt; der Regler weicht. Die Lautstaerke geht weiter
+       mit den Pfeiltasten hoch und runter. */
+    #lautstaerke { display: none; }
+    .trenner { display: none; }
+  }
 
   button {
     border: 0; background: transparent; color: #fff; cursor: pointer;

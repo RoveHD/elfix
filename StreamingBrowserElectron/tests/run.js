@@ -65,6 +65,7 @@ OHNE_RELAY.push("nutzerdatentest");
 OHNE_RELAY.push("bestanddeltatest");
 OHNE_RELAY.push("schnellsuchetest");
 OHNE_RELAY.push("folgenadressetest");
+OHNE_RELAY.push("fassungplattformtest");
 OHNE_RELAY.push("youtubestarttest");
 OHNE_RELAY.push("youtubeteilnehmeranbindungtest");
 OHNE_RELAY.push("sponsorblockpartytest");

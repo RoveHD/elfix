@@ -874,7 +874,22 @@ function bindEvents() {
   });
   // Ueber den waagerechten Reihen scrollt das Mausrad seitwaerts. Am Ende der
   // Reihe wird das Ereignis durchgelassen, damit die Seite normal weiterscrollt.
-  for (const rail of document.querySelectorAll(".favorite-rail, .home-provider-grid")) {
+  // Die Anbieterleiste und die Kopfleiste gehoeren dazu: in einem schmalen
+  // Fenster ragt dort etwas hinaus, und ohne Rad (Balken unsichtbar) kam man
+  // mit einer gewoehnlichen Maus nicht heran.
+  // Ob rechts noch etwas verborgen ist - dann zeigt ein Verlauf am Rand, dass
+  // die Leiste weitergeht (styles.css, "rollt-weiter").
+  for (const leiste of document.querySelectorAll(".provider-rail, .omnibox-wrap")) {
+    const pruefen = () => leiste.classList.toggle("rollt-weiter",
+      leiste.scrollLeft + leiste.clientWidth < leiste.scrollWidth - 2);
+    leiste.addEventListener("scroll", pruefen, { passive: true });
+    if (typeof ResizeObserver === "function") new ResizeObserver(pruefen).observe(leiste);
+    if (typeof MutationObserver === "function") {
+      new MutationObserver(pruefen).observe(leiste, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "hidden"] });
+    }
+    pruefen();
+  }
+  for (const rail of document.querySelectorAll(".favorite-rail, .home-provider-grid, .provider-rail, .omnibox-wrap")) {
     rail.addEventListener("wheel", (event) => {
       if (event.shiftKey || event.deltaY === 0) return;
       if (rail.scrollWidth <= rail.clientWidth + 1) return;
