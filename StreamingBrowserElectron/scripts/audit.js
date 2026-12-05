@@ -40,7 +40,16 @@ const AUSNAHMEN = {
   // Getroffen wird nur, wer escape() aufruft; in app-builder-lib (fileMatcher)
   // und @electron/universal steht das nirgends (geprueft 2026-12-02), dort
   // laufen nur Minimatch/minimatch() ueber unsere eigenen Dateimuster.
-  "GHSA-c859-jr93-m5j4": { bis: "2027-03-31", paket: "minimatch" }
+  "GHSA-c859-jr93-m5j4": { bis: "2027-03-31", paket: "minimatch" },
+  // glob <= 14.0.5: ein absolutes `ignore`-Muster greift nicht, wenn root/cwd
+  // geschweifte Klammern enthaelt. Repariert erst in 14.0.6, eine reparierte
+  // 7er-Fassung gibt es nicht; @electron/asar 3.4.1 und rimraf 2 (ueber temp
+  // in electron-winstaller) verlangen ^7. Ein Override auf 14 ginge nicht:
+  // beide rufen glob mit Rueckruf auf. Getroffen wird nur, wer `ignore`
+  // setzt: electron-builder nutzt von asar nur createPackageFromStreams und
+  // statFile (nicht das glob-basierte crawl), rimraf ruft glob mit
+  // {nosort, silent} auf (geprueft 2026-12-05). Nur beim Bauen dabei.
+  "GHSA-c6wh-w8c3-cv3g": { bis: "2027-03-31", paket: "glob" }
 };
 // tar (18 Meldungen bis 8.0.4) steht nicht hier: app-builder-lib und node-gyp
 // verlangen ^7.5.7, eine reparierte 7er-Fassung gibt es nicht. package.json
