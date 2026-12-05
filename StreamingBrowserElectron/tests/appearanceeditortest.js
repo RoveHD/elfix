@@ -68,7 +68,7 @@ const ids = [
   "showHeroHome", "showHomeYoutube", "showHomeFavorites", "showHomePersonal",
   "showHomeCategories", "showReviewLink", "watchpartyEnabled", "watchpartyServer", "watchpartyRoom",
   "watchpartyName", "providerCardMeta", "showFavoriteMeta", "showFavoriteMetaMirror",
-  "animationsEnabled", "uiSounds", "youtubeInMediathek", "autoplayNextEpisode",
+  "animationsEnabled", "uiSounds", "youtubeInMediathek", "autoplayNextEpisode", "fillerUeberspringen",
   "introSkip", "skipSegments", "videoUpscaling", "videoUpscalingMethod", "videoUpscalingResolution", "rtxVideoQuality", "rtxVideoLicense", "spoilerProtectionEnabled", "spoilerProtectionRoomMinimum", "spoilerProtectionShareWatchedWithRoom", "direktModus", "youtubeDislikesEnabled", "rememberLanguage", "favoriteProgressMode",
   "pauseOnProviderSwitch", "pauseOnMinimize", "pauseOnBlur", "notifyNewEpisodes", "sprachsucheWeckwort", "wrappedMusik",
   "whitelistInput", "adblockEnabled", "trackingEnabled", "popupBlockingEnabled",

@@ -180,6 +180,32 @@ pr("Eine Fassung, die es nicht gibt, laesst nichts stehen",
     mehrfach?.language || "");
 }
 
+// Die neue Plattform (seit 12/2026): AniWorld schreibt "Deutsch · Synchron"
+// und nennt Ton und Untertitel getrennt. "Deutsch · Synchron" und "Deutsch"
+// standen vorher als zwei Knoepfe im Filter - es ist dieselbe Fassung.
+{
+  const neu = extractCalendarJson({
+    "2026-12-01": [
+      { title: "A", url: "/anime/a/staffel-1/episode-1", language: "Deutsch · Synchron",
+        audio_lang: "de", subtitle_lang: null, season: 1, episode: 1 },
+      { title: "A", url: "/anime/a/staffel-1/episode-1", language: "Deutsch · Untertitel",
+        audio_lang: "ja", subtitle_lang: "de", season: 1, episode: 1 },
+      { title: "A", url: "/anime/a/staffel-1/episode-1", language: "Englisch · Untertitel",
+        audio_lang: "ja", subtitle_lang: "en", season: 1, episode: 1 },
+      { title: "B", url: "/anime/b/staffel-1/episode-2", language: "Deutsch · Synchron", season: 1, episode: 2 },
+      { title: "C", url: "/serie/c/staffel-1/episode-3", language: "Deutsch", season: 1, episode: 3 }
+    ]
+  });
+  const a = neu.find((e) => e.title === "A");
+  pr("Neue Plattform: Ton und Untertitel werden zu den bekannten Fassungen",
+    JSON.stringify(a?.languages) === JSON.stringify(["Deutsch", "Japanisch, Deutsche Untertitel", "Japanisch, Englische Untertitel"]),
+    a?.language);
+  pr("Neue Plattform: \"Deutsch · Synchron\" ohne Tonangabe ist \"Deutsch\"",
+    neu.find((e) => e.title === "B")?.language === "Deutsch", neu.find((e) => e.title === "B")?.language);
+  pr("Neue Plattform: kein eigener Knopf fuer \"Deutsch · synchron\"",
+    !neu.some((e) => e.languages.some((l) => /synchron/i.test(l))), "");
+}
+
 const f = p.filter((x)=>!x).length;
 console.log(`
 ${p.length-f}/${p.length} bestanden`); process.exit(f?1:0);

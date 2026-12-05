@@ -398,6 +398,7 @@ const favoriteProgressMode = document.querySelector("#favoriteProgressMode");
 const pauseOnProviderSwitch = document.querySelector("#pauseOnProviderSwitch");
 const youtubeInMediathek = document.querySelector("#youtubeInMediathek");
 const autoplayNextEpisode = document.querySelector("#autoplayNextEpisode");
+const fillerUeberspringen = document.querySelector("#fillerUeberspringen");
 const introSkip = document.querySelector("#introSkip");
 const skipSegments = document.querySelector("#skipSegments");
 const videoUpscaling = document.querySelector("#videoUpscaling");
@@ -1362,6 +1363,7 @@ function bindEvents() {
   pauseOnProviderSwitch.addEventListener("change", saveSettings);
   youtubeInMediathek?.addEventListener("change", saveSettings);
   autoplayNextEpisode?.addEventListener("change", saveSettings);
+  fillerUeberspringen?.addEventListener("change", saveSettings);
   introSkip?.addEventListener("change", saveSettings);
   skipSegments?.addEventListener("change", saveSettings);
   videoUpscaling?.addEventListener("change", async () => {
@@ -1498,6 +1500,7 @@ function bindEvents() {
     if (autoplayNextEpisode) {
       autoplayNextEpisode.checked = settings.playback?.autoplayNextEpisode !== false;
     }
+    if (fillerUeberspringen) fillerUeberspringen.checked = settings.playback?.fillerUeberspringen === true;
     if (videoUpscaling) videoUpscaling.checked = settings.playback?.videoUpscaling === true;
     if (videoUpscalingMethod) videoUpscalingMethod.value = settings.playback?.videoUpscalingMethod || "auto";
     if (videoUpscalingResolution) videoUpscalingResolution.value = String([1440, 2160].includes(settings.playback?.videoUpscalingResolution) ? settings.playback.videoUpscalingResolution : "auto");
@@ -3213,6 +3216,45 @@ function kalenderNachSprache(eintraege, sprache) {
   return eintraege.filter((eintrag) => kalenderSprachen(eintrag).includes(sprache));
 }
 
+// Was ein Kalendereintrag mit der eigenen Mediathek zu tun hat: "schaut"
+// (die Serie laeuft gerade), "watchlist" (vorgemerkt) oder "". Verglichen wird
+// das Werk auf seiner Plattform, nicht die Adresse - der Kalender kommt von
+// serienstream.to, die Mediathek kennt S.to oft unter der IP, und AniWorld
+// hat alte Adressen mit /stream/. Eine Tabelle je Darstellung: 1600 Eintraege
+// mal 400 Kalenderzeilen einzeln zu lesen waere spuerbar.
+function kalenderWerkSchluessel(adresse) {
+  const modul = globalThis.ELFIX_FOLGENADRESSE;
+  const gelesen = modul?.lesen(adresse);
+  if (gelesen) return `${gelesen.plattform}:${modul.werk(adresse)}`;
+  try {
+    const url = new URL(String(adresse || ""));
+    return `${url.hostname}:${url.pathname.split("/").filter(Boolean).slice(0, 2).join("/")}`;
+  } catch {
+    return "";
+  }
+}
+
+// Schaut man die Serie gerade? Wie continueEntries, aber wer mit den
+// vorhandenen Folgen durch ist (episodeCompleted) und auf die naechste
+// wartet, zaehlt ausdruecklich dazu - fuer ihn ist der Kalender gemacht.
+function kalenderSchautGerade(item) {
+  return hasContinueActivity(item)
+    && !item.watchpartyArchived
+    && (!item.completed || istWiederansehen(item))
+    && !item.hideFromContinueWatching;
+}
+
+function kalenderBezugTabelle() {
+  const tabelle = new Map();
+  for (const item of favorites) {
+    const bezug = kalenderSchautGerade(item) ? "schaut" : (item.favorite ? "watchlist" : "");
+    if (!bezug) continue;
+    const schluessel = kalenderWerkSchluessel(item.url);
+    if (schluessel && tabelle.get(schluessel) !== "schaut") tabelle.set(schluessel, bezug);
+  }
+  return tabelle;
+}
+
 // Ein Knopf einer Filterzeile. Beide Zeilen sehen gleich aus und verhalten
 // sich gleich - deshalb steht das hier einmal.
 function kalenderFilterKnopf(titel, anzahl, aktiv, waehlen) {
@@ -3230,7 +3272,11 @@ function renderKalender() {
   const leer = document.querySelector("#calendarEmpty");
   if (!tage || !gitter) return;
 
-  const alle = kalenderDaten?.entries || [];
+  const bezuege = kalenderBezugTabelle();
+  const alle = (kalenderDaten?.entries || []).map((eintrag) => ({
+    ...eintrag,
+    bezug: eintrag.seen ? "" : (bezuege.get(kalenderWerkSchluessel(eintrag.url)) || "")
+  }));
   leer?.classList.toggle("is-hidden", alle.length > 0);
   if (!alle.length) {
     tage.replaceChildren();
@@ -3243,22 +3289,25 @@ function renderKalender() {
   // Die Auswahl zwischen Animes und Serien. Angeboten wird nur, was es auch
   // gibt - bei einem Anbieter allein waere die Wahl sinnlos.
   const filter = document.querySelector("#calendarFilter");
+  // "Meine" sind die Folgen von Serien, die man gerade schaut oder
+  // vorgemerkt hat - die eine Frage, mit der man den Kalender meist oeffnet.
+  const passtZurArt = (eintrag, wert) => wert === "alle"
+    || (wert === "meine" ? Boolean(eintrag.bezug) : eintrag.type === wert);
   const arten = [
     { wert: "alle", titel: "Alles" },
+    { wert: "meine", titel: "Meine Serien" },
     { wert: "anime", titel: "Animes" },
     { wert: "serie", titel: "Serien" }
-  ].filter((art) => art.wert === "alle" || alle.some((eintrag) => eintrag.type === art.wert));
-  if (arten.length < 3) kalenderArt = "alle";
+  ].filter((art) => art.wert === "alle" || alle.some((eintrag) => passtZurArt(eintrag, art.wert)));
+  if (!arten.some((art) => art.wert === kalenderArt)) kalenderArt = "alle";
   filter?.replaceChildren(...(arten.length > 2 ? arten.map((art) => kalenderFilterKnopf(
     art.titel,
-    art.wert === "alle" ? alle.length : alle.filter((e) => e.type === art.wert).length,
+    alle.filter((e) => passtZurArt(e, art.wert)).length,
     art.wert === kalenderArt,
     () => { kalenderArt = art.wert; renderKalender(); }
   )) : []));
 
-  const nachArt = kalenderArt === "alle"
-    ? alle
-    : alle.filter((eintrag) => eintrag.type === kalenderArt);
+  const nachArt = alle.filter((eintrag) => passtZurArt(eintrag, kalenderArt));
 
   // Die Auswahl der Fassung. Wie bei der Art wird nur angeboten, was es auch
   // gibt - und gezaehlt wird innerhalb der schon gewaehlten Art, damit die
@@ -3285,9 +3334,17 @@ function renderKalender() {
     knopf.type = "button";
     knopf.className = `calendar-day${tag === kalenderTag ? " is-active" : ""}`;
     const anzahl = eintraege.filter((eintrag) => eintrag.day === tag).length;
+    const meine = eintraege.filter((eintrag) => eintrag.day === tag && eintrag.bezug).length;
     // Das Datum gehoert dazu - sonst weiss man nicht, welcher Montag gemeint ist.
     const datum = kalenderDatum(kalenderDaten?.dates?.[tag] || "");
     knopf.textContent = [tag, datum, anzahl ? `(${anzahl})` : ""].filter(Boolean).join(" ");
+    if (meine && kalenderArt !== "meine") {
+      const punkt = document.createElement("span");
+      punkt.className = "calendar-day-mine";
+      punkt.textContent = String(meine);
+      punkt.title = meine === 1 ? "Eine Folge von deinen Serien" : `${meine} Folgen von deinen Serien`;
+      knopf.append(punkt);
+    }
     knopf.disabled = !anzahl;
     knopf.addEventListener("click", () => {
       kalenderTag = tag;
@@ -3296,7 +3353,11 @@ function renderKalender() {
     return knopf;
   }));
 
-  const desTages = eintraege.filter((eintrag) => eintrag.day === kalenderTag);
+  // Die eigenen Serien zuerst, sonst bleibt die Reihenfolge des Anbieters.
+  const desTages = eintraege.filter((eintrag) => eintrag.day === kalenderTag)
+    .map((eintrag, stelle) => ({ eintrag, stelle }))
+    .sort((a, b) => (b.eintrag.bezug ? 1 : 0) - (a.eintrag.bezug ? 1 : 0) || a.stelle - b.stelle)
+    .map(({ eintrag }) => eintrag);
   gitter.replaceChildren(...(desTages.length
     ? desTages.map(kalenderKarte)
     : [emptyText("An diesem Tag erscheint nichts.")]));
@@ -3323,10 +3384,12 @@ function kalenderFassungen(eintrag) {
 
 function kalenderKarte(eintrag) {
   const karte = document.createElement("div");
-  karte.className = "favorite-card";
+  karte.className = `favorite-card${eintrag.bezug ? " calendar-mine" : ""}`;
   karte.tabIndex = 0;
   karte.role = "button";
   karte.title = `${eintrag.title} bei ${eintrag.providerName} öffnen`;
+  const bezug = eintrag.bezug === "schaut" ? "Schaust du gerade"
+    : (eintrag.bezug === "watchlist" ? "Auf deiner Watchlist" : "");
   const folge = eintrag.episode
     ? `S${eintrag.season || 1}E${eintrag.episode}`
     : "";
@@ -3340,6 +3403,7 @@ function kalenderKarte(eintrag) {
     <span>${escapeHtml(herkunft)}</span>
     ${wann ? `<small class="media-progress-detail">${escapeHtml(wann)}</small>` : ""}
     ${eintrag.seen ? `<small class="calendar-seen" aria-label="Gesehen">✓ Gesehen</small>` : ""}
+    ${bezug ? `<small class="calendar-mine-badge">${bezug}</small>` : ""}
     ${kalenderFassungen(eintrag)}
   `;
   bildEbeneSetzen(karte, eintrag.image, null);
@@ -8754,6 +8818,7 @@ function renderSettings() {
   pauseOnProviderSwitch.checked = settings.playback?.pauseOnProviderSwitch !== false;
   if (youtubeInMediathek) youtubeInMediathek.checked = settings.playback?.youtubeInMediathek === true;
   if (autoplayNextEpisode) autoplayNextEpisode.checked = settings.playback?.autoplayNextEpisode !== false;
+  if (fillerUeberspringen) fillerUeberspringen.checked = settings.playback?.fillerUeberspringen === true;
   if (introSkip) introSkip.checked = settings.playback?.introSkip !== false;
   if (skipSegments) skipSegments.checked = settings.playback?.skipSegments !== false;
   if (videoUpscaling) videoUpscaling.checked = settings.playback?.videoUpscaling === true;
@@ -9039,6 +9104,7 @@ async function saveSettings(options = {}) {
     youtubeInMediathek: Boolean(youtubeInMediathek?.checked),
     // Fehlt das Kaestchen, gilt weiter, was gespeichert ist - nicht "aus".
     autoplayNextEpisode: autoplayNextEpisode ? autoplayNextEpisode.checked : settings.playback?.autoplayNextEpisode !== false,
+    fillerUeberspringen: fillerUeberspringen ? fillerUeberspringen.checked : settings.playback?.fillerUeberspringen === true,
     introSkip: introSkip ? introSkip.checked : settings.playback?.introSkip !== false,
     skipSegments: skipSegments ? skipSegments.checked : settings.playback?.skipSegments !== false,
     videoUpscaling: videoUpscaling ? videoUpscaling.checked : settings.playback?.videoUpscaling === true,

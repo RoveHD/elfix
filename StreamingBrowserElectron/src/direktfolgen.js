@@ -119,12 +119,40 @@ async function gesamtFolgenErmitteln(stand, jetzt, lesenStaffel, gueltig = () =>
  * Raten waere hier besonders teuer - der Uebergang laeuft von selbst, und wer
  * dabei in einer fremden Serie landet, merkt es erst nach dem Vorspann.
  */
-function naechste(stand, jetzt) {
+function naechste(stand, jetzt, optionen = {}) {
   if (!stand || !jetzt) return null;
   const liste = geordnet(stand.folgen).filter(spielbar);
   const stelle = liste.findIndex((eintrag) => istLaufende(eintrag, jetzt));
   if (stelle < 0 || stelle + 1 >= liste.length) return null;
-  return liste[stelle + 1];
+  const auslassen = typeof optionen.auslassen === "function" ? optionen.auslassen : null;
+  if (!auslassen) return liste[stelle + 1];
+  return liste.slice(stelle + 1).find((eintrag) => !auslassen(eintrag)) || null;
+}
+
+/**
+ * Eine reine Filler-Folge laut AnimeFillerList.
+ *
+ * Nur "filler" zaehlt. "Mixed Canon/Filler" traegt Handlung aus der Vorlage,
+ * und wer die auslaesst, verpasst etwas - genau so hat die Runde am 2.12.2026
+ * Bleach geschaut: die Bount-Folgen weg, die gemischten behalten. Ohne
+ * Einordnung (Liste nicht erreichbar, Staffel nicht zugeordnet) ist eine Folge
+ * nie Filler; ueberspringen heisst hier: nur, was sicher ist.
+ */
+function istFiller(eintrag) {
+  return eintrag?.filler?.type === "filler";
+}
+
+/**
+ * Wie viele Filler zwischen der laufenden und der naechsten Folge derselben
+ * Liste liegen. Fuer den Hinweis auf der Karte "Nächste Folge".
+ */
+function fillerDazwischen(stand, jetzt, ziel) {
+  if (!stand || !jetzt) return 0;
+  const liste = geordnet(stand.folgen).filter(spielbar);
+  const von = liste.findIndex((eintrag) => istLaufende(eintrag, jetzt));
+  if (von < 0) return 0;
+  const bis = ziel ? liste.indexOf(ziel) : liste.length;
+  return liste.slice(von + 1, bis < 0 ? liste.length : bis).filter(istFiller).length;
 }
 
 /**
@@ -200,4 +228,4 @@ function fuerPlayer(stand, jetzt) {
   };
 }
 
-module.exports = { naechste, beschriftung, fuerPlayer, geordnet, spielbar, istLaufende, gesamtFolgenErmitteln };
+module.exports = { naechste, istFiller, fillerDazwischen, beschriftung, fuerPlayer, geordnet, spielbar, istLaufende, gesamtFolgenErmitteln };

@@ -3,6 +3,37 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.0.85 — 5. Dezember 2026
+
+- Filler-Folgen überspringen (Einstellungen → Wiedergabe, von Haus aus aus):
+  Bei Anime gehen „Nächste Folge“, der Autoplay-Zähler und „Weiterschauen“
+  direkt zur nächsten Folge mit Handlung, auch über Staffelgrenzen hinweg.
+  Ausgelassen werden nur reine Filler laut AnimeFillerList – gemischte Folgen,
+  Anime- und Manga-Canon bleiben drin. Die Karte sagt, wie viele Folgen
+  übersprungen werden. In einer Watchparty entscheidet das Gerät, das den
+  Folgenwechsel auslöst.
+- Kalender: Neue Folgen von Serien, die du gerade schaust oder auf der
+  Watchlist hast, sind markiert („Schaust du gerade“ / „Auf deiner
+  Watchlist“), stehen am Tag zuerst und lassen sich mit „Meine Serien“
+  filtern. Die doppelten Sprachfilter („Deutsch“ und „Deutsch · synchron“)
+  sind zusammengelegt, Anime mit Untertiteln heißen wieder „Japanisch,
+  Deutsche Untertitel“.
+- Serienlänge wird nachgetragen: Serien ohne bekannte Länge (bei 24 von 86
+  Einträgen, darunter alle Raum-Einträge) holen sie im Hintergrund von der
+  Anbieterseite. Ohne sie wurde eine Serie nie als abgeschlossen erkannt und
+  neue Folgen nicht gemeldet.
+- Eigener Player: Doppelklick schaltet auf Vollbild (in einer Runde ohne
+  Pause an alle), die Lautstärke bleibt über Neustarts erhalten, das Mausrad
+  auf dem Regler ändert sie, Zifferntasten 0–9 springen auf 0–90 %, J/L und
+  Umschalt+Pfeil springen 10 bzw. 30 Sekunden. Alle Tasten stehen in der Hilfe.
+- Watchparty: Eine Wiederherstellung wirft eine laufende Quelle nicht mehr weg
+  („sucht eine Quelle“, obwohl das Video schon da war). Zu jeder Pause und
+  jedem Start, die an die Runde gehen, schreibt das Protokoll, welche Eingabe
+  davor kam – oder dass keine kam.
+- Rohe Seitentitel („Reacher Staffel 1 | SerienStream (S.to)“) werden beim
+  Start bereinigt, und die Meldung „Titel in die Mediathek zurückgeholt“
+  erscheint nicht mehr bei jedem Start für von Hand abgeschlossene Titel.
+
 ## 2.0.84 — 2. Dezember 2026
 
 - Sub/Dub-Vorwahl wirkt wieder auf AniWorld und S.to: Die neue Plattform

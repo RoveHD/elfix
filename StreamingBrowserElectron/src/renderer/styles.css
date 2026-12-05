@@ -5906,6 +5906,35 @@ input[type="color"] {
   font-weight: 700;
 }
 
+/* Folgen von Serien, die man schaut oder vorgemerkt hat: ein Rand in der
+   Akzentfarbe und ein Schild - auf einen Blick aus 30 Kacheln herauszufinden. */
+#calendarGrid .favorite-card.calendar-mine {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+#calendarGrid .calendar-mine-badge {
+  align-self: flex-start;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 700;
+}
+
+.calendar-day-mine {
+  display: inline-block;
+  min-width: 18px;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 0.8em;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+
 /* Die Fundstelle im Suchtreffer. Nur Farbe, kein eigener Kasten und kein
    Abstand - sonst risse die Hervorhebung das Wort optisch auseinander, und
    genau das war der gemeldete Fehler. */

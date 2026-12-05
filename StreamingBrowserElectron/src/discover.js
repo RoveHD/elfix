@@ -897,9 +897,33 @@ function spracheAusFlagge(name) {
   if (wert === "english-german") return "Englisch, Deutsche Untertitel";
   if (wert === "ger-sub") return "Deutsche Untertitel";
   if (wert === "eng-sub") return "Englische Untertitel";
+  // Die neue Plattform schreibt ganze Worte: "Deutsch · Synchron" ist die
+  // deutsche Synchronfassung, also dasselbe wie "Deutsch" bei S.to - ohne
+  // diese Zeilen standen im Filter zwei Knoepfe fuer dieselbe Sache.
+  if (/^deutsch\s*·\s*synchron$/.test(wert)) return "Deutsch";
+  if (/^englisch\s*·\s*synchron$/.test(wert)) return "Englisch";
+  if (/^deutsch\s*·\s*untertitel$/.test(wert)) return "Deutsche Untertitel";
+  if (/^englisch\s*·\s*untertitel$/.test(wert)) return "Englische Untertitel";
   // Unbekanntes bleibt lesbar stehen, statt klein geschrieben zu werden: es
   // landet als Beschriftung auf einem Knopf.
   return wert.split("-").map((teil) => teil.charAt(0).toUpperCase() + teil.slice(1)).join(", ");
+}
+
+// Ein Eintrag der Kalender-Schnittstelle. AniWorld nennt seit dem
+// Plattformumzug Ton und Untertitel getrennt (audio_lang "ja", subtitle_lang
+// "de") - das ist genauer als die Beschriftung "Deutsch · Untertitel", die den
+// Ton verschweigt. Dieselben Worte wie bei den alten Flaggen: "ja"+"de" ist
+// "japanese-german". S.to liefert nur die Beschriftung.
+const KALENDER_TON = { de: "german", ja: "japanese", en: "english" };
+function spracheAusKalender(roh) {
+  const ton = KALENDER_TON[String(roh?.audio_lang || "").toLowerCase()];
+  const untertitel = KALENDER_TON[String(roh?.subtitle_lang || "").toLowerCase()];
+  if (ton && (!untertitel || untertitel === ton)) return spracheAusFlagge(ton);
+  if (ton && untertitel) {
+    const sprache = spracheAusFlagge(`${ton}-${untertitel}`);
+    if (sprache.includes("Untertitel")) return sprache;
+  }
+  return spracheAusFlagge(roh?.language);
 }
 
 // Eine Folge, ein Eintrag. Die Anbieter listen sie je Synchronfassung einmal -
@@ -967,7 +991,7 @@ function extractCalendarJson(rohdaten) {
         episode: Number(roh?.episode) || 0,
         // Durch dieselbe Normalisierung wie die Flaggen des anderen Anbieters -
         // sonst stuende hier "Ger-Sub" neben "Japanisch, Deutsche Untertitel".
-        language: spracheAusFlagge(roh?.language)
+        language: spracheAusKalender(roh)
       });
     }
   }
@@ -996,6 +1020,7 @@ module.exports = {
   extractCalendarEntries,
   artAusAdresse,
   spracheAusFlagge,
+  spracheAusKalender,
   extractCalendarJson,
   wochentagAusDatum,
   WOCHENTAGE,

@@ -83,7 +83,7 @@ const main = quelle("src/main.js");
 check("main.js: Navigation stellt alte Filmadressen um",
   /async function navigateProvider\([^)]*\) \{[\s\S]{0,700}?folgenadresse\.filmUmzug\(url\)/.test(main));
 check("main.js: Laden stellt gespeicherte Filmadressen um und speichert",
-  /raw = gelesen\.map\(filmEintragUmziehen\)/.test(main) && /if \(youtubeGeradegezogen \|\| filmeUmgezogen\) saveFavorites\(\)/.test(main));
+  /raw = gelesen\.map\(filmEintragUmziehen\)/.test(main) && /if \(youtubeGeradegezogen \|\| filmeUmgezogen(?: \|\| titelGeradegezogen)?\) saveFavorites\(\)/.test(main));
 check("main.js: keine eigene s.to-Wirteliste mehr",
   !/host === "serienstream\.to" \|\| host\.endsWith/.test(main));
 check("verlauf.js fragt das Modul", /verlaufFolgenadresse\(\)\?\.lesen\(wert\)/.test(quelle("shared/verlauf.js")));

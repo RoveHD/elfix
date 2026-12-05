@@ -1163,7 +1163,7 @@ function pauseAnfordern() {
   clearTimeout(startNotbremse);
   ausRundeBis = Date.now() + 900;
   bild.pause();
-  bruecke.aktion("pause", Number(bild.currentTime) || 0);
+  aktionMelden("pause", Number(bild.currentTime) || 0, "Pausewunsch");
   spielenZeichnen();
 }
 
@@ -1171,7 +1171,7 @@ function startAnfordern() {
   clearTimeout(startNotbremse);
   startAusstehend = true;
   spielenZeichnen();
-  bruecke.aktion("play", Number(bild.currentTime) || 0);
+  aktionMelden("play", Number(bild.currentTime) || 0, "Startwunsch");
   // Ein Verbindungsproblem darf keinen einzelnen Zuschauer starten lassen.
   startNotbremse = setTimeout(() => {
     startAusstehend = false;
@@ -1678,6 +1678,8 @@ function bereitFuerStart(stelle, hoechstens) {
 
 function fernSteuern(auftragFern) {
   const befehl = auftragFern.befehl;
+  letzteEingabe.zeit = Date.now();
+  letzteEingabe.art = `Fernbedienung ${befehl}`;
   if (befehl === "pause") { if (inRunde) pauseAnfordern(); else bild.pause(); }
   else if (befehl === "abspielen") { if (bild.paused) spielenUmschalten(); }
   else if (befehl === "umschalten") spielenUmschalten();
@@ -1692,6 +1694,7 @@ function fernSteuern(auftragFern) {
     sprachchatLautstaerkeAnwenden();
     if (befehl === "lauter") bild.muted = false;
     knopfTon.textContent = bild.muted || bild.volume === 0 ? "🔇" : "🔊";
+    lautstaerkeMerken();
   }
   standMelden(true);
   schichtenZeigen();
@@ -1743,13 +1746,81 @@ function tatMelden(aktion) {
     return;
   }
   const stelle = Number(bild.currentTime) || 0;
-  bruecke.aktion(aktion, stelle);
+  aktionMelden(aktion, stelle, "Videoereignis");
   if (aktion === "pause") genauSetzen(stelle, true, ++startAuftrag, false);
+}
+
+/*
+ * Eine Tat an die Runde - und woher sie kam.
+ *
+ * Am 2.12.2026 brauchte eine Runde acht Minuten bis zum Laufen: nach jedem
+ * gemeinsamen Start stand 0,5-1,2 s spaeter eine Pause "von dir". Ob geklickt
+ * oder vom Player selbst ausgeloest, gab das Protokoll nicht her. Jetzt steht
+ * daneben, welcher Weg meldet und wie lange die letzte echte Eingabe her ist;
+ * eine Tat ohne Eingabe in den letzten zwei Sekunden ist verdaechtig.
+ */
+function aktionMelden(aktion, stelle, weg) {
+  const seitEingabe = letzteEingabe.zeit ? Date.now() - letzteEingabe.zeit : -1;
+  console.log(`[WATCHPARTY] ${String(aktion).toUpperCase()} gemeldet (${weg}): letzte Eingabe `
+    + (seitEingabe < 0 ? "keine" : `vor ${seitEingabe} ms (${letzteEingabe.art})`)
+    + (seitEingabe < 0 || seitEingabe > 2000 ? " - OHNE EINGABE" : ""));
+  bruecke.aktion(aktion, stelle);
+}
+
+// Die letzte echte Eingabe im Player: Klick, Taste, Fernbedienung, Mediataste.
+const letzteEingabe = { zeit: 0, art: "" };
+for (const art of ["pointerdown", "keydown"]) {
+  document.addEventListener(art, (ereignis) => {
+    letzteEingabe.zeit = Date.now();
+    letzteEingabe.art = art === "keydown" ? `Taste ${ereignis.key}`
+      : `Klick auf ${ereignis.target?.id || ereignis.target?.tagName?.toLowerCase() || "?"}`;
+  }, true);
 }
 
 function tonUmschalten() {
   bild.muted = !bild.muted;
   knopfTon.textContent = bild.muted || bild.volume === 0 ? "🔇" : "🔊";
+  lautstaerkeMerken();
+}
+
+/*
+ * Die Lautstaerke bleibt, wie man sie zuletzt hatte.
+ *
+ * Bisher stand der Regler in jedem neu geoeffneten Player wieder auf 100 -
+ * wer leiser schaut, drehte bei jedem Titel neu herunter. Gemerkt wird in der
+ * Partition des Players (persist:elfix-spieler); die Daten der App fasst das
+ * nicht an, und ein kaputter Wert faellt auf 100 zurueck.
+ */
+const LAUTSTAERKE_SCHLUESSEL = "elfix.spieler.lautstaerke";
+function lautstaerkeMerken() {
+  try {
+    localStorage.setItem(LAUTSTAERKE_SCHLUESSEL, JSON.stringify({
+      wert: Number(lautstaerke.value), stumm: Boolean(bild.muted)
+    }));
+  } catch { /* Ohne Speicher bleibt es beim Regler dieser Sitzung. */ }
+}
+function lautstaerkeLaden() {
+  try {
+    const gemerkt = JSON.parse(localStorage.getItem(LAUTSTAERKE_SCHLUESSEL) || "null");
+    const wert = Number(gemerkt?.wert);
+    if (!Number.isFinite(wert) || wert < 0 || wert > 100) return;
+    lautstaerke.value = String(Math.round(wert));
+    sprachchatLautstaerkeAnwenden();
+    bild.muted = Boolean(gemerkt.stumm) || bild.volume === 0;
+    knopfTon.textContent = bild.muted ? "🔇" : "🔊";
+  } catch { /* Kein gueltiger Stand - der Regler bleibt auf 100. */ }
+}
+
+/** Auf einen Anteil der Folge springen - die Zifferntasten 0 bis 9. */
+async function springenAuf(anteil) {
+  if (!lokalesSpulenErlaubt()) return;
+  if (!Number.isFinite(bild.duration) || bild.duration <= 0) return;
+  const von = bild.currentTime;
+  const ziel = Math.min(Math.max(0, bild.duration * anteil), bild.duration - 0.5);
+  if (!await stelleSetzen(ziel)) return;
+  bruecke.sprung(von, ziel, false);
+  tatMelden("seek");
+  schichtenZeigen();
 }
 
 /* ------------------------------------------------------------------ Das Tempo
@@ -2581,11 +2652,31 @@ document.getElementById("weiterAbbruch").addEventListener("click", () => {
 });
 document.getElementById("weiterSchluss").addEventListener("click", schlussUmschalten);
 knopfAuto.addEventListener("click", autoUmschalten);
+// Doppelklick aufs Bild ist Vollbild - wie in jedem anderen Player. Ohne ihn
+// schaltete ein Doppelklick nur zweimal Pause/Weiter, und in einer Watchparty
+// hiess das: die ganze Runde haelt an und startet neu, bei jedem Versuch
+// (gemessen 2.0.84: vier Paare Pause/Play im Abstand von 0,3-0,4 s).
+// Allein schaltet der erste Klick sofort und der zweite nimmt ihn zurueck. In
+// der Runde wartet der Klick, bis klar ist, dass kein zweiter kommt - sonst
+// gingen trotzdem zwei Befehle an alle.
+const DOPPELKLICK_MS = 280;
+let klickWartet = 0;
+let letzterKlick = 0;
 bild.addEventListener("click", () => {
   // Ein Klick, der nur ein offenes Menue wegnehmen soll, haelt nicht auch noch
   // den Film an. Das Menue geht weg, mehr nicht - der naechste Klick spielt.
   if (wahlOffen()) { wahlAlleZu(); return; }
-  spielenUmschalten();
+  const jetzt = Date.now();
+  const zweiter = jetzt - letzterKlick < DOPPELKLICK_MS;
+  letzterKlick = zweiter ? 0 : jetzt;
+  if (zweiter) {
+    if (klickWartet) { clearTimeout(klickWartet); klickWartet = 0; }
+    else if (!inRunde) spielenUmschalten();
+    bruecke.vollbild(true);
+    return;
+  }
+  if (!inRunde) { spielenUmschalten(); return; }
+  klickWartet = setTimeout(() => { klickWartet = 0; spielenUmschalten(); }, DOPPELKLICK_MS);
 });
 knopfMini.addEventListener("click", miniUmschalten);
 bild.addEventListener("enterpictureinpicture", () => { spulVorschauVerbergen(); bruecke.miniStatus?.(true); miniZeigen(); });
@@ -2598,8 +2689,14 @@ miniZeigen();
 // Die Systemknöpfe des Mini-Players benutzen dieselben Watchparty-Wege.
 if (navigator.mediaSession) {
   const aktionen = {
-    play: () => { if (bild.paused && !startAusstehend) spielenUmschalten(); },
-    pause: () => { if (inRunde) pauseAnfordern(); else bild.pause(); }
+    play: () => {
+      letzteEingabe.zeit = Date.now(); letzteEingabe.art = "Systemknopf play";
+      if (bild.paused && !startAusstehend) spielenUmschalten();
+    },
+    pause: () => {
+      letzteEingabe.zeit = Date.now(); letzteEingabe.art = "Systemknopf pause";
+      if (inRunde) pauseAnfordern(); else bild.pause();
+    }
   };
   for (const [aktion, tun] of Object.entries(aktionen)) {
     try { navigator.mediaSession.setActionHandler(aktion, tun); } catch { /* Plattform ohne diesen Systemknopf. */ }
@@ -2660,7 +2757,17 @@ lautstaerke.addEventListener("input", () => {
   sprachchatLautstaerkeAnwenden();
   bild.muted = bild.volume === 0;
   knopfTon.textContent = bild.muted ? "🔇" : "🔊";
+  lautstaerkeMerken();
 });
+// Das Mausrad ueber dem Regler stellt ihn in Fuenferschritten - zielen mit
+// der Maus auf einen 72 px breiten Regler ist im kleinen Fenster muehsam.
+lautstaerke.addEventListener("wheel", (ereignis) => {
+  ereignis.preventDefault();
+  const schritt = ereignis.deltaY < 0 ? 5 : -5;
+  lautstaerke.value = String(Math.max(0, Math.min(100, Number(lautstaerke.value) + schritt)));
+  lautstaerke.dispatchEvent(new Event("input"));
+}, { passive: false });
+lautstaerkeLaden();
 stufenWahl.addEventListener("change", () => {
   if (!hls) return;
   hls.currentLevel = Number(stufenWahl.value);
@@ -2708,8 +2815,9 @@ document.addEventListener("keydown", (ereignis) => {
   }
   const taste = ereignis.key;
   if (taste === " " || taste === "k") { ereignis.preventDefault(); spielenUmschalten(); }
-  else if (taste === "ArrowLeft") springen(-10);
-  else if (taste === "ArrowRight") springen(10);
+  else if (taste === "ArrowLeft" || taste === "j") springen(ereignis.shiftKey ? -30 : -10);
+  else if (taste === "ArrowRight" || taste === "l") springen(ereignis.shiftKey ? 30 : 10);
+  else if (/^[0-9]$/.test(taste) && !ereignis.ctrlKey && !ereignis.altKey) springenAuf(Number(taste) / 10);
   else if (taste === "ArrowUp") { lautstaerke.value = String(Math.min(100, Number(lautstaerke.value) + 5)); lautstaerke.dispatchEvent(new Event("input")); }
   else if (taste === "ArrowDown") { lautstaerke.value = String(Math.max(0, Number(lautstaerke.value) - 5)); lautstaerke.dispatchEvent(new Event("input")); }
   else if (taste === "<" || taste === ",") tempoSchieben(-1);

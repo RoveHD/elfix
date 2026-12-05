@@ -420,7 +420,7 @@ pruefe("Spaete Fortschrittsmeldungen einer alten Quelle werden nicht der neuen F
 
 pruefe("Am Staffelende wird die erste spielbare Folge der naechsten Staffel geladen", async () => {
   const lauf = { url: folge(12) }; const gelesen = [];
-  const c = kontext({ spielerLauf: lauf, spielerView: null, direktfolgen,
+  const c = kontext({ spielerLauf: lauf, spielerView: null, direktfolgen, settings: { playback: {} },
     episodeIdentity: fortschritt.episodeIdentity,
     folgenlisteLesen: async (_p, url) => {
       gelesen.push(url);

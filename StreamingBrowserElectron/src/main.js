@@ -530,7 +530,7 @@ app.whenReady().then(async () => {
   // aussortiert, gilt das sofort - sonst stuende die Reparatur nur im
   // Speicher und die Ablage saehe bis zur naechsten Aenderung weiter falsch
   // aus.
-  if (youtubeGeradegezogen || filmeUmgezogen) saveFavorites();
+  if (youtubeGeradegezogen || filmeUmgezogen || titelGeradegezogen) saveFavorites();
   settings = loadSettings();
   saveSettings();
   // Erst jetzt moeglich: der Nachtrag braucht beide Seiten - die Anbieterliste
@@ -3029,6 +3029,7 @@ ipcMain.handle("settings:save", (_event, nextSettings) => {
   const alteRaeume = Array.isArray(settings.watchparty?.rooms) ? settings.watchparty.rooms : [];
   const altesWeckwort = settings.sprachsuche?.weckwort === true;
   const altesUpscaling = `${settings.playback?.videoUpscaling}:${settings.playback?.videoUpscalingMethod}:${settings.playback?.videoUpscalingResolution}:${settings.playback?.rtxVideoLicense}`;
+  const alterFillerWeg = settings.playback?.fillerUeberspringen === true;
   settings = normalizeSettings({ ...nextSettings, watchparty: {
     ...nextSettings?.watchparty,
     deviceId: settings.watchparty?.deviceId,
@@ -3049,6 +3050,13 @@ ipcMain.handle("settings:save", (_event, nextSettings) => {
       spielerRtxStop();
     }
     spielerView.webContents.send("spieler:upscaling", spielerUpscalingAktiv(), spielerUpscalingVerfahren(), settings.playback?.videoUpscalingResolution);
+    // Die naechste Folge steht schon fest - mit dem Filler-Schalter aendert
+    // sie sich, und zwar fuer genau die Folge, die gerade laeuft.
+    const provider = spielerAnbieter();
+    if (alterFillerWeg !== (settings.playback?.fillerUeberspringen === true) && provider && spielerLauf
+      && !spielerLauf.laden && !spielerLauf.auswahl) {
+      spielerNaechsteNachtragen(provider, spielerLauf.url).catch(() => {});
+    }
   }
   videoUpscalingStandSenden();
   sprachsucheWeckwortAnwenden(altesWeckwort);
@@ -6438,6 +6446,9 @@ const nachschubLauf = nachschub.erstellen({
 
 async function pruefeNeueFolgen() {
   const ergebnis = await nachschubLauf.lauf(favorites, NEUE_FOLGEN_PRO_LAUF);
+  // Danach, nicht davor: der Nachschub fragt nur Titel mit bekannter Grenze,
+  // und was hier dazukommt, ist beim naechsten Durchgang dabei.
+  await serienlaengenNachtragen().catch(() => {});
   if (!ergebnis.geaendert) return;
 
   for (const favorite of ergebnis.gefunden) {
@@ -6452,6 +6463,55 @@ async function pruefeNeueFolgen() {
   sendActiveState();
   meldeNeueFolgen(ergebnis.gefunden);
   meldeWatchpartyNachschub(watchpartyShared);
+}
+
+/*
+ * Die Laenge laufender Serien nachtragen.
+ *
+ * Gelernt wurde sie bisher nur von der Folgenseite - und die nennt die Zahl
+ * der Folgen allein fuer ihre eigene Staffel. Wer mitten in einer Serie steht
+ * (Bleach Staffel 7 von 17, One Piece 23), bekam deshalb nie eine Grenze, und
+ * ein Raum-Eintrag entsteht ohnehin aus dem Stand der Runde, nie aus einer
+ * Seite. Gemessen am 2.12.2026: 24 von 86 Serien ohne Laenge, darunter alle
+ * meistgeschauten. Ohne sie gibt es keinen Abschluss, kein "Folge X von Y"
+ * und keinen Nachschub, weil nachschub.kandidaten eine Grenze verlangt.
+ *
+ * Dieselben zwei Seiten wie beim Nachschub (Serienseite fuer die Staffelzahl,
+ * letzte Staffel fuer deren Folgen), wenige je Lauf, und jeder Eintrag nur
+ * einmal je Sitzung - eine Seite, die nicht antwortet, kommt beim naechsten
+ * Start wieder dran, nicht in jedem Lauf.
+ */
+const SERIENLAENGE_PRO_LAUF = 6;
+const serienlaengeVersucht = new Set();
+
+function serienlaengeKandidaten() {
+  return favorites
+    .filter((favorite) => (favorite.type || inferMediaType(favorite.url)) === "serie")
+    .filter((favorite) => !favorite.completed || favorite.rewatching)
+    .filter((favorite) => !sanitizePositiveNumber(favorite.finalSeason) || !sanitizePositiveNumber(favorite.finalEpisode))
+    .filter((favorite) => episodeIdentity(favorite.url || "") && !serienlaengeVersucht.has(favorite.id))
+    .sort((links, rechts) => Date.parse(rechts.lastWatchedAt || rechts.openedAt || 0)
+      - Date.parse(links.lastWatchedAt || links.openedAt || 0))
+    .slice(0, SERIENLAENGE_PRO_LAUF);
+}
+
+async function serienlaengenNachtragen() {
+  let geaendert = false;
+  for (const favorite of serienlaengeKandidaten()) {
+    serienlaengeVersucht.add(favorite.id);
+    const umfang = await nachschubLauf.umfangLaden(favorite).catch(() => null);
+    if (!umfang?.seasons || !umfang?.episodes) continue;
+    // Ohne Toasts: hier wird nachgetragen, was laengst so war - das ist keine
+    // Neuigkeit, die man angesagt bekommen muss.
+    if (!fortschritt.applyFavoriteSeriesBounds(favorite,
+      { finalSeason: umfang.seasons, finalEpisode: umfang.episodes }, favorite.url, [])) continue;
+    geaendert = true;
+    console.log(`[ELFIX] Serienlaenge nachgetragen: ${favorite.title || favorite.url} `
+      + `(${umfang.seasons} Staffeln, letzte mit ${umfang.episodes} Folgen)`);
+  }
+  if (!geaendert) return;
+  saveFavorites();
+  sendActiveState();
 }
 
 // Eine Windows-Benachrichtigung je neu gefundener Folge.
@@ -11860,8 +11920,14 @@ function spielerSpoilerNaechste() {
   const next = spielerLauf?.naechste;
   if (!next) return null;
   const episode = episodeIdentity(next.url);
-  return spoilerschutz.folgeVerbergen({ ...spoilerOptionen(spielerAnbieter(), spielerLauf.url), episode })
+  const sichtbar = spoilerschutz.folgeVerbergen({ ...spoilerOptionen(spielerAnbieter(), spielerLauf.url), episode })
     ? { ...next, beschriftung: episode ? ('Staffel ' + episode.season + ' · Folge ' + episode.episode) : "Nächste Folge" } : next;
+  // Dass Filler ausgelassen werden, verraet nichts ueber die Handlung - und
+  // ohne den Hinweis saehe "S7 F19" nach einem Fehler aus, wenn F16 laeuft.
+  const anzahl = Number(next.uebersprungen) || 0;
+  return anzahl > 0
+    ? { ...sichtbar, beschriftung: `${sichtbar.beschriftung} (${anzahl} Filler übersprungen)` }
+    : sichtbar;
 }
 function spielerSpoilerAktualisieren() {
   if (!spielerLauf || !spielerView || spielerView.webContents.isDestroyed()) return;
@@ -11952,22 +12018,45 @@ async function spielerNaechsteNachtragen(provider, url) {
   const lauf = spielerLauf;
   if (!lauf || lauf.url !== url) return;
   const gueltig = () => spielerLauf === lauf;
-  const stand = await folgenlisteLesen(provider, url, { gueltig }).catch(() => null);
+  const roh = await folgenlisteLesen(provider, url, { gueltig }).catch(() => null);
   if (!gueltig()) return;
   const kennung = episodeIdentity(url);
-  let naechste = direktfolgen.naechste(stand, kennung);
+  /*
+   * Filler ueberspringen. Gemessen am 2.12.2026: in Bleach und Black Clover
+   * hat die Runde jede reine Filler-Folge von Hand ausgelassen - 50 bei
+   * Bleach, 14 bei Black Clover, keine einzige Kanon-Folge dabei. Die
+   * Einordnung kommt von AnimeFillerList; ist die nicht da, bleibt alles wie
+   * immer (anreichern gibt den Stand dann unveraendert zurueck).
+   */
+  const fillerWeg = settings.playback?.fillerUeberspringen === true;
+  const auslassen = fillerWeg ? direktfolgen.istFiller : null;
+  const mitFiller = async (liste, adresse) => (fillerWeg && liste
+    ? animeFillerClientHolen().anreichern(liste, { url: adresse }).catch(() => liste)
+    : liste);
+  const stand = await mitFiller(roh, url);
+  if (!gueltig()) return;
+  let naechste = direktfolgen.naechste(stand, kennung, { auslassen });
+  let uebersprungen = fillerWeg ? direktfolgen.fillerDazwischen(stand, kennung, naechste) : 0;
   if (!naechste && kennung) {
     const staffeln = (stand?.staffeln || []).filter((staffel) => staffel.staffel > kennung.season)
       .sort((links, rechts) => links.staffel - rechts.staffel);
     for (const staffel of staffeln) {
-      const weitere = await folgenlisteLesen(provider, staffel.url, { gueltig }).catch(() => null);
+      const weitere = await mitFiller(await folgenlisteLesen(provider, staffel.url, { gueltig }).catch(() => null), staffel.url);
       if (!gueltig()) return;
-      naechste = direktfolgen.geordnet(weitere?.folgen).find(direktfolgen.spielbar) || null;
+      const spielbare = direktfolgen.geordnet(weitere?.folgen).filter(direktfolgen.spielbar);
+      naechste = spielbare.find((eintrag) => !auslassen || !auslassen(eintrag)) || null;
+      if (auslassen) {
+        const bis = naechste ? spielbare.indexOf(naechste) : spielbare.length;
+        uebersprungen += spielbare.slice(0, bis).filter(auslassen).length;
+      }
       if (naechste) break;
     }
   }
+  if (naechste && uebersprungen > 0) {
+    console.log(`[ELFIX DIREKT] ${uebersprungen} Filler-Folge(n) uebersprungen, weiter mit ${direktfolgen.beschriftung(naechste)}`);
+  }
   spielerLauf.naechste = naechste
-    ? { url: naechste.url, beschriftung: direktfolgen.beschriftung(naechste) }
+    ? { url: naechste.url, beschriftung: direktfolgen.beschriftung(naechste), uebersprungen }
     : null;
 
   /*
@@ -12329,7 +12418,12 @@ ipcMain.on("spieler:stand", (ereignis, stand) => {
     duration: dauer,
     watchedSeconds: sanitizePositiveNumber(stand?.gelaufen),
     progress: prozent,
-    completed: Boolean(stand?.beendet) || prozent >= COMPLETED_PROGRESS_PERCENT
+    completed: Boolean(stand?.beendet) || prozent >= COMPLETED_PROGRESS_PERCENT,
+    // Die naechste Folge, wie der Player sie kennt - samt ausgelassener
+    // Filler. Ohne sie rueckte der Eintrag stur auf Folge + 1 vor, und
+    // "Weiterschauen" stuende auf genau dem Filler, den der Player
+    // uebersprungen haette.
+    nextUrl: spielerLauf.naechste?.url || ""
   }, {
     label: stand?.beendet ? "Abgeschlossen" : undefined,
     updateFavoriteUrl: false
@@ -12372,6 +12466,7 @@ ipcMain.on("spieler:fehler", (ereignis, text, auftragId) => {
   if (!spielerView || ereignis.sender !== spielerView.webContents) return;
   if (auftragId !== undefined && auftragId !== spielerLauf?.id) return;
   console.log(`[ELFIX DIREKT] Player meldet: ${String(text || "").slice(0, 200)}`);
+  if (spielerLauf) spielerLauf.gestoert = true;
   spielerVorbereitungMelden("error", "Das Video konnte nicht geladen werden.");
 });
 
@@ -13292,6 +13387,22 @@ function spielerVorbereitungMelden(state, detail = "", url = spielerLauf?.url) {
   watchparty.vorbereitungsStatus(schranke.key, schranke.room, schranke.syncId, state, detail);
 }
 
+/*
+ * Traegt die Quelle, die schon im Player liegt, fuer diese Folge?
+ *
+ * Eine Wiederverbindung der Runde (recovery) entsteht, wenn EIN Geraet beim
+ * Folgenwechsel nicht bereit wurde - und schickte bisher jedes Geraet auf
+ * eine neue Quellensuche, auch das, bei dem die Folge laengst geladen war
+ * ("Elias - sucht eine Quelle", waehrend VOE 480p dastand). Wer dieselbe
+ * Folge mit lebendem Video hat - Laenge bekannt, Takt juenger als fuenf
+ * Sekunden, kein Fehler gemeldet -, behaelt sie und zieht nur gleich.
+ */
+function spielerQuelleTraegt(url) {
+  return Boolean(spielerLauf?.quelle?.adresse && !spielerLauf.gestoert
+    && istGleicheFolge(url, spielerLauf.url)
+    && spielerTakt.dauer > 0 && Date.now() - spielerTakt.at < 5000);
+}
+
 function spielerVorbereitungQuelleBereit() {
   const schranke = spielerLadeSchranke;
   const runde = spielerRunde();
@@ -13536,7 +13647,8 @@ async function spielerSteuernAusRunde(eintrag, nachricht, urteil, binHost, istAk
   }
 
   if (urteil.tun === "syncprepare" && (nachricht.reason === "episode-change" || nachricht.recovery === true)
-    && nachricht.url && (nachricht.recovery === true || !istGleicheFolge(nachricht.url, adresse))) {
+    && nachricht.url && ((nachricht.recovery === true && !spielerQuelleTraegt(nachricht.url))
+      || !istGleicheFolge(nachricht.url, adresse))) {
     if (watchpartySerienSchluessel(nachricht.url) !== watchpartySerienSchluessel(adresse)) return false;
     /*
      * Dieselbe Vorbereitung zweimal ist keine zweite.
@@ -13995,7 +14107,8 @@ async function applyWatchpartyControl(nachricht) {
     if (nachricht.recovery && spielerWiederherstellung?.syncId === nachricht.syncId) {
       spielerWiederherstellung.phase = "rejoining";
     }
-    spielerVorbereitungMelden(nachricht.recovery || !spielerLauf.quelle?.adresse
+    spielerVorbereitungMelden((nachricht.recovery && !spielerQuelleTraegt(spielerLadeSchranke.url))
+      || !spielerLauf.quelle?.adresse
       || !istGleicheFolge(spielerLauf.url, spielerLadeSchranke.url) ? "source-search" : "video-loading",
     "", spielerLadeSchranke.url);
   } else if (urteil.tun === "syncstart") {
@@ -17009,6 +17122,11 @@ function verteileEigeneBilder(liste) {
 
 function normalizeStoredCompletion(favorite) {
   if (!favorite?.completed && !isCompletedProgress(favorite?.progress)) return false;
+  // Von Hand abgehakt ist abgehakt - auch wenn die Adresse auf die Uebersicht
+  // zeigt statt auf die letzte Folge. Ohne diese Zeile fiel der Haken hier bei
+  // jedem Laden weg und widersprucheGeraderichten holte dieselben acht Titel
+  // jedes Mal "in die Mediathek zurueck".
+  if (favorite?.completedManually) return true;
   const type = String(favorite?.type || inferMediaType(favorite?.url || ""));
   if (type === "film") return true;
   if (type !== "serie") return !episodeIdentity(favorite?.url || "");
@@ -17035,6 +17153,26 @@ function normalizeStoredEpisodeCompletion(favorite) {
 // bliebe die Reparatur nur im Speicher: geschrieben wird die Ablage erst, wenn
 // sich sonst etwas aendert, und bis dahin saehe die Datei weiter falsch aus.
 let youtubeGeradegezogen = 0;
+
+// Wie viele Titel beim Laden vom Seitennamen befreit wurden. Mehr als null
+// heisst: einmal speichern, wie bei youtubeGeradegezogen.
+let titelGeradegezogen = 0;
+
+// Eintraege aus der Zeit vor serienTitel tragen noch den ganzen Seitentitel:
+// "Reacher Staffel 1 | SerienStream (S.to)", "Episode 13 Staffel 2 von Solo
+// Leveling | AniWorld.to - Animes gratis legal online ansehen" (2.12.2026).
+// Neu gelesen wird der Titel nur, wenn die Anbieterseite offen ist - im
+// Direktbetrieb also nie. Deshalb hier, mit derselben Bereinigung, und nur
+// fuer Adressen von AniWorld und S.to, deren Titel sicher eine Serie meinen.
+function seitentitelAufraeumen(favorite) {
+  const titel = String(favorite?.title || "");
+  if (!/\|/.test(titel) && !/(?:staffel|episode|folge)\s*\d/i.test(titel)) return;
+  if (!folgenadresse.lesen(String(favorite.url || ""))) return;
+  const sauber = fortschritt.cleanBaseMediaTitle(titel, favorite.url);
+  if (!sauber || sauber === titel) return;
+  favorite.title = sauber;
+  titelGeradegezogen += 1;
+}
 
 function normalizeLoadedFavorite(favorite) {
   // YouTube-Karten bekommen ihr Bild aus der Videokennung. Das ist reine
@@ -17067,6 +17205,7 @@ function normalizeLoadedFavorite(favorite) {
     }
     return favorite;
   }
+  seitentitelAufraeumen(favorite);
   if (isStoFavoriteRecord(favorite)) {
     const thumbnail = absoluteHttpUrl(favorite.thumbnail, favorite.url);
     const passend = isStoChannelArtworkUrl(thumbnail) && stoArtworkMatchesFavorite(thumbnail, favorite.url);
@@ -17803,6 +17942,9 @@ function normalizeSettings(raw) {
       // ausdrueckliches Nein schaltet den Zaehler ab; der Knopf bleibt in
       // jedem Fall.
       autoplayNextEpisode: raw?.playback?.autoplayNextEpisode !== false,
+      // Von Haus aus aus: wer Filler schauen will, soll sie nicht suchen
+      // muessen. Wirkt nur bei Anime, zu denen AnimeFillerList etwas weiss.
+      fillerUeberspringen: raw?.playback?.fillerUeberspringen === true,
       // Von Haus aus an. Der Knopf kann nichts tun, bevor man ihm das Intro
       // zweimal selbst gezeigt hat - und er springt nie von allein.
       introSkip: raw?.playback?.introSkip !== false,

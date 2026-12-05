@@ -62,7 +62,9 @@ const kontext = vm.createContext({
   lokalerWatchpartyEintrag: () => null,
   NEUE_FOLGEN_PRO_LAUF: 6,
   nachschubLauf: { lauf: async () => ({ geaendert: true, gefunden: [privat] }) },
-  reportWatchpartyProgress: () => {}, saveFavorites: () => {}, sendActiveState: () => {}, meldeNeueFolgen: () => {}
+  reportWatchpartyProgress: () => {}, saveFavorites: () => {}, sendActiveState: () => {}, meldeNeueFolgen: () => {},
+  // Der Nachtrag der Serienlaenge laeuft im selben Takt; hier ohne Netz.
+  serienlaengenNachtragen: async () => {}
 });
 // raumDublettenHeilen gehoert dazu: raumEintraegeSichern zieht die Ablage
 // zuerst gerade (doppelte Raum-Eintraege) und ruft es als Erstes.
