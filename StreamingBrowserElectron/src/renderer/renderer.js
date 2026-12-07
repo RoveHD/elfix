@@ -934,6 +934,7 @@ function bindEvents() {
   }
 
   reihenPfeileEinrichten();
+  reihenZiehenEinrichten();
 
   // Das Logo fuehrt von ueberall zurueck zur Startseite - auch per Tastatur.
   for (const logo of ["#brandHome", "#sidebarHome", "#homeMiniLogo"]) {
@@ -4624,12 +4625,13 @@ async function wrappedPartyOeffnen(jahr, raum = "") {
     return false;
   }
   wrappedJahr = Number(jahr) || stand.jahr;
+  wrappedTonBeenden();
   wrappedPartyModus = true;
   wrappedPartyAbdruck = "";
   wrappedModal?.classList.add("is-party");
-  wrappedPartyZeichnen(stand, true);
   await api.setWrappedOpen?.(true);
   if (!wrappedModal?.open) wrappedModal?.showModal();
+  wrappedPartyZeichnen(stand, true);
   if (!stand.ok) showToast("Die Runde ist gerade nicht verbunden – es wird gewartet");
   return true;
 }
@@ -4674,12 +4676,37 @@ function wrappedPartyKnoepfe(stand) {
       api.wrappedPartyWithdraw?.().catch(() => {});
     }));
   }
-  // Mehrere Raeume: umschalten statt raten.
-  for (const code of watchpartyRaumcodes()) {
-    if (code === stand.room) continue;
-    leiste.append(wrappedPartyKnopf(`Raum ${code}`, () => {
-      wrappedPartyOeffnen(wrappedJahr, code).catch(() => {});
-    }));
+  // Bei vielen Raeumen bleibt die Auswahl kompakt und der aktive Raum sichtbar.
+  const raeume = [...new Set([...watchpartyRaumcodes(), stand.room].filter(Boolean))];
+  if (raeume.length > 2) {
+    const auswahl = document.createElement("select");
+    auswahl.className = "wrapped-raum-auswahl";
+    auswahl.setAttribute("aria-label", "Rückblick-Party-Raum auswählen");
+    auswahl.title = "Rückblick-Party-Raum auswählen";
+    // Die Buehne blaettert bei Klick und Pfeiltasten; im Auswahlfeld gehoeren
+    // diese Eingaben allein der Raumauswahl.
+    auswahl.addEventListener("click", (event) => event.stopPropagation());
+    auswahl.addEventListener("keydown", (event) => event.stopPropagation());
+    for (const code of raeume) {
+      const option = document.createElement("option");
+      option.value = code;
+      option.textContent = `Raum ${code}`;
+      option.selected = code === stand.room;
+      auswahl.append(option);
+    }
+    auswahl.addEventListener("change", (event) => {
+      event.stopPropagation();
+      if (auswahl.value !== stand.room) wrappedPartyOeffnen(wrappedJahr, auswahl.value).catch(() => {});
+    });
+    leiste.append(auswahl);
+  } else {
+    // Bei zwei Raeumen bleibt der bisherige direkte Wechselknopf erhalten.
+    for (const code of raeume) {
+      if (code === stand.room) continue;
+      leiste.append(wrappedPartyKnopf(`Raum ${code}`, () => {
+        wrappedPartyOeffnen(wrappedJahr, code).catch(() => {});
+      }));
+    }
   }
   return leiste;
 }
@@ -4714,7 +4741,7 @@ function wrappedPartySeite(karte, stand) {
   // Mitmachen und Zurueckziehen stehen am Anfang und am Ende - dazwischen
   // wuerden sie beim Blaettern stoeren.
   if (karte.schluessel === "auftakt" || karte.schluessel === "finale") teile.push(wrappedPartyKnoepfe(stand));
-  return wrappedSeite(`party-${karte.schluessel}`, karte.art || "", teile);
+  return wrappedSeite(`party-${karte.schluessel}`, karte.art || "", teile, wrappedMusikQuelle(karte.musik));
 }
 
 function wrappedPartyWarten(stand) {
@@ -4775,6 +4802,7 @@ let wrappedTonAus = false;
 // Laufende Nummer der letzten Anfrage: wer schnell blaettert, hat mehrere
 // unterwegs, und ankommen darf nur die zur Karte, die jetzt dasteht.
 let wrappedTonWunsch = 0;
+const wrappedTonVorbereitet = new Set();
 
 function wrappedTonElement() {
   return document.querySelector("#wrappedTon");
@@ -4792,6 +4820,7 @@ function wrappedTonBeenden() {
   wrappedTonGesucht = "";
   wrappedTonAus = false;
   wrappedTonWunsch += 1;
+  wrappedTonVorbereitet.clear();
   document.querySelector("#wrappedTonKnopf")?.classList.add("is-hidden");
 }
 
@@ -4812,21 +4841,36 @@ function wrappedTonKnopfZeigen(an, treffer) {
   const stueck = [treffer?.lied, treffer?.anime].filter(Boolean).join(" — ");
   knopf.title = [stueck, an ? "Musik aus" : "Musik an"].filter(Boolean).join(" · ");
   knopf.setAttribute("aria-label", knopf.title);
+  knopf.setAttribute("aria-pressed", String(an));
 }
 
 // Ein Wechsel mitten im Blaettern soll nicht knallen: das neue Stueck kommt
 // ueber eine halbe Sekunde herauf, statt sofort in voller Lautstaerke ueber
 // dem vorigen zu stehen.
-function wrappedTonAufblenden(ton) {
+function wrappedTonAufblenden(ton, nummer = wrappedTonWunsch) {
   const start = performance.now();
   ton.volume = 0;
   const schritt = (jetzt) => {
+    if (nummer !== wrappedTonWunsch || wrappedTonAus) return;
     if (ton.paused) { ton.volume = WRAPPED_TON_LAUT; return; }
     const anteil = Math.min(1, (jetzt - start) / 500);
     ton.volume = WRAPPED_TON_LAUT * anteil;
     if (anteil < 1) requestAnimationFrame(schritt);
   };
   requestAnimationFrame(schritt);
+}
+
+// Nur den naechsten anderen Titel nachschlagen, ohne vor seiner Karte etwas
+// abzuspielen. So steht die Musik meist bereit, wenn die Karte erscheint.
+function wrappedTonVorladen() {
+  if (settings.wrapped?.musik === false || wrappedTonAus || !wrappedModal?.open) return;
+  const naechste = wrappedSeiten.slice(wrappedStelle + 1)
+    .find((seite) => seite.musik?.titel && seite.musik.titel !== wrappedTonGesucht);
+  if (!naechste) return;
+  const schluessel = `${naechste.musik.gattung}|${naechste.musik.titel}`;
+  if (wrappedTonVorbereitet.has(schluessel)) return;
+  wrappedTonVorbereitet.add(schluessel);
+  api.getWrappedOpening?.(naechste.musik.titel, naechste.musik.gattung).catch(() => {});
 }
 
 // Startet die Musik zu der Karte, die gerade aufgeht - und wechselt sie, wenn
@@ -4848,7 +4892,7 @@ async function wrappedTonStarten(seite) {
   // gehoert dieses Stueck nirgends mehr hin.
   if (nummer !== wrappedTonWunsch || wrappedTonAus || !wrappedModal?.open) return;
   // Kein Treffer heisst nicht Stille: was lief, laeuft weiter.
-  if (!treffer?.url) return;
+  if (!treffer?.url) { wrappedTonGesucht = ""; return; }
   // Zwei Karten koennen dasselbe Stueck meinen - die Serie des Jahres ist oft
   // auch die am oeftesten wiederholte. Dann laeuft es weiter.
   if (wrappedTonLaeuft && treffer.url === wrappedTonTreffer?.url) return;
@@ -4860,9 +4904,11 @@ async function wrappedTonStarten(seite) {
   ton.volume = 0;
   try {
     await ton.play();
-    wrappedTonAufblenden(ton);
+    if (nummer !== wrappedTonWunsch || wrappedTonAus || !wrappedModal?.open) return;
+    wrappedTonAufblenden(ton, nummer);
     wrappedTonKnopfZeigen(true, treffer);
   } catch {
+    if (nummer !== wrappedTonWunsch || wrappedTonAus || !wrappedModal?.open) return;
     // Chromium laesst Ton ohne Zutun des Benutzers nicht immer zu. Dann steht
     // der Knopf da und wartet - besser als ein Rueckblick, der still bleibt,
     // ohne zu sagen, dass es etwas zu hoeren gaebe.
@@ -4888,6 +4934,7 @@ async function wrappedTonUmschalten() {
     wrappedTonLaeuft = false;
     // Aus heisst aus: die naechste Karte faengt nicht ungefragt wieder an.
     wrappedTonAus = true;
+    wrappedTonWunsch += 1;
     wrappedTonKnopfZeigen(false, wrappedTonTreffer);
   }
 }
@@ -4924,6 +4971,7 @@ function wrappedZeigen(stelle, optionen = {}) {
   renderWrappedPunkte();
   wrappedAutoWeiter();
   wrappedTonStarten(seite).catch(() => {});
+  wrappedTonVorladen();
 }
 
 /*
@@ -9036,6 +9084,61 @@ async function folgenlisteZeigen(favorite, staffelUrl = "") {
  * Delegation, damit auch spaeter gebaute Reihen (Kategorien) sie bekommen.
  */
 const REIHEN = ".favorite-rail, .home-provider-grid";
+
+// Erst eine erkennbare horizontale Bewegung wird zum Ziehen. Ein normaler
+// Klick auf die Karte oder ihr Menue bleibt dadurch ein normaler Klick.
+function reihenZiehenEinrichten() {
+  let griff = null;
+  let klickSperren = false;
+  const beenden = () => {
+    if (!griff) return;
+    const { reihe, pointerId, zieht } = griff;
+    griff = null;
+    klickSperren = zieht;
+    reihe.classList.remove("is-gezogen");
+    if (reihe.hasPointerCapture(pointerId)) reihe.releasePointerCapture(pointerId);
+  };
+  document.addEventListener("pointerdown", (event) => {
+    beenden();
+    klickSperren = false;
+    if (event.pointerType !== "mouse" || event.button !== 0 || !event.isPrimary) return;
+    if (event.target.closest("input, select, textarea, [contenteditable='true']")) return;
+    const reihe = event.target.closest(REIHEN);
+    if (!reihe || reihe.scrollWidth <= reihe.clientWidth + 1) return;
+    griff = { reihe, pointerId: event.pointerId, x: event.clientX, y: event.clientY,
+      links: reihe.scrollLeft, zieht: false };
+  }, true);
+  document.addEventListener("pointermove", (event) => {
+    if (!griff || event.pointerId !== griff.pointerId) return;
+    if (!(event.buttons & 1)) { beenden(); return; }
+    const dx = event.clientX - griff.x;
+    const dy = event.clientY - griff.y;
+    if (!griff.zieht) {
+      if (Math.abs(dy) > 8 && Math.abs(dy) > Math.abs(dx)) { beenden(); return; }
+      if (Math.abs(dx) < 8) return;
+      griff.zieht = true;
+      griff.reihe.classList.add("is-gezogen");
+      griff.reihe.setPointerCapture(griff.pointerId);
+    }
+    event.preventDefault();
+    griff.reihe.scrollLeft = griff.links - dx;
+  }, { passive: false });
+  for (const typ of ["pointerup", "pointercancel", "lostpointercapture"]) {
+    document.addEventListener(typ, (event) => {
+      if (griff && event.pointerId === griff.pointerId) beenden();
+    });
+  }
+  window.addEventListener("blur", beenden);
+  document.addEventListener("dragstart", (event) => {
+    if (griff) event.preventDefault();
+  });
+  document.addEventListener("click", (event) => {
+    if (!klickSperren || event.detail === 0) return;
+    klickSperren = false;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, true);
+}
 
 function reihenPfeileAktualisieren(reihe) {
   const huelle = reihe.parentElement;

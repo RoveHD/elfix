@@ -1,0 +1,373 @@
+{
+  "_hinweis": "Oeffentliche GraphQL-Liveantworten von https://rs.animethemes.moe/graphql am 2026-12-07; gekuerzt auf Attack on Titan, Demon Slayer/Onigiri und Frieren mit ersten Themen und Videovarianten.",
+  "data": {
+    "search": {
+      "anime": {
+        "data": [
+          {
+            "title": {
+              "romaji": "Shingeki no Kyojin",
+              "english": "Attack on Titan"
+            },
+            "format": "TV",
+            "year": 2013,
+            "synonyms": [],
+            "themes": [
+              {
+                "type": "OP",
+                "sequence": 1,
+                "slug": "OP1",
+                "song": {
+                  "title": {
+                    "romaji": "Guren no Yumiya"
+                  }
+                },
+                "entries": [
+                  {
+                    "spoiler": false,
+                    "videos": {
+                      "nodes": [
+                        {
+                          "link": "https://v.animethemes.moe/ShingekiNoKyojin-OP1.webm",
+                          "audio": {
+                            "link": "https://a.animethemes.moe/ShingekiNoKyojin-OP1.ogg"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "OP",
+                "sequence": 2,
+                "slug": "OP2",
+                "song": {
+                  "title": {
+                    "romaji": "Jiyuu no Tsubasa"
+                  }
+                },
+                "entries": [
+                  {
+                    "spoiler": false,
+                    "videos": {
+                      "nodes": [
+                        {
+                          "link": "https://v.animethemes.moe/ShingekiNoKyojin-OP2.webm",
+                          "audio": {
+                            "link": "https://a.animethemes.moe/ShingekiNoKyojin-OP2.ogg"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "ED",
+                "sequence": 1,
+                "slug": "ED1",
+                "song": {
+                  "title": {
+                    "romaji": "Utsukushiki Zankoku na Sekai"
+                  }
+                },
+                "entries": [
+                  {
+                    "spoiler": false,
+                    "videos": {
+                      "nodes": [
+                        {
+                          "link": "https://v.animethemes.moe/ShingekiNoKyojin-ED1.webm",
+                          "audio": {
+                            "link": "https://a.animethemes.moe/ShingekiNoKyojin-ED1.ogg"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "ED",
+                "sequence": 2,
+                "slug": "ED2",
+                "song": {
+                  "title": {
+                    "romaji": "great escape"
+                  }
+                },
+                "entries": [
+                  {
+                    "spoiler": false,
+                    "videos": {
+                      "nodes": [
+                        {
+                          "link": "https://v.animethemes.moe/ShingekiNoKyojin-ED2.webm",
+                          "audio": {
+                            "link": "https://a.animethemes.moe/ShingekiNoKyojin-ED2.ogg"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "title": {
+              "romaji": "Onigiri",
+              "english": null
+            },
+            "format": "TV_SHORT",
+            "year": 2016,
+            "synonyms": [
+              {
+                "text": "Demon Cutter"
+              },
+              {
+                "text": "Demon Slayer"
+              }
+            ],
+            "themes": [
+              {
+                "type": "OP",
+                "sequence": null,
+                "slug": "OP1",
+                "song": {
+                  "title": {
+                    "romaji": "Hime wa Rankiryuu☆Goikkousama"
+                  }
+                },
+                "entries": [
+                  {
+                    "spoiler": false,
+                    "videos": {
+                      "nodes": [
+                        {
+                          "link": "https://v.animethemes.moe/Onigiri-OP1.webm",
+                          "audio": {
+                            "link": "https://a.animethemes.moe/Onigiri-OP1.ogg"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "title": {
+              "romaji": "Kimetsu no Yaiba",
+              "english": "Demon Slayer: Kimetsu no Yaiba"
+            },
+            "format": "TV",
+            "year": 2019,
+            "synonyms": [
+              {
+                "text": "Blade of Demon Destruction"
+              }
+            ],
+            "themes": [
+              {
+                "type": "OP",
+                "sequence": null,
+                "slug": "OP1",
+                "song": {
+                  "title": {
+                    "romaji": "Gurenge"
+                  }
+                },
+                "entries": [
+                  {
+                    "spoiler": false,
+                    "videos": {
+                      "nodes": [
+                        {
+                          "link": "https://v.animethemes.moe/KimetsuNoYaiba-OP1-NCBD1080.webm",
+                          "audio": {
+                            "link": "https://a.animethemes.moe/KimetsuNoYaiba-OP1-NCBD1080.ogg"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "ED",
+                "sequence": 1,
+                "slug": "ED1",
+                "song": {
+                  "title": {
+                    "romaji": "from the edge"
+                  }
+                },
+                "entries": [
+                  {
+                    "spoiler": false,
+                    "videos": {
+                      "nodes": [
+                        {
+                          "link": "https://v.animethemes.moe/KimetsuNoYaiba-ED1-NCBD1080.webm",
+                          "audio": {
+                            "link": "https://a.animethemes.moe/KimetsuNoYaiba-ED1-NCBD1080.ogg"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "ED",
+                "sequence": 2,
+                "slug": "ED2",
+                "song": {
+                  "title": {
+                    "romaji": "Kamado Tanjiro no Uta"
+                  }
+                },
+                "entries": [
+                  {
+                    "spoiler": true,
+                    "videos": {
+                      "nodes": [
+                        {
+                          "link": "https://v.animethemes.moe/KimetsuNoYaiba-ED2-Lyrics.webm",
+                          "audio": {
+                            "link": "https://a.animethemes.moe/KimetsuNoYaiba-ED2.ogg"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "title": {
+              "romaji": "Sousou no Frieren",
+              "english": "Frieren: Beyond Journey’s End"
+            },
+            "format": "TV",
+            "year": 2023,
+            "synonyms": [
+              {
+                "text": "Frieren: Beyond Journey's End"
+              },
+              {
+                "text": "Frieren at the Funeral"
+              }
+            ],
+            "themes": [
+              {
+                "type": "OP",
+                "sequence": 1,
+                "slug": "OP1",
+                "song": {
+                  "title": {
+                    "romaji": "Yuusha"
+                  }
+                },
+                "entries": [
+                  {
+                    "spoiler": false,
+                    "videos": {
+                      "nodes": [
+                        {
+                          "link": "https://v.animethemes.moe/SousouNoFrieren-OP1.webm",
+                          "audio": {
+                            "link": "https://a.animethemes.moe/SousouNoFrieren-OP1-NCBD1080.ogg"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "ED",
+                "sequence": 1,
+                "slug": "ED1",
+                "song": {
+                  "title": {
+                    "romaji": "Anytime Anywhere"
+                  }
+                },
+                "entries": [
+                  {
+                    "spoiler": false,
+                    "videos": {
+                      "nodes": [
+                        {
+                          "link": "https://v.animethemes.moe/SousouNoFrieren-ED1.webm",
+                          "audio": {
+                            "link": "https://a.animethemes.moe/SousouNoFrieren-ED1-NCBD1080.ogg"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "ED",
+                "sequence": null,
+                "slug": "ED1-TV",
+                "song": {
+                  "title": {
+                    "romaji": "bliss"
+                  }
+                },
+                "entries": [
+                  {
+                    "spoiler": false,
+                    "videos": {
+                      "nodes": [
+                        {
+                          "link": "https://v.animethemes.moe/SousouNoFrieren-ED1-TV.webm",
+                          "audio": {
+                            "link": "https://a.animethemes.moe/SousouNoFrieren-ED1-TV-NCBD1080.ogg"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "OP",
+                "sequence": 2,
+                "slug": "OP2",
+                "song": {
+                  "title": {
+                    "romaji": "Haru"
+                  }
+                },
+                "entries": [
+                  {
+                    "spoiler": false,
+                    "videos": {
+                      "nodes": [
+                        {
+                          "link": "https://v.animethemes.moe/SousouNoFrieren-OP2.webm",
+                          "audio": {
+                            "link": "https://a.animethemes.moe/SousouNoFrieren-OP2.ogg"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

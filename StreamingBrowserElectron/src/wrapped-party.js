@@ -59,6 +59,7 @@ function zusammenfassung(daten, jahr) {
   const zeitBekannt = zahl(d.sekundenBekannt) > 0 && zahl(d.sekunden) > 0;
   const titel = (Array.isArray(d.titel) ? d.titel : []).slice(0, 5).map((eintrag) => ({
     titel: text(eintrag.titel),
+    gattung: text(eintrag.gattung, 20),
     sekunden: zeitBekannt ? Math.round(zahl(eintrag.sekunden)) : 0,
     folgen: zahl(eintrag.folgen),
     bild: bildOderLeer(eintrag.bild)
@@ -81,7 +82,7 @@ function zusammenfassung(daten, jahr) {
     binge: d.bingeRekord ? { titel: text(d.bingeRekord.titel), folgen: zahl(d.bingeRekord.folgen) } : null,
     gemeinsam: zeitBekannt ? Math.round(zahl(d.gemeinsam?.sekunden)) : 0,
     wiederholungen: zahl(d.wiederholungen),
-    lieblingsfolge: d.lieblingsfolge ? { titel: text(d.lieblingsfolge.titel), season: zahl(d.lieblingsfolge.season),
+    lieblingsfolge: d.lieblingsfolge ? { titel: text(d.lieblingsfolge.titel), gattung: text(d.lieblingsfolge.gattung, 20), season: zahl(d.lieblingsfolge.season),
       episode: zahl(d.lieblingsfolge.episode), ansichten: zahl(d.lieblingsfolge.ansichten) } : null,
     // Die Stunde mit der meisten Zeit - fuer "Wer schaut wann".
     spitzenstunde: zeitBekannt && Array.isArray(d.stunden) && d.stunden.some((s) => zahl(s.sekunden) > 0)
@@ -161,7 +162,10 @@ function partyKarten(teilnehmer, jahr) {
     for (const eintrag of Array.isArray(person.karte.titel) ? person.karte.titel : []) {
       const schluessel = taste.titelSchluessel(eintrag.titel);
       if (!schluessel) continue;
-      const stand = nachTitel.get(schluessel) || { titel: text(eintrag.titel), bild: "", namen: [] };
+      const stand = nachTitel.get(schluessel) || { titel: text(eintrag.titel), gattung: text(eintrag.gattung, 20), bild: "", namen: [] };
+      // Ein bekannter Film bleibt auch bei aelteren Teilnehmern ohne Gattung
+      // ein Film und bekommt kein zufaellig gleichnamiges Anime-Opening.
+      if (eintrag.gattung === "film") stand.gattung = "film";
       if (!stand.namen.includes(person.name)) stand.namen.push(person.name);
       if (!stand.bild) stand.bild = bildOderLeer(eintrag.bild);
       nachTitel.set(schluessel, stand);
@@ -176,6 +180,7 @@ function partyKarten(teilnehmer, jahr) {
       schluessel: "geteilt", art: "is-top",
       eyebrow: alle ? "Das habt ihr alle geschaut" : "Das verbindet euch",
       titel: geteilt[0].titel,
+      musik: { titel: geteilt[0].titel, gattung: geteilt[0].gattung },
       bild: geteilt[0].bild,
       satz: geteilt[0].namen.join(" · "),
       zeilen: geteilt.slice(1, 4).map((stand) => ({ name: stand.titel, wert: stand.namen.join(", ") }))
@@ -299,6 +304,7 @@ function partyKarten(teilnehmer, jahr) {
       schluessel: "lieblingsfolge", art: "is-rewatch",
       eyebrow: "Die meistgesehene Folge der Runde",
       titel: `${text(f.titel)} · S${f.season} F${f.episode}`,
+      musik: { titel: text(f.titel), gattung: text(f.gattung, 20) },
       zahl: zahl(f.ansichten), einheit: `× bei ${lieblinge[0].name}`,
       zeilen: lieblinge.slice(1, 4).map((p) => ({ name: p.name,
         wert: `${text(p.karte.lieblingsfolge.titel)} · ${zahl(p.karte.lieblingsfolge.ansichten)}×` }))

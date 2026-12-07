@@ -34,13 +34,13 @@ const pruefe = (name, bedingung, detail) => {
 
 // --- Die Anfrage ---
 
-pruefe("Die Anfrage geht an animethemes.moe",
-  openings.anfrageUrl("Attack on Titan").startsWith("https://api.animethemes.moe/search?"));
-pruefe("Der Titel steht kodiert darin",
-  openings.anfrageUrl("Attack on Titan").includes("q=Attack%20on%20Titan"));
-pruefe("Sonderzeichen brechen die Adresse nicht",
-  !/[ "<>]/.test(openings.anfrageUrl('Re:ZERO "Anfang" & Ende /2')),
-  openings.anfrageUrl('Re:ZERO "Anfang" & Ende /2'));
+pruefe("Die Anfrage geht an die aktuelle GraphQL-Schnittstelle",
+  openings.anfrageUrl("Attack on Titan") === "https://rs.animethemes.moe/graphql");
+pruefe("Der Titel wird als GraphQL-Variable uebergeben",
+  openings.anfrageInhalt("Attack on Titan").variables.search === "Attack on Titan");
+pruefe("Sonderzeichen bleiben Daten und aendern die Abfrage nicht",
+  openings.anfrageInhalt('Re:ZERO "Anfang" & Ende /2').variables.search === 'Re:ZERO "Anfang" & Ende /2'
+  && openings.anfrageInhalt("Attack on Titan").query === openings.anfrageInhalt('Re:ZERO "Anfang" & Ende /2').query);
 pruefe("Ohne Titel keine Anfrage",
   openings.anfrageUrl("") === "" && openings.anfrageUrl(null) === ""
   && openings.anfrageUrl(undefined) === "");
@@ -126,7 +126,7 @@ pruefe("Auch die echte Antwort gibt zu einem fremden Titel nichts her",
 // war schon falsch.
 
 pruefe("Die Anfrage holt die Zweitnamen mit",
-  openings.anfrageUrl("Attack on Titan").includes("animesynonyms"),
+  /synonyms\s*\{\s*text\s*\}/.test(openings.anfrageInhalt("Attack on Titan").query),
   "sonst findet der englische Titel die japanische Serie nicht");
 
 const mitZweitnamen = { anime: [{
@@ -219,6 +219,109 @@ try { openings.openingAus(kreis, "Attack on Titan"); } catch { hing = true; }
 pruefe("Eine ringfoermige Antwort haengt nicht", !hing,
   "die Suche steigt hoechstens acht Ebenen tief");
 
-const fehler = pruefungen.filter((ok) => !ok).length;
-console.log(`\n${pruefungen.length - fehler}/${pruefungen.length} bestanden`);
-process.exit(fehler ? 1 : 0);
+async function pruefeAbruf() {
+  const fs = require("fs");
+  const vm = require("vm");
+  const main = fs.readFileSync(path.join(__dirname, "..", "src", "main.js"), "utf8");
+  const von = main.indexOf("const openingCache = new Map();");
+  const bis = main.indexOf('ipcMain.handle("wrapped:opening"', von);
+  if (von < 0 || bis < 0) throw new Error("Produktions-Abruf fehlt");
+  const laden = (fetch, favoriten = [], pages = {}) => vm.runInNewContext(main.slice(von, bis) + ";openingFuer;", {
+    openings, net: { fetch }, AbortSignal, console: { log() {} }, app: { getVersion: () => "test" },
+    favorites: favoriten, loadTasteCache: () => ({ pages })
+  });
+  const aktuell = require("./proben/animethemes-graphql.json");
+  const katalog = openings.katalogAntwort(aktuell);
+  const antwort = (anime) => ({ ok: true, json: async () => ({ data: { search: { anime: { data: anime } } } }) });
+  pruefe("Die aktuelle Liveantwort liefert das erste Attack-on-Titan-Opening",
+    openings.openingAus(katalog, "Attack on Titan")?.lied === "Guren no Yumiya");
+  pruefe("Ein offizieller Haupttitel schlaegt den kollidierenden Onigiri-Zweitnamen",
+    openings.openingAus(katalog, "Demon Slayer")?.lied === "Gurenge"
+    && openings.openingAus(katalog, "Demon Slayer")?.anime === "Kimetsu no Yaiba");
+  pruefe("Eine unbekannte deutsche Uebersetzung wird nicht geraten",
+    openings.openingAus(katalog, "Frieren: Nach dem Ende der Reise") === null);
+  pruefe("Ein belegter Originaltitel ordnet den deutschen Namen eindeutig zu",
+    openings.openingAus(katalog, "Frieren: Nach dem Ende der Reise", ["Sousou no Frieren"])?.lied === "Yuusha");
+
+  let anfragen = 0;
+  let freigeben;
+  let fetchOptionen;
+  const gemeinsam = laden((_url, optionen) => {
+    fetchOptionen = optionen;
+    anfragen += 1;
+    return new Promise((fertig) => { freigeben = fertig; });
+  });
+  const erster = gemeinsam("Shingeki no Kyojin Staffel 2", "anime");
+  const zweiter = gemeinsam("Shingeki no Kyojin", "serie");
+  pruefe("Gleichzeitige Suchen derselben Serie teilen eine Anfrage", anfragen === 1);
+  freigeben({ ok: true, json: async () => aktuell });
+  const [eins, zwei] = await Promise.all([erster, zweiter]);
+  pruefe("Beide Aufrufer erhalten dasselbe richtige Opening",
+    eins?.lied === "Guren no Yumiya" && zwei?.url === eins?.url);
+  pruefe("GraphQL nutzt POST, JSON und den vorgeschriebenen User-Agent",
+    fetchOptionen.method === "POST" && fetchOptionen.headers["Content-Type"] === "application/json"
+    && fetchOptionen.headers["User-Agent"] === "ELFIX/test"
+    && JSON.parse(fetchOptionen.body).variables.search === "Shingeki no Kyojin");
+  await gemeinsam("Shingeki no Kyojin", "anime");
+  pruefe("Ein bestaetigtes Opening wird weiter aus dem Cache gelesen", anfragen === 1);
+
+  for (const [name, fehlerAntwort] of [
+    ["HTTP 403", async () => ({ ok: false, status: 403 })],
+    ["HTTP 429", async () => ({ ok: false, status: 429 })],
+    ["HTTP 503", async () => ({ ok: false, status: 503 })],
+    ["Netzfehler", async () => { throw new Error("offline"); }],
+    ["Zeitlimit", async () => { throw new DOMException("timeout", "TimeoutError"); }],
+    ["ungueltiges JSON", async () => ({ ok: true, json: async () => { throw new SyntaxError("HTML statt JSON"); } })],
+    ["GraphQL-Fehler", async () => ({ ok: true, json: async () => ({ ...aktuell, errors: [{ message: "unavailable" }] }) })],
+    ["ungueltiges Schema", async () => ({ ok: true, json: async () => ({ errors: ["nicht verfuegbar"] }) })]
+  ]) {
+    let anzahl = 0;
+    const abruf = laden(() => ++anzahl === 1 ? fehlerAntwort() : Promise.resolve({ ok: true, json: async () => aktuell }));
+    const fehlgeschlagen = await abruf("Shingeki no Kyojin", "anime");
+    const nachFehler = anzahl;
+    const erholt = await abruf("Shingeki no Kyojin", "anime");
+    pruefe(`${name} schaltet einen spaeteren Rueckblick nicht dauerhaft stumm`,
+      fehlgeschlagen === null && nachFehler === 1 && anzahl === 2 && erholt?.lied === "Guren no Yumiya");
+  }
+
+  let leereAnfragen = 0;
+  const leer = laden(async () => { leereAnfragen += 1; return antwort([]); });
+  await leer("Prison Break", "serie");
+  await leer("Prison Break", "serie");
+  pruefe("Ein bestaetigtes Nichtergebnis wird gespeichert", leereAnfragen === 1);
+  await leer("One Piece", "film");
+  await leer("", "anime");
+  pruefe("Filme und leere Titel loesen keine Opening-Suche aus", leereAnfragen === 1);
+
+  const deutscherTitel = "Frieren: Nach dem Ende der Reise";
+  const frierenUrl = "https://aniworld.to/anime/stream/frieren";
+  const lokal = laden(async () => ({ ok: true, json: async () => aktuell }),
+    [{ title: deutscherTitel, url: frierenUrl, gattung: "anime" }],
+    { [frierenUrl]: { meta: { titelAlt: ["Sousou no Frieren"] } } });
+  pruefe("Gespeicherte Alternativtitel derselben Anbieteradresse werden benutzt",
+    (await lokal(deutscherTitel, "anime"))?.lied === "Yuusha");
+  const fremdGespeichert = laden(async () => ({ ok: true, json: async () => aktuell }),
+    [{ title: "Ein anderer Anime", url: frierenUrl, gattung: "anime" }],
+    { [frierenUrl]: { meta: { titelAlt: ["Sousou no Frieren"] } } });
+  pruefe("Gespeicherte Alternativtitel eines fremden Werks werden nicht benutzt",
+    (await fremdGespeichert(deutscherTitel, "anime")) === null);
+  const filmGespeichert = laden(async () => ({ ok: true, json: async () => aktuell }),
+    [{ title: deutscherTitel, url: frierenUrl, type: "film" }],
+    { [frierenUrl]: { meta: { titelAlt: ["Sousou no Frieren"] } } });
+  pruefe("Ein gleichnamiger Filmfavorit liefert keine Alternativtitel fuer eine Serie",
+    (await filmGespeichert(deutscherTitel, "anime")) === null);
+  const mehrdeutig = laden(async () => ({ ok: true, json: async () => aktuell }),
+    [{ title: deutscherTitel, url: frierenUrl }, { title: deutscherTitel, url: frierenUrl + "-remake" }],
+    { [frierenUrl]: { meta: { titelAlt: ["Sousou no Frieren"] } } });
+  pruefe("Gleichnamige Werke verschiedener Anbieteradressen werden nicht geraten",
+    (await mehrdeutig(deutscherTitel, "anime")) === null);
+}
+
+pruefeAbruf().then(() => {
+  const fehler = pruefungen.filter((ok) => !ok).length;
+  console.log(`\n${pruefungen.length - fehler}/${pruefungen.length} bestanden`);
+  process.exit(fehler ? 1 : 0);
+}).catch((fehler) => {
+  console.error(fehler);
+  process.exit(1);
+});

@@ -13,24 +13,38 @@
 // Tonspur. Nur Anime - fuer Serien und Filme gibt es nichts Vergleichbares, und
 // deshalb kann diese Datei auch nur fuer Anime etwas liefern.
 //
-// **Was hier steht und was nicht.** Dieses Modul rechnet und holt nichts: es
-// baut die Adresse der Anfrage und liest die Antwort. Genau deshalb steht es
-// hier und nicht in main.js - so laesst es sich pruefen, ohne das Netz zu
-// fragen. Das ist hier mehr als eine Gewohnheit: geschrieben wurde es gegen
-// eine Schnittstelle, die aus der Entwicklungsumgebung nicht erreichbar war
-// (der Host ist dort gesperrt), also gegen eine Vorstellung ihrer Antwort und
-// nicht gegen eine echte.
-//
-// Daraus folgt die Bauart: **lesen, was da ist, statt zu erwarten, was da sein
-// soll.** Der Leser unten haelt sich an keinen festen Pfad, sondern sucht in
-// dem, was hereinkommt, nach etwas Brauchbarem. Und findet er nichts, gibt er
-// null zurueck - der Rueckblick bleibt dann stumm und laeuft weiter. Ein
-// Rueckblick ohne Musik ist das, was es vorher gab; einer, der auf eine
-// unerwartete Antwort mit einem Fehler antwortet, waere schlechter als beides.
+// Dieses Modul baut die GraphQL-Anfrage und ordnet die Antwort einem Werk zu.
+// Den Netzabruf uebernimmt main.js. Historische JSON:API-Proben und aktuelle
+// GraphQL-Liveproben pruefen denselben Titelvergleich und die Opening-Auswahl.
 
 const taste = require("./taste");
 
-const WIRT = "https://api.animethemes.moe";
+// Die aktuelle Schnittstelle ist GraphQL; die alte JSON:API antwortet
+// inzwischen hier mit 403/503. Schema und Anfrage wurden am 07.12.2026 gegen
+// den oeffentlichen Dienst geprueft.
+const WIRT = "https://rs.animethemes.moe";
+const OPENING_SUCHE = `query ElfixOpening($search: String!) {
+  search(search: $search, first: 20, page: 1) {
+    anime {
+      data {
+        title { romaji english }
+        format
+        year
+        synonyms { text }
+        themes {
+          type
+          sequence
+          slug
+          song { title { romaji } }
+          entries {
+            spoiler
+            videos { nodes { link audio { link } } }
+          }
+        }
+      }
+    }
+  }
+}`;
 
 /**
  * Die Anfrage zu einem Titel.
@@ -58,17 +72,37 @@ function suchTitel(titel) {
 }
 
 function anfrageUrl(titel) {
-  const name = suchTitel(titel);
-  if (!name) return "";
-  const felder = [
-    "q=" + encodeURIComponent(name),
-    "fields[search]=anime",
-    // Die Zweitnamen gehoeren dazu und sind der ganze Grund, warum der
-    // englische Titel ueberhaupt etwas findet: der Katalog fuehrt die Serie
-    // als "Shingeki no Kyojin" und "Attack on Titan" als Zweitnamen.
-    "include[anime]=animethemes.animethemeentries.videos.audio,animethemes.song,animesynonyms"
-  ];
-  return `${WIRT}/search?${felder.join("&")}`;
+  return suchTitel(titel) ? `${WIRT}/graphql` : "";
+}
+
+function anfrageInhalt(titel) {
+  return { query: OPENING_SUCHE, variables: { search: suchTitel(titel) } };
+}
+
+// Nur die Antwortgrenze uebersetzt das aktuelle GraphQL-Schema in die schon
+// getesteten Katalogfelder. Titel, Zweitnamen und direkte Audios bleiben dabei
+// erhalten; bei GraphQL-Fehlern darf kein dauerhaftes Nichtergebnis entstehen.
+function katalogAntwort(antwort) {
+  if (antwort?.errors?.length || !Array.isArray(antwort?.data?.search?.anime?.data)) {
+    throw new Error("unerwartete Katalogantwort");
+  }
+  return { search: { anime: antwort.data.search.anime.data.map((anime) => ({
+    name: anime.title?.romaji,
+    hauptTitel: [anime.title?.romaji, anime.title?.english].filter(Boolean),
+    media_format: anime.format,
+    year: anime.year,
+    animesynonyms: [...(anime.synonyms || []), { text: anime.title?.english }],
+    animethemes: (anime.themes || []).map((thema) => ({
+      type: thema.type,
+      sequence: thema.sequence,
+      slug: thema.slug,
+      song: { title: thema.song?.title?.romaji },
+      animethemeentries: (thema.entries || []).map((eintrag) => ({
+        spoiler: eintrag.spoiler,
+        videos: eintrag.videos?.nodes || []
+      }))
+    }))
+  })) } };
 }
 
 // Alles, was in einem Baum unter einem der genannten Namen steht - egal wie
@@ -168,10 +202,27 @@ function istFortsetzung(gesucht, gefunden) {
  * OVA und Zusammenschnitt, und unter denen die aelteste - zwischen der
  * Grundserie und ihren Fortsetzungen ist die Grundserie gemeint.
  */
-function besterAnime(kandidaten, titel) {
+function besterAnime(kandidaten, titel, alternativen = []) {
   const brauchbar = kandidaten.filter((eintrag) => eintrag && typeof eintrag === "object");
-  const gemeint = brauchbar.filter((eintrag) => namenVon(eintrag)
-    .some((name) => passt(titel, name) || istFortsetzung(titel, name)));
+  const gesucht = [titel, ...alternativen].map(suchTitel).filter(Boolean);
+  const rangVon = (eintrag) => {
+    const haupt = [eintrag.name, ...(eintrag.hauptTitel || [])].map(text).filter(Boolean);
+    if (gesucht.some((name) => haupt.some((ziel) => passt(name, ziel)))) return 0;
+    // Ein offizieller Haupttitel wie "Demon Slayer: Kimetsu no Yaiba" ist
+    // staerker als ein kollidierender Zweitname eines anderen Anime (Onigiri
+    // fuehrt ebenfalls "Demon Slayer"). Nur der ganze Titel vor ": " zaehlt.
+    if (gesucht.some((name) => haupt.some((ziel) => {
+      const stamm = ziel.match(/^(.+?):\s+/)?.[1];
+      return stamm && passt(name, stamm);
+    }))) return 1;
+    if (gesucht.some((name) => namenVon(eintrag).some((ziel) => passt(name, ziel)))) return 2;
+    if (gesucht.some((name) => namenVon(eintrag).some((ziel) => istFortsetzung(name, ziel)))) return 3;
+    return Infinity;
+  };
+  const bewertet = brauchbar.map((eintrag) => ({ eintrag, rang: rangVon(eintrag) }));
+  const besterRang = Math.min(...bewertet.map((treffer) => treffer.rang));
+  const gemeint = bewertet.filter((treffer) => Number.isFinite(treffer.rang) && treffer.rang === besterRang)
+    .map((treffer) => treffer.eintrag);
   if (!gemeint.length) return [];
   const fernsehen = gemeint.filter(
     (eintrag) => text(eintrag.media_format).toUpperCase() === "TV");
@@ -195,11 +246,11 @@ function besterAnime(kandidaten, titel) {
  * @param titel   der Titel, um den es geht
  * @return {{url, lied, anime}} oder null
  */
-function openingAus(antwort, titel) {
+function openingAus(antwort, titel, alternativen = []) {
   if (!antwort || typeof antwort !== "object") return null;
   const name = suchTitel(titel);
   const kandidaten = sammle(antwort, ["anime"]).flat().filter(Boolean);
-  const treffer = besterAnime(kandidaten, name);
+  const treffer = besterAnime(kandidaten, name, alternativen);
   if (!treffer.length) return null;
 
   let bestes = null;
@@ -225,4 +276,4 @@ function openingAus(antwort, titel) {
   return { url: bestes.url, lied: bestes.lied, anime: bestes.anime };
 }
 
-module.exports = { WIRT, suchTitel, anfrageUrl, sammle, passt, namenVon, istFortsetzung, nummerAus, besterAnime, openingAus };
+module.exports = { WIRT, suchTitel, anfrageUrl, anfrageInhalt, katalogAntwort, sammle, passt, namenVon, istFortsetzung, nummerAus, besterAnime, openingAus };

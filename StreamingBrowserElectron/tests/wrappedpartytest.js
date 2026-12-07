@@ -39,6 +39,8 @@ pruefe("Zusammenfassung ist klein", text.length < relay.MAX_BYTES, `${text.lengt
 pruefe("Keine Sitzungen, Tage oder Adressen in der Zusammenfassung",
   !/begonnenAm|"url"|sitzungen|verlauf/.test(text) && !karte.verlauf);
 pruefe("Lokale Bildpfade gehen nicht hinaus", !text.includes("C:/lokal.jpg"));
+pruefe("Die Zusammenfassung erhaelt die Gattung fuer die Opening-Zuordnung",
+  karte.titel.every((eintrag) => eintrag.gattung === "anime"));
 
 // --- Relay ----------------------------------------------------------------------
 relay.zuruecksetzen();
@@ -84,6 +86,19 @@ pruefe("Meiste Zeit: Anna vorn, Summe der Runde", nach("zeit").zeilen[0].name ==
 pruefe("Meiste Folgen: Ben vorn", nach("folgen").zeilen[0].name === "Ben");
 pruefe("Gemeinsamer Titel trotz anderer Schreibweise", nach("geteilt")?.titel === "Black Clover"
   && nach("geteilt").eyebrow === "Das habt ihr alle geschaut");
+pruefe("Die gemeinsame Titelkarte hat eine eigene Opening-Quelle statt eines Teilnehmernamens",
+  nach("geteilt")?.musik?.titel === "Black Clover" && !nach("zeit")?.musik);
+const filmParty = party.partyKarten([
+  { ...anna, karte: { ...anna.karte, titel: [{ titel: "Ein Film", gattung: "film" }] } },
+  { ...ben, karte: { ...ben.karte, titel: [{ titel: "Ein Film" }] } }
+], 2026);
+pruefe("Film bleibt bei aelteren Party-Teilnehmern ohne Gattung von Anime-Openings ausgeschlossen",
+  filmParty.find((k) => k.schluessel === "geteilt")?.musik?.gattung === "film");
+const folgenParty = party.partyKarten([
+  { ...anna, karte: { ...anna.karte, lieblingsfolge: { titel: "Naruto", gattung: "anime", season: 2, episode: 4, ansichten: 5 } } }, ben
+], 2026);
+pruefe("Lieblingsfolgen-Musik sucht den Anime ohne angehaengte Folgennummer",
+  folgenParty.find((k) => k.schluessel === "lieblingsfolge")?.musik?.titel === "Naruto");
 pruefe("Nachteule, Marathon-Krone, Streak, Genre, Typen",
   nach("nacht").titel === "Anna" && nach("binge").titel === "Anna" && nach("binge").zahl === 16
   && nach("streak").titel === "Anna" && nach("genre").titel === "Action" && nach("typen").zeilen.length === 2);

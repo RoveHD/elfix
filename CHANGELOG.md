@@ -3,6 +3,29 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.0.92 — 7. Dezember 2026
+
+- **Kartenreihen mit der Maus ziehen:** Die linke Maustaste gedrückt halten
+  und die Reihe seitwärts ziehen. Ein Zug öffnet keinen Titel; normale Klicks
+  und das Kartenmenü bleiben bedienbar.
+- **Rückblick-Party:** Bei mehr als zwei Räumen gibt es eine kompakte
+  Raumauswahl mit dem aktiven Raum vorausgewählt.
+- **Filmcover im Rückblick und in der Filmübersicht:** Vorhandene Cover
+  werden auch dann wieder zugeordnet, wenn ältere Sitzungen noch eine
+  inzwischen ersetzte Favoritenkennung tragen. Gleichnamige verschiedene
+  Filme werden nicht verwechselt.
+- **Anime-Openings in ELFIX Wrapped:**
+  - Die Musiksuche nutzt die aktuelle AnimeThemes-Schnittstelle. Der alte
+    Zugang lieferte keine verwertbaren Antworten mehr.
+  - Auch die gemeinsamen Titel und die Lieblingsfolge in der Rückblick-Party
+    bekommen passende Opening-Musik. Das nächste Opening wird vorbereitet.
+  - Haupttitel und belegte Alternativtitel verhindern falsche Zuordnungen,
+    etwa bei „Demon Slayer“.
+  - Vorübergehende Ladefehler schalten den Rückblick nicht mehr bis zum
+    App-Neustart stumm. Parallele Suchen teilen sich einen Abruf.
+  - Ausschalten, Schließen und schnelle Kartenwechsel bleiben auch bei
+    verspäteten Ladeantworten wirksam.
+
 ## 2.0.91 — 7. Dezember 2026
 
 - **Scrollen auf der Startseite:**

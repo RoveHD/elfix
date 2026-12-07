@@ -15385,10 +15385,22 @@ function sitzungenSchliessen(providerId) {
 // 600 Favoriten sind das drei Millionen Vergleiche je Auswertung, und gemessen
 // waren es 1,5-fache Laufzeit gegenueber dem Nachschlag ueber eine Karte.
 // Gebaut wird sie einmal je Auswertung, nicht einmal je Sitzung.
-function sitzungTitelInfo(sitzung, seiten = {}, nachId = null) {
-  const favorite = nachId
+function sitzungTitelSchluessel(quelle) {
+  const titel = taste.titelSchluessel(quelle?.titel || quelle?.title);
+  if (!titel) return "";
+  const typ = statistik.istVideoQuelle(quelle) ? "youtube"
+    : (quelle?.gattung === "film" || quelle?.type === "film" ? "film" : "serie");
+  return `${typ}|${titel}`;
+}
+
+function sitzungTitelInfo(sitzung, seiten = {}, nachId = null, nachTitel = null) {
+  const genau = nachId
     ? nachId.get(sitzung?.favoriteId)
     : favorites.find((eintrag) => eintrag.id === sitzung?.favoriteId);
+  // Abgeglichene Sitzungen tragen die Kennung vom anderen Geraet; auch nach
+  // dem Neuanlegen eines Favoriten ist seine alte Kennung nicht mehr da.
+  // Das vorhandene Poster gehoert trotzdem zum selben Werk.
+  const favorite = genau || nachTitel?.get(sitzungTitelSchluessel(sitzung));
   // Nachgesehen wird unter der Adresse des Titels, nicht der der Folge: der
   // Geschmack-Cache kennt Serienseiten, und eine Folgenadresse steht dort nie.
   // Genau daran fielen anfangs alle Genres aus.
@@ -15405,7 +15417,7 @@ function sitzungTitelInfo(sitzung, seiten = {}, nachId = null) {
     jahr: Number(seite?.meta?.jahr) || 0,
     // Gehoert die Sitzung zu einem Raum-Eintrag, zaehlt sie im Rueckblick als
     // gemeinsam geschaut.
-    raum: String(favorite?.watchpartyRoom || "")
+    raum: String(genau?.watchpartyRoom || "")
   };
 }
 
@@ -15649,10 +15661,27 @@ function watchStatistik(zeitraum = "alles") {
   // Einmal je Auswertung statt einer linearen Suche je Sitzung - siehe
   // sitzungTitelInfo.
   const nachId = new Map(favorites.map((eintrag) => [eintrag.id, eintrag]));
+  const nachTitel = new Map();
+  for (const favorite of favorites) {
+    const schluessel = sitzungTitelSchluessel(favorite);
+    if (!schluessel) continue;
+    if (!nachTitel.has(schluessel)) {
+      nachTitel.set(schluessel, favorite);
+      continue;
+    }
+    const bisher = nachTitel.get(schluessel);
+    // Gleichnamige Neuverfilmungen duerfen kein fremdes Cover bekommen.
+    // Mehrere Eintraege derselben Adresse (privat/Raum) sind dagegen eindeutig.
+    if (!bisher || taste.urlSchluessel(bisher.url) !== taste.urlSchluessel(favorite.url)) {
+      nachTitel.set(schluessel, null);
+    } else if (!(bisher.customThumbnail || bisher.thumbnail) && (favorite.customThumbnail || favorite.thumbnail)) {
+      nachTitel.set(schluessel, favorite);
+    }
+  }
   return statistik.auswerten(sitzungen, {
     von: grenzen.von,
     bis: grenzen.bis,
-    titel: (sitzung) => sitzungTitelInfo(sitzung, seiten, nachId)
+    titel: (sitzung) => sitzungTitelInfo(sitzung, seiten, nachId, nachTitel)
   });
 }
 
@@ -16310,6 +16339,7 @@ ipcMain.handle("wrapped:reihenfolge", (_event, schluessel, jahr) =>
 //   sperrt einen zu Recht aus. Gemerkt wird auch das Nichtergebnis: eine
 //   Serie, die dort nicht steht, steht beim naechsten Mal auch nicht dort.
 const openingCache = new Map();
+const openingLaeufe = new Map();
 const OPENING_FRIST_MS = 4000;
 
 async function openingFuer(titel, gattung) {
@@ -16319,32 +16349,48 @@ async function openingFuer(titel, gattung) {
   // Piece Staffel 21" und "One Piece" sind dieselbe Anfrage.
   const schluessel = openings.suchTitel(name);
   if (openingCache.has(schluessel)) return openingCache.get(schluessel);
+  if (openingLaeufe.has(schluessel)) return openingLaeufe.get(schluessel);
 
-  let gefunden = null;
-  try {
-    const adresse = openings.anfrageUrl(name);
-    if (adresse) {
+  const lauf = (async () => {
+    try {
+      const adresse = openings.anfrageUrl(name);
+      if (!adresse) return null;
       const antwort = await net.fetch(adresse, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "User-Agent": `ELFIX/${app.getVersion()}` },
+        body: JSON.stringify(openings.anfrageInhalt(name)),
         cache: "no-store",
         signal: AbortSignal.timeout(OPENING_FRIST_MS)
       });
-      if (antwort.ok) gefunden = openings.openingAus(await antwort.json(), name);
-      else console.log(`[ELFIX MUSIK] ${schluessel}: der Katalog antwortet mit ${antwort.status}`);
+      if (!antwort.ok) throw new Error(`der Katalog antwortet mit ${antwort.status}`);
+      const inhalt = openings.katalogAntwort(await antwort.json());
+      // Deutsche Anbietertitel fehlen teilweise im Musikkatalog. Verwenden
+      // darf die Zuordnung dann nur die bereits gespeicherten Alternativtitel
+      // genau dieser Anbieterseite, keine geratenen Uebersetzungen.
+      const passende = favorites.filter((eintrag) => eintrag.gattung !== "film" && eintrag.type !== "film"
+        && openings.passt(openings.suchTitel(eintrag.title || eintrag.titel), schluessel));
+      const adressen = [...new Set(passende.map((eintrag) => String(eintrag.url || "")).filter(Boolean))];
+      const seite = adressen.length === 1 ? loadTasteCache().pages?.[adressen[0]] : null;
+      const alternativen = Array.isArray(seite?.meta?.titelAlt) ? seite.meta.titelAlt : [];
+      const gefunden = openings.openingAus(inhalt, name, alternativen);
+      // Nur eine gueltige Katalogantwort ist ein dauerhaftes Nichtergebnis.
+      // Netzfehler, 403/429/503 und unlesbare Antworten duerfen einen spaeteren
+      // Rueckblick nicht fuer die gesamte App-Sitzung stummschalten.
+      openingCache.set(schluessel, gefunden);
+      if (!gefunden) console.log(`[ELFIX MUSIK] ${schluessel}: kein Opening im Katalog`);
+      else console.log(`[ELFIX MUSIK] ${schluessel}: ${gefunden.lied || "?"} (${gefunden.anime || "?"})`);
+      return gefunden;
+    } catch (fehler) {
+      console.log(`[ELFIX MUSIK] ${schluessel}: ${fehler?.message || fehler}`);
+      return null;
     }
-    // Bleibt es still, soll wenigstens im Protokoll stehen, woran es lag.
-    // Zwischen "nicht gefragt", "nichts gefunden" und "kein Netz" ist von
-    // aussen sonst nicht zu unterscheiden - und genau das war die Lage, als
-    // gemeldet wurde, dass gar keine Musik kommt.
-    if (!gefunden) console.log(`[ELFIX MUSIK] ${schluessel}: kein Opening im Katalog`);
-    else console.log(`[ELFIX MUSIK] ${schluessel}: ${gefunden.lied || "?"} (${gefunden.anime || "?"})`);
-  } catch (fehler) {
-    // Kein Netz, kein Treffer, eine Antwort in unerwarteter Form: alles
-    // dasselbe Ergebnis. Der Rueckblick bleibt stumm und laeuft weiter -
-    // das ist genau der Zustand, den es vorher gab.
-    console.log(`[ELFIX MUSIK] ${schluessel}: ${fehler?.message || fehler}`);
+  })();
+  openingLaeufe.set(schluessel, lauf);
+  try {
+    return await lauf;
+  } finally {
+    openingLaeufe.delete(schluessel);
   }
-  openingCache.set(schluessel, gefunden);
-  return gefunden;
 }
 
 ipcMain.handle("wrapped:opening", (_event, titel, gattung) =>

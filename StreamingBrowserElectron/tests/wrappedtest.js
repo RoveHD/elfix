@@ -801,7 +801,7 @@ pruefe("Beim schnellen Blaettern kommt nur die letzte Anfrage an",
   && /if \(nummer !== wrappedTonWunsch/.test(RENDERER),
   "sonst gewinnt, wer zufaellig zuerst antwortet");
 pruefe("Ohne Treffer bleibt es bei dem, was schon lief",
-  /if \(!treffer\?\.url\) return;/.test(RENDERER),
+  /if \(!treffer\?\.url\) \{ wrappedTonGesucht = ""; return; \}/.test(RENDERER),
   "kein Treffer ist kein Grund fuer Stille");
 pruefe("Der Knopf schaltet nicht nur diese eine Karte ab",
   /wrappedTonAus = true;/.test(RENDERER)
@@ -813,7 +813,8 @@ pruefe("Ein Filmtitel bekommt kein fremdes Opening untergelegt",
 pruefe("Zu einem Film wird gar nicht erst gefragt",
   /if \(!name \|\| String\(gattung \|\| ""\) === "film"\) return null;/.test(MAIN));
 pruefe("Zu jeder Serie dagegen schon",
-  /openings\.openingAus\(await antwort\.json\(\), name\);/.test(MAIN)
+  /openings\.katalogAntwort\(await antwort\.json\(\)\);/.test(MAIN)
+  && /openings\.openingAus\(inhalt, name, alternativen\);/.test(MAIN)
   && !/!== "anime"\) return null;/.test(MAIN),
   "die Anbieter fuehren einen guten Teil ihrer Anime als gewoehnliche Serie");
 pruefe("Und die Staffel steht der Suche nicht im Weg",

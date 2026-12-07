@@ -751,6 +751,63 @@ pruefe("Die Favoriten werden ueber eine Karte nachgeschlagen",
   && /nachId\s*\n?\s*\? nachId\.get\(sitzung\?\.favoriteId\)/.test(MAIN),
   "und die Karte einmal je Auswertung, nicht einmal je Sitzung");
 
+// Fremde/veraltete Favoritenkennungen duerfen vorhandene Filmcover nicht
+// verschwinden lassen. Hier laeuft der Desktop-Datenweg, keine Nachbildung.
+{
+  const favorit = (id, title, type = "film", extra = {}) => ({
+    id, title, type, url: `https://filmo.to/movies/${id}`, thumbnail: `https://bilder.example/${id}.jpg`, ...extra
+  });
+  const sitzung = (titel, favoriteId, extra = {}) => ({
+    id: `${titel}-${favoriteId}`, titel, favoriteId, gattung: "film", sekunden: 600,
+    begonnenAm: "2026-06-01T18:00:00Z", beendetAm: "2026-06-01T18:10:00Z", ...extra
+  });
+  const favorites = [
+    favorit("spider", "Spider-Man: A New Universe"),
+    favorit("red", "One Piece Film: Red One Piece Movie: Red [Movie]"),
+    favorit("avatar", "Avatar Aang: Der Herr der Elemente", "film", { watchpartyRoom: "fremder-raum" }),
+    favorit("dune-alt", "Dune"), favorit("dune-neu", "Dune"),
+    favorit("serie", "Nur eine Serie", "serie"),
+    favorit("privat", "Doppelt", "film", { thumbnail: "", url: "https://filmo.to/movies/doppelt" }),
+    favorit("raum", "Doppelt", "film", { url: "https://filmo.to/movies/doppelt", watchpartyRoom: "runde" })
+  ];
+  const sitzungen = [
+    sitzung("Spider-Man: A New Universe", "alte-kennung"),
+    sitzung("One Piece Film: Red One Piece Movie: Red [Movie]", "anderes-geraet"),
+    sitzung("Avatar Aang: Der Herr der Elemente", "geloeschter-favorit"),
+    sitzung("Dune", "unbekannt"), sitzung("Nur eine Serie", "unbekannt"),
+    sitzung("Doppelt", "unbekannt"),
+    sitzung("Abweichender alter Titel", "avatar")
+  ];
+  const kontext = vm.createContext({
+    statistik, taste: require("../src/taste"), favorites,
+    loadSitzungen: () => sitzungen, loadTasteCache: () => ({ pages: {} })
+  });
+  vm.runInContext([
+    abschnitt("function sitzungTitelSchluessel("), abschnitt("function sitzungTitelInfo("),
+    abschnitt("function zeitraumGrenzen("), abschnitt("function watchStatistik(")
+  ].join("\n"), kontext);
+  // Einzeln auswerten: die Filmbestenliste zeigt hoechstens fuenf Titel.
+  const filme = new Map(sitzungen.map((satz) => {
+    kontext.loadSitzungen = () => [satz];
+    const film = kontext.watchStatistik("2026").filme[0];
+    return [film.titel, film];
+  }));
+  pruefe("Alte und fremde Kennungen finden die drei vorhandenen Filmcover",
+    filme.get(favorites[0].title)?.bild === favorites[0].thumbnail
+    && filme.get(favorites[1].title)?.bild === favorites[1].thumbnail
+    && filme.get(favorites[2].title)?.bild === favorites[2].thumbnail);
+  pruefe("Gleichnamige verschiedene Filme bleiben ohne geratenes Cover", !filme.get("Dune")?.bild);
+  pruefe("Eine gleichnamige Serie liefert kein Filmcover", !filme.get("Nur eine Serie")?.bild);
+  pruefe("Doppelte Eintraege derselben Adresse liefern das vorhandene Bild",
+    filme.get("Doppelt")?.bild === favorites[7].thumbnail);
+  pruefe("Ein Titelfallback uebernimmt keine fremde Raumzuordnung",
+    kontext.sitzungTitelInfo(sitzungen[2], {}, new Map(),
+      new Map([[kontext.sitzungTitelSchluessel(sitzungen[2]), favorites[2]]])).raum === "");
+  pruefe("Eine exakte Favoritenkennung behaelt Bild und Raum trotz altem Titel",
+    filme.get("Abweichender alter Titel")?.bild === favorites[2].thumbnail
+    && kontext.sitzungTitelInfo(sitzungen[6], {}, new Map([["avatar", favorites[2]]])).raum === "fremder-raum");
+}
+
 const fehler = pruefungen.filter((ok) => !ok).length;
 console.log(`\n${pruefungen.length - fehler}/${pruefungen.length} bestanden`);
 process.exit(fehler ? 1 : 0);

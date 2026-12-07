@@ -2293,6 +2293,17 @@ h1 {
   overflow: visible;
 }
 
+:is(.favorite-rail, .home-provider-grid).is-gezogen {
+  scroll-snap-type: none;
+  scroll-behavior: auto;
+}
+
+:is(.favorite-rail, .home-provider-grid).is-gezogen,
+:is(.favorite-rail, .home-provider-grid).is-gezogen * {
+  cursor: grabbing;
+  user-select: none;
+}
+
 .favorite-card {
   position: relative;
   /* Ein eigener Stapel, damit die Bildebene darin bleibt - siehe .karten-bild. */
@@ -7452,6 +7463,21 @@ input[type="color"] {
   margin: 0;
   font-size: 0.95rem;
   color: color-mix(in srgb, var(--text), transparent 22%);
+}
+
+.wrapped-raum-auswahl {
+  appearance: auto;
+  width: auto;
+  min-width: 180px;
+  max-width: 100%;
+  min-height: 46px;
+  padding: 10px 18px;
+  border: 1px solid color-mix(in srgb, var(--text), transparent 70%);
+  border-radius: 999px;
+  background-color: var(--bg-app);
+  color: var(--text);
+  font-weight: 700;
+  text-overflow: ellipsis;
 }
 
 .wrapped-ende-knopf {
