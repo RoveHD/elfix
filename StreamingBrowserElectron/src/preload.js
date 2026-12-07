@@ -68,6 +68,10 @@ contextBridge.exposeInMainWorld("streamingBrowser", {
   onWatchpartyState: (callback) => ipcRenderer.on("watchparty:state", (_event, state) => callback(state)),
   // Meine Geraete: der Abgleich zwischen den Geraeten einer Person.
   getGeraeteStatus: () => ipcRenderer.invoke("geraete:status"),
+  // Der Hochrechner: dieser PC rechnet Anime fuer den Fernseher hoch.
+  getHochrechnerStatus: () => ipcRenderer.invoke("hochrechner:status"),
+  setHochrechner: (an) => ipcRenderer.invoke("hochrechner:schalten", Boolean(an)),
+  onHochrechnerStatus: (callback) => ipcRenderer.on("hochrechner:status", (_event, status) => callback(status)),
   createGeraeteSchluessel: () => ipcRenderer.invoke("geraete:schluessel-erzeugen"),
   setGeraeteSchluessel: (wert) => ipcRenderer.invoke("geraete:schluessel-setzen", wert),
   disconnectGeraete: () => ipcRenderer.invoke("geraete:trennen"),

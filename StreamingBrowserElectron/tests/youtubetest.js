@@ -289,7 +289,7 @@ pruefe("Die YouTube-Reihe wird aus denselben Eintraegen gefuellt",
   && /reiheFuellen\(youtubeHomeRow, homeYoutubeContinue, youtubeItems,\s*\n\s*youtubeItems\.length > 0 && homeSettings\.showYoutube !== false\)/
     .test(renderer));
 pruefe("Abgeschaltet baut sie gar nichts erst",
-  /kasten\.replaceChildren\(\.\.\.\(sichtbar\s*\n?\s*\? eintraege\.map/.test(renderer),
+  /kartenAbgleichen\(kasten, sichtbar\s*\n?\s*\? eintraege\.map[\s\S]{0,120}?: \[\]\)/.test(renderer),
   "eine ausgeblendete Reihe hielt sonst ihre Kacheln samt Bildern im Dokument");
 pruefe("Die Reihe hat ihren eigenen Schalter, Voreinstellung an",
   /id="showHomeYoutube" type="checkbox"/.test(html)

@@ -241,6 +241,17 @@ final class DirektSpieler {
     /** Der Tempo-Knopf in der Leiste - er traegt die laufende Stufe als Beschriftung. */
     private TextView tempoText;
     private final TextView intro;
+    /**
+     * Am Fernseher: derselbe Sprung als Knopf im Bild, unabhaengig von der Leiste.
+     *
+     * <p>In der Leiste sass "Intro überspringen" zwischen Lautstaerke und
+     * "Folgen" - sichtbar nur bei eingeblendeter Bedienung, und OK schaltete
+     * sonst Pause. Wer ein Intro ueberspringen wollte, musste die Leiste wecken
+     * und quer hinsteuern; bis dahin war es meist vorbei (gemeldet 6.12.2026:
+     * "Fehler beim Skippen von Intro, Rueckblick und so"). Jetzt steht der
+     * Knopf im Bild, solange ein Abschnitt laeuft, und OK springt.
+     */
+    private final TextView introSchwebend;
     private final SpielerChat chat;
     private View sprachchatKnopf;
     private boolean sprachchatVerfuegbar;
@@ -300,6 +311,7 @@ final class DirektSpieler {
     private Anime4k.Effekt anime4k;
     private long anime4kVerworfen = -1;
     private long anime4kGezeigt = -1;
+    private long anime4kGezeichnet = -1;
     private int anime4kVerstoesse;
     private final Runnable anime4kPruefen = this::anime4kPruefen;
     private ExoPlayer player;
@@ -809,6 +821,23 @@ final class DirektSpieler {
         karteLage.bottomMargin = dp(112);
         ansicht.addView(weiterKarte, karteLage);
         anfassbar(weiterKarte, 12, umgebung::naechste);
+        if (fernseher) {
+            introSchwebend = knopf("Intro überspringen", this::introSpringen, true);
+            introSchwebend.setTag("introSchwebend");
+            introSchwebend.setTextSize(16);
+            introSchwebend.setPadding(dp(20), dp(10), dp(20), dp(10));
+            introSchwebend.setFocusable(false);
+            introSchwebend.setVisibility(View.GONE);
+            // Links unten, nicht rechts: dort steht im Abspann die Karte
+            // "Nächste Folge" - genau dann, wenn der Abspann-Knopf erscheint.
+            FrameLayout.LayoutParams schwebeLage =
+                new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.START);
+            schwebeLage.leftMargin = dp(26);
+            schwebeLage.bottomMargin = dp(112);
+            ansicht.addView(introSchwebend, schwebeLage);
+        } else {
+            introSchwebend = null;
+        }
 
         blende = blendeBauen();
         ansicht.addView(blende, new FrameLayout.LayoutParams(-2, -1, Gravity.END));
@@ -2356,6 +2385,9 @@ final class DirektSpieler {
         // 15-Sekunden-Stuecken der Hoster bis zu fuenfzehn Sekunden daneben.
         player.setSeekParameters(SeekParameters.EXACT);
         anime4kEinrichten(player);
+        diagnoseVerworfen = -1;
+        handler.removeCallbacks(bildDiagnose);
+        handler.postDelayed(bildDiagnose, 15000);
         bild.setPlayer(player);
         ExoPlayer lauf = player;
         lauf.setVideoFrameMetadataListener(new VideoFrameMetadataListener() {
@@ -2424,6 +2456,42 @@ final class DirektSpieler {
                 if (player != lauf) return;
                 puffer.setVisibility(View.GONE);
                 if (challengeWartet) return;
+                // Erst eine Stufe zurueck: unter "Qualität" gab der Decoder am
+                // Fire TV nach Sekunden auf, "Schnell" lief dort flüssig.
+                if (anime4k != null && vorschauUrl != null && !vorschauUrl.equals(anime4kSchnellFuer)
+                    && anime4k.startStufe() == Anime4kShader.Stufe.HOCH) {
+                    anime4kSchnellFuer = vorschauUrl;
+                    einstellungen().edit().putBoolean("anime4k_hoch_zu_schwer", true).apply();
+                    Log.w("ElfixAnime4k", "Decoder gab unter Qualität auf (" + fehler.getErrorCodeName()
+                        + ") - weiter mit Schnell");
+                    double stelle = position();
+                    kurzeAnsage("Anime4K auf Schnell – „Qualität“ ist für dieses Gerät zu viel");
+                    // Erst abbauen, dann mit Pause neu bauen: sofort danach war der
+                    // Grafikspeicher noch belegt, und die neue Kette bekam keinen
+                    // ES-3-Kontext ("Anime4K nicht moeglich", Fire TV 6.12.2026).
+                    final String adresse = vorschauUrl;
+                    final String typ = vorschauTyp;
+                    final Map<String, String> kopf = vorschauKopfzeilen;
+                    freigeben();
+                    status("");
+                    handler.postDelayed(() -> {
+                        if (!geschlossen && adresse.equals(anime4kSchnellFuer)) quelle(adresse, typ, kopf, stelle);
+                    }, 1500);
+                    return;
+                }
+                if (anime4k != null && vorschauUrl != null && !vorschauUrl.equals(anime4kRueckfallFuer)) {
+                    anime4kRueckfallFuer = vorschauUrl;
+                    anime4kNachFehlerAus = true;
+                    if ("auto".equals(einstellungen().getString("anime4k", "auto"))) {
+                        einstellungen().edit().putString("anime4k_auto", "aus").apply();
+                    }
+                    Log.w("ElfixAnime4k", "Decoder gab unter Anime4K auf (" + fehler.getErrorCodeName()
+                        + ") - weiter ohne");
+                    double stelle = position();
+                    kurzeAnsage("Anime4K aus – das Gerät kam nicht hinterher");
+                    quelle(vorschauUrl, vorschauTyp, vorschauKopfzeilen, stelle);
+                    return;
+                }
                 status("Diese Quelle spielt nicht.\n" + fehler.getErrorCodeName());
                 kastenKnopf("Anderen Hoster wählen", umgebung::hoster);
                 kastenKnopf("Schließen", umgebung::schliessen);
@@ -3068,8 +3136,7 @@ final class DirektSpieler {
         if (extern != null) {
             introExtern = true;
             introZiel = extern.optDouble("end", 0);
-            intro.setText(skipBeschriftung(extern.optString("type")));
-            intro.setVisibility(View.VISIBLE);
+            introZeigen(skipBeschriftung(extern.optString("type")));
             return;
         }
         introExtern = false;
@@ -3096,8 +3163,7 @@ final class DirektSpieler {
             try {
                 JSONObject stand = new JSONObject(wert);
                 introZiel = stand.optDouble("ziel");
-                intro.setText("Intro überspringen");
-                if (stand.optBoolean("sichtbar")) intro.setVisibility(View.VISIBLE);
+                if (stand.optBoolean("sichtbar")) introZeigen("Intro überspringen");
                 else introVerbergen();
             } catch (Exception ignoriert) { }
         });
@@ -3134,9 +3200,19 @@ final class DirektSpieler {
         }
         skipKontextAngefordert = true;
         skipLaufzeit = laufzeit;
+        Log.i("ELFIX", "Skip-Segmente werden erfragt (" + Math.round(laufzeit) + "s)");
         final long quelle = skipQuellenFolge;
         final ExoPlayer lauf = player;
         umgebung.skipKontext(kontext -> {
+            if (kontext == null && !geschlossen && player == lauf && quelle == skipQuellenFolge) {
+                // Kern noch nicht bereit oder Abfrage gescheitert: in 5 s noch
+                // einmal fragen. Bisher blieb die Folge dann ohne Skip-Daten.
+                handler.postDelayed(() -> {
+                    if (!geschlossen && player == lauf && quelle == skipQuellenFolge
+                        && skipSegmente.isEmpty()) skipKontextAngefordert = false;
+                }, 5000);
+                return;
+            }
             if (geschlossen || player != lauf || quelle != skipQuellenFolge || kontext == null
                 || Math.round(skipLaufzeit) != Math.round(laufzeit)
                 || !skipSegmenteEingeschaltet()) return;
@@ -3160,6 +3236,15 @@ final class DirektSpieler {
                         }
                     } catch (Exception ignoriert) { }
                     skipMarken.setzen(skipSegmente, laufzeit);
+                    StringBuilder zeile = new StringBuilder();
+                    for (JSONObject segment : skipSegmente) {
+                        zeile.append(' ').append(segment.optString("type")).append(' ')
+                            .append(Math.round(segment.optDouble("start", -1))).append('-')
+                            .append(Math.round(segment.optDouble("end", -1)))
+                            .append(segment.optBoolean("absent") ? "(keins)" : "");
+                    }
+                    Log.i("ELFIX", "Skip-Segmente fuer " + Math.round(laufzeit) + "s:"
+                        + (zeile.length() == 0 ? " keine" : zeile));
                 });
             } catch (Exception ignoriert) { }
         });
@@ -3194,9 +3279,27 @@ final class DirektSpieler {
         return "Intro überspringen";
     }
 
+    private void introZeigen(String text) {
+        intro.setText(text);
+        intro.setVisibility(View.VISIBLE);
+        if (introSchwebend == null) return;
+        boolean neu = introSchwebend.getVisibility() != View.VISIBLE
+            || !(text + "  ·  OK").contentEquals(introSchwebend.getText());
+        introSchwebend.setText(text + "  ·  OK");
+        introSchwebend.setVisibility(View.VISIBLE);
+        if (neu) Log.i("ELFIX", "Skip angeboten: " + text + " bei " + Math.round(position())
+            + "s bis " + Math.round(introZiel) + "s" + (introExtern ? " (Segment)" : " (Marke)"));
+    }
+
     private void introVerbergen() {
         if (intro.hasFocus()) spielen.requestFocus();
         intro.setVisibility(View.GONE);
+        if (introSchwebend != null) introSchwebend.setVisibility(View.GONE);
+    }
+
+    /** Steht der Skip-Knopf gerade im Bild (nur am Fernseher)? */
+    private boolean introImBild() {
+        return introSchwebend != null && introSchwebend.getVisibility() == View.VISIBLE;
     }
 
     /* ------------------------------------------------------------------- Spuren */
@@ -3459,6 +3562,19 @@ final class DirektSpieler {
             return true;
         }
         if (blendeOffen()) return false;
+        // Laeuft ein Intro, Rueckblick oder Abspann, gehoert OK dem Sprung -
+        // ausser ein anderer Knopf der Leiste ist bewusst gewaehlt. Pause
+        // bleibt auf der Play/Pause-Taste.
+        if (fernseher && mitteTaste && runter && introImBild()) {
+            View fokus = ansicht.findFocus();
+            if (!hatSichtbarenBedienfokus() || fokus == spielen || fokus == mitteSpielen) {
+                tvMitteGedrueckt = true;
+                double von = position();
+                introSpringen();
+                Log.i("ELFIX", "Skip per OK: " + Math.round(von) + "s -> " + Math.round(introZiel) + "s");
+                return true;
+            }
+        }
         if (fernseher && mitteTaste && runter) {
             View fokus = ansicht.findFocus();
             if (!schichtenAn || !hatSichtbarenBedienfokus()
@@ -3537,6 +3653,14 @@ final class DirektSpieler {
     }
 
     /** @param animation die Folgenseite nennt Animation/Anime als Genre */
+    /** Der Strom kommt vom Hochrechner des Rechners: Anime4K ist schon eingerechnet. */
+    private int[] hochrechnerGroessen = null;
+
+    /** Breite/Hoehe von Quelle und Ziel; Ziel 0 heisst: eigene Quelle, kein Rechner. */
+    void vomHochrechner(int quelleBreite, int quelleHoehe, int zielBreite, int zielHoehe) {
+        hochrechnerGroessen = zielBreite > 0 ? new int[] { quelleBreite, quelleHoehe, zielBreite, zielHoehe } : null;
+    }
+
     void inhaltArt(String seitenAdresse, boolean animation) {
         animeInhalt = animation || Anime4k.istAnime(seitenAdresse);
     }
@@ -3552,6 +3676,50 @@ final class DirektSpieler {
         if ("leicht".equals(wahl)) return Anime4kShader.Stufe.LEICHT;
         return Anime4kShader.Stufe.AUS;
     }
+
+    /**
+     * Schwaches Geraet: 32 Bit oder wenig Speicher - der Fire TV Stick (AFTANNA0,
+     * armeabi-v7a, 1,7 GB) ist genau so eines.
+     *
+     * <p>Gemessen dort am 6.12.2026: "Qualität" brachte den Decoder zum Aufgeben
+     * (ERROR_CODE_DECODING_FAILED, 135 MB Grafikspeicher), angezeigt als "Diese
+     * Quelle spielt nicht"; die Kette lief auch ausgeschaltet bei jedem Bild
+     * mit. Bei 1440x1080-Quellen auf einem 1080p-Bild gibt es ohnehin nichts
+     * hochzurechnen.
+     */
+    static boolean schwachesGeraet(android.content.Context context) {
+        try {
+            if (android.os.Build.SUPPORTED_64_BIT_ABIS.length == 0) return true;
+            android.app.ActivityManager verwalter =
+                (android.app.ActivityManager) context.getSystemService(android.content.Context.ACTIVITY_SERVICE);
+            if (verwalter == null) return false;
+            if (verwalter.isLowRamDevice()) return true;
+            android.app.ActivityManager.MemoryInfo speicher = new android.app.ActivityManager.MemoryInfo();
+            verwalter.getMemoryInfo(speicher);
+            return speicher.totalMem > 0 && speicher.totalMem < 2500L * 1024 * 1024;
+        } catch (RuntimeException unbekannt) {
+            return false;
+        }
+    }
+
+    /**
+     * Was auf diesem Geraet wirklich gerechnet wird. Auf schwachen Geraeten ist
+     * "auto" aus (keine Kette), und "Qualität" wird zu "Schnell".
+     */
+    static Anime4kShader.Stufe anime4kFuerGeraet(Anime4kShader.Stufe gewuenscht, boolean schwach,
+                                                 boolean automatisch) {
+        if (!schwach || gewuenscht == Anime4kShader.Stufe.AUS) return gewuenscht;
+        // Wer ausdruecklich waehlt, bekommt es versucht - die Messung im Player
+        // stuft live herunter, sobald das Geraet nicht mitkommt.
+        return automatisch ? Anime4kShader.Stufe.AUS : gewuenscht;
+    }
+
+    /** Bis zum Neustart: dieses Geraet hat unter Anime4K schon einmal aufgegeben. */
+    private static volatile boolean anime4kNachFehlerAus;
+    /** Fuer diese Quelle wurde schon ohne Anime4K neu gestartet. */
+    private String anime4kRueckfallFuer = "";
+    /** Fuer diese Quelle wurde schon von "Qualität" auf "Schnell" neu gestartet. */
+    private String anime4kSchnellFuer = "";
 
     private android.content.SharedPreferences einstellungen() {
         return activity.getSharedPreferences("elflix_settings", android.content.Context.MODE_PRIVATE);
@@ -3581,9 +3749,29 @@ final class DirektSpieler {
         anime4kVerstoesse = 0;
         anime4kVerworfen = -1;
         anime4kGezeigt = -1;
+        anime4kGezeichnet = -1;
         if (!animeInhalt) { upscalingZeigen(); return; }
-        boolean an = anime4kStufe(einstellungen(), fernseher) != Anime4kShader.Stufe.AUS;
+        // Vom Rechner kommt das Bild schon hochgerechnet - eine zweite Kette
+        // hier wuerde nur den Fernseher belasten.
+        if (hochrechnerGroessen != null) { upscalingZeigen(); return; }
+        boolean schwach = schwachesGeraet(activity);
+        boolean automatisch = "auto".equals(einstellungen().getString("anime4k", "auto"));
+        Anime4kShader.Stufe wirksam = anime4kFuerGeraet(anime4kStufe(einstellungen(), fernseher), schwach, automatisch);
+        // Aus heisst aus: keine Kette. Bisher stand sie bei Anime immer und
+        // rechnete ausgeschaltet bilinear - jedes Bild ging trotzdem durch die GPU.
+        if (wirksam == Anime4kShader.Stufe.AUS || anime4kNachFehlerAus) {
+            Log.i("ElfixAnime4k", "ohne Kette (" + (anime4kNachFehlerAus ? "nach Decoderfehler"
+                : schwach ? "schwaches Geraet" : "ausgeschaltet") + ")");
+            upscalingZeigen();
+            return;
+        }
+        boolean an = true;
         Anime4kShader.Stufe stufe = anime4kStufeAn(einstellungen(), fernseher);
+        // Hat dieses Geraet "Qualität" schon einmal nicht geschafft, faengt es
+        // gleich mit "Schnell" an - bis "Qualität" neu gewaehlt wird.
+        if (stufe == Anime4kShader.Stufe.HOCH && einstellungen().getBoolean("anime4k_hoch_zu_schwer", false)) {
+            stufe = Anime4kShader.Stufe.LEICHT;
+        }
         // Ziel ist die Flaeche des Players in echten Pixeln. Am Fernseher ist
         // das die Aufloesung der Oberflaeche; das Hochskalieren auf das Panel
         // uebernimmt dort ohnehin die Anzeige.
@@ -3611,7 +3799,22 @@ final class DirektSpieler {
      */
     private void anime4kUmschalten() {
         Anime4k.Effekt effekt = anime4k;
-        if (effekt == null || effekt.unmoeglich()) return;
+        if (effekt == null) {
+            // Laeuft ohne Kette: einschalten heisst, dieselbe Stelle mit Kette
+            // neu aufbauen. In einer Runde nicht - der Neuaufbau wuerde alle
+            // anhalten; dort gilt der Wunsch ab der naechsten Folge.
+            if (!animeInhalt || vorschauUrl == null || vorschauUrl.isEmpty()) return;
+            anime4kNachFehlerAus = false;
+            einstellungen().edit().putString("anime4k", "leicht").remove("anime4k_auto").apply();
+            if (umgebung.inRunde()) {
+                kurzeAnsage("Anime4K ab der nächsten Folge");
+                return;
+            }
+            kurzeAnsage("Anime4K an");
+            quelle(vorschauUrl, vorschauTyp, vorschauKopfzeilen, position());
+            return;
+        }
+        if (effekt.unmoeglich()) return;
         boolean neu = !effekt.an();
         android.content.SharedPreferences werte = einstellungen();
         android.content.SharedPreferences.Editor aenderung = werte.edit();
@@ -3645,8 +3848,20 @@ final class DirektSpieler {
         if (upscalingInfo == null || upscalingKnopf == null) return;
         Anime4k.Effekt effekt = anime4k;
         String text;
-        if (effekt == null) {
+        if (effekt == null && hochrechnerGroessen != null) {
             upscalingKnopf.setVisibility(View.GONE);
+            int[] g = hochrechnerGroessen;
+            String eingang = aufloesung(g[0], g[1]);
+            String ausgang = aufloesung(g[2], g[3]);
+            upscalingInfo.setText("Anime4K Qualität vom PC"
+                + (eingang.isEmpty() ? "" : " · " + eingang + (ausgang.equals(eingang) ? " (bereinigt)" : " → " + ausgang)));
+            upscalingInfo.setVisibility(View.VISIBLE);
+            return;
+        }
+        if (effekt == null) {
+            upscalingKnopf.setVisibility(animeInhalt ? View.VISIBLE : View.GONE);
+            upscalingKnopf.setText("Anime4K aus");
+            upscalingKnopf.setContentDescription("Anime4K einschalten");
             androidx.media3.common.VideoSize groesse = player == null ? null : player.getVideoSize();
             String original = groesse == null ? "" : aufloesung(groesse.width, groesse.height);
             text = original.isEmpty() ? "" : original + " · Originalbild";
@@ -3683,6 +3898,35 @@ final class DirektSpieler {
      * hintereinander, geht Anime4K eine Stufe zurueck (HOCH, LEICHT, AUS).
      * Gemessen wird nur bei laufender Wiedergabe; Puffern und Spulen zaehlen nicht.
      */
+    private long diagnoseVerworfen = -1;
+    private long diagnoseGezeigt = -1;
+    private long diagnoseGezeichnet = -1;
+    private final Runnable bildDiagnose = this::bildDiagnose;
+
+    /** Alle 15 s: wie viele Videobilder der Decoder verworfen hat - fuer Protokoll und Fehlerbericht. */
+    private void bildDiagnose() {
+        ExoPlayer lauf = player;
+        if (geschlossen || lauf == null) return;
+        handler.postDelayed(bildDiagnose, 15000);
+        androidx.media3.exoplayer.DecoderCounters zaehler = lauf.getVideoDecoderCounters();
+        if (zaehler == null || !lauf.isPlaying()) { diagnoseVerworfen = -1; return; }
+        zaehler.ensureUpdated();
+        long verworfen = zaehler.droppedBufferCount;
+        long gezeigt = zaehler.renderedOutputBufferCount;
+        Anime4k.Effekt effekt = anime4k;
+        long gezeichnet = effekt == null ? -1 : effekt.gezeichnet();
+        if (diagnoseVerworfen >= 0 && gezeigt > diagnoseGezeigt) {
+            Log.i("ELFIX", "Bild: " + (verworfen - diagnoseVerworfen) + " verworfen, "
+                + (gezeigt - diagnoseGezeigt) + " an die Anzeige"
+                + (effekt == null || diagnoseGezeichnet < 0 ? "" : ", " + (gezeichnet - diagnoseGezeichnet) + " von der Kette gezeichnet")
+                + " in 15 s; Anime4K "
+                + (effekt == null ? "ohne Kette" : effekt.an() ? effekt.stufe() : "aus (Kette steht)"));
+        }
+        diagnoseVerworfen = verworfen;
+        diagnoseGezeigt = gezeigt;
+        diagnoseGezeichnet = gezeichnet;
+    }
+
     private void anime4kPruefen() {
         Anime4k.Effekt effekt = anime4k;
         ExoPlayer lauf = player;
@@ -3694,15 +3938,26 @@ final class DirektSpieler {
         zaehler.ensureUpdated();
         long verworfen = zaehler.droppedBufferCount;
         long gezeigt = zaehler.renderedOutputBufferCount;
-        boolean messbar = lauf.isPlaying() && anime4kVerworfen >= 0
+        // Gemessen wird auch, wenn das Bild steht: bei "Qualität" auf dem Fire
+        // TV blieb es stehen, isPlaying() war dann falsch, und die alte Messung
+        // sah nie etwas - bis der Decoder aufgab (6.12.2026).
+        boolean messbar = lauf.getPlayWhenReady() && anime4kVerworfen >= 0
             && lauf.getPlaybackState() == Player.STATE_READY;
         long neuVerworfen = verworfen - anime4kVerworfen;
         long neuGezeigt = gezeigt - anime4kGezeigt;
+        long gezeichnet = effekt.gezeichnet();
+        long neuGezeichnet = anime4kGezeichnet < 0 ? -1 : gezeichnet - anime4kGezeichnet;
         anime4kVerworfen = verworfen;
         anime4kGezeigt = gezeigt;
-        if (!messbar || neuVerworfen + neuGezeigt <= 0) return;
-        boolean ruckelt = neuVerworfen >= 5 && neuVerworfen * 20 > neuVerworfen + neuGezeigt;
-        anime4kVerstoesse = ruckelt ? anime4kVerstoesse + 1 : 0;
+        anime4kGezeichnet = gezeichnet;
+        if (!messbar) return;
+        androidx.media3.common.Format format = lauf.getVideoFormat();
+        float bildrate = format != null && format.frameRate > 0 ? format.frameRate : 24f;
+        long erwartet = Math.round(bildrate * 5);
+        boolean kommtNichtMit = neuGezeichnet >= 0 && neuGezeichnet < erwartet * 0.8;
+        boolean verwirft = neuVerworfen >= 5 && neuVerworfen * 20 > neuVerworfen + neuGezeigt;
+        boolean steht = neuGezeichnet >= 0 && neuGezeichnet < erwartet * 0.4;
+        anime4kVerstoesse = kommtNichtMit || verwirft ? anime4kVerstoesse + (steht ? 2 : 1) : 0;
         if (anime4kVerstoesse < 2) return;
         anime4kVerstoesse = 0;
         Anime4kShader.Stufe weiter = effekt.stufe() == Anime4kShader.Stufe.HOCH
@@ -3713,10 +3968,13 @@ final class DirektSpieler {
         kurzeAnsage(weiter == Anime4kShader.Stufe.AUS
             ? "Anime4K aus – das Gerät kam nicht hinterher" : "Anime4K auf Schnell – es ruckelte");
         Log.i("ElfixAnime4k", "Ruckeln: " + neuVerworfen + " von " + (neuVerworfen + neuGezeigt)
-            + " Bildern verworfen, weiter mit " + weiter);
+            + " Bildern verworfen, " + neuGezeichnet + " von " + erwartet + " gezeichnet, weiter mit " + weiter);
+        if (weiter == Anime4kShader.Stufe.LEICHT) {
+            einstellungen().edit().putBoolean("anime4k_hoch_zu_schwer", true).apply();
+        }
         if ("auto".equals(einstellungen().getString("anime4k", "auto"))) {
             einstellungen().edit().putString("anime4k_auto",
-                weiter == Anime4kShader.Stufe.LEICHT ? "leicht" : "aus").apply();
+                weiter ==Anime4kShader.Stufe.LEICHT ? "leicht" : "aus").apply();
         }
     }
 

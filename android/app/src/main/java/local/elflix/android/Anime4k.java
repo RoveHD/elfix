@@ -86,6 +86,15 @@ final class Anime4k {
         private volatile int ausgangHoehe;
         /** Vom GL-Faden gerufen, wenn sich Groessen oder Moeglichkeit aendern. */
         private final Runnable beiAenderung;
+        /**
+         * Wie viele Bilder die Kette fertig gezeichnet hat. Der Decoder zaehlt
+         * ein Bild schon als gezeigt, wenn er es an die Kette abgibt - ob die
+         * Kette hinterherkommt, sieht nur sie selbst (Fire TV, 6.12.2026).
+         */
+        private final java.util.concurrent.atomic.AtomicLong gezeichnet =
+            new java.util.concurrent.atomic.AtomicLong();
+
+        long gezeichnet() { return gezeichnet.get(); }
 
         Effekt(Anime4kShader.Stufe stufe, boolean an, int zielBreite, int zielHoehe, Runnable beiAenderung) {
             this.start = stufe;
@@ -101,6 +110,9 @@ final class Anime4k {
 
         /** Die Stufe fuer eingeschaltetes Anime4K, auch wenn es gerade aus ist. */
         Anime4kShader.Stufe gewaehlt() { return stufe; }
+
+        /** Mit dieser Stufe wurde die Kette gebaut (sie legt die Ausgabegroesse fest). */
+        Anime4kShader.Stufe startStufe() { return start; }
 
         void stufe(Anime4kShader.Stufe neu) { stufe = neu; }
 
@@ -269,6 +281,7 @@ final class Anime4k {
                 ausgabe.bindAttributesAndUniforms();
                 GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
                 GlUtil.checkGlError();
+                effekt.gezeichnet.incrementAndGet();
             } catch (GlUtil.GlException fehler) {
                 throw new VideoFrameProcessingException(fehler, presentationTimeUs);
             }

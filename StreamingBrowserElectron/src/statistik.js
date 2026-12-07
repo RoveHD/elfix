@@ -234,6 +234,36 @@ function sitzungLohnt(sitzung) {
 //
 // Der Rueckfall bleibt fuer Saetze ohne Titel: erst die Kennung des Favoriten,
 // dann die Adresse.
+// Ob eine Wiederholungs-Sitzung als "noch einmal gesehen" zaehlt.
+//
+// Gezaehlt wurde frueher jede Sitzung mit dem Merkmal - auch ein Hineinklicken
+// von null Sekunden, ein Anspielen von zwei Minuten und dieselbe Folge, die
+// nach einer Pause als zweite Sitzung weiterlief. An der echten Ablage stand
+// so "Code Geass: 21x noch einmal gesehen" (7.12.2026): gemeint waren 21
+// Sitzungen mit einzelnen Folgen, darunter eine leere und eine angespielte.
+//
+// Jetzt zaehlt ein Wiedersehen, wenn mindestens die Haelfte der Folge lief
+// (ohne bekannte Laufzeit: zehn Minuten), und dieselbe Folge innerhalb von
+// zwoelf Stunden nur einmal. Rekonstruierte Saetze kennen keine Zeit - sie
+// beschreiben ein ganzes Ansehen und zaehlen.
+const WIEDERHOLUNG_ABSTAND_MS = 12 * 60 * 60 * 1000;
+function wiederholungZaehlt(sitzung, zeit, vorige) {
+  if (Number.isFinite(vorige) && Math.abs(zeit - vorige) < WIEDERHOLUNG_ABSTAND_MS) return false;
+  if (sitzung?.qualitaet === REKONSTRUIERT) return true;
+  const laufzeit = zahl(sitzung?.laufzeit);
+  const gesehen = zahl(sitzung?.sekunden);
+  return laufzeit > 0 ? gesehen >= laufzeit * 0.5 : gesehen >= 600;
+}
+
+// "19 Folgen" bei einer Serie, "2x" bei einem Film. Bei einer Serie zaehlt
+// jede Folge einzeln - "19x noch einmal gesehen" las sich wie neunzehnmal die
+// ganze Serie.
+function wiederholtText(eintrag) {
+  const anzahl = zahl(eintrag?.wiederholungen);
+  if (eintrag?.gattung === "film") return `${anzahl}×`;
+  return `${anzahl} ${anzahl === 1 ? "Folge" : "Folgen"}`;
+}
+
 function folgenKennung(sitzung) {
   const schluessel = taste.titelSchluessel(sitzung?.titel);
   if (schluessel) return `${schluessel}|${zahl(sitzung?.season)}|${zahl(sitzung?.episode)}`;
@@ -543,6 +573,10 @@ function auswerten(sitzungen, optionen = {}) {
   // durchgeschaute Lieblingsserie sein oder dreissig einzelne Folgen aus
   // dreissig Serien. Ohne die zweite Zahl ist die erste nicht zu lesen.
   const wiederholteTitel = new Set();
+  // Wann eine Folge zuletzt als Wiederholung gezaehlt wurde. Eine Folge, die
+  // ueber zwei Sitzungen lief (Pause, Neustart, Geraetewechsel), ist ein
+  // einziges Wiedersehen und nicht zwei.
+  const zuletztWiederholt = new Map();
 
   // Welche Folgen schon gezaehlt wurden. Eine Folge zaehlt einmal - egal, ob sie
   // ueber zwei Sitzungen lief, ueber zwei Abende oder ueber zwei Geraete. Fuer
@@ -595,10 +629,15 @@ function auswerten(sitzungen, optionen = {}) {
 
     // Ein zweites Anschauen ist keine zweite Folge, sondern eine Wiederholung -
     // sonst stuenden am Ende mehr Folgen da, als es gibt.
+    const wiederholtGezaehlt = sitzung.wiederholung
+      && wiederholungZaehlt(sitzung, zeit, zuletztWiederholt.get(kennung));
     if (sitzung.wiederholung) {
-      wiederholungen += 1;
-      const wiederholt = titelKennung(sitzung);
-      if (wiederholt) wiederholteTitel.add(wiederholt);
+      if (wiederholtGezaehlt) {
+        zuletztWiederholt.set(kennung, zeit);
+        wiederholungen += 1;
+        const wiederholt = titelKennung(sitzung);
+        if (wiederholt) wiederholteTitel.add(wiederholt);
+      }
     } else {
       folgenSchluessel.add(kennung);
     }
@@ -625,7 +664,7 @@ function auswerten(sitzungen, optionen = {}) {
     };
     titelStand.sekunden += eigene;
     titelStand.folgen += neueFolge ? 1 : 0;
-    titelStand.wiederholungen += sitzung.wiederholung ? 1 : 0;
+    titelStand.wiederholungen += wiederholtGezaehlt ? 1 : 0;
     if (!titelStand.bild && info.bild) titelStand.bild = info.bild;
     titel.set(name, titelStand);
 
@@ -733,7 +772,8 @@ function auswerten(sitzungen, optionen = {}) {
     serien: bestenliste(new Map([...titel].filter(([, wert]) => wert.gattung !== "film")), "sekunden", 5),
     filme: bestenliste(new Map([...titel].filter(([, wert]) => wert.gattung === "film")), "sekunden", 5),
     videos: videoAuswerten(videositzungen, titelInfo),
-    wiederholteste: bestenliste(titel, "wiederholungen", 3).filter((eintrag) => eintrag.wiederholungen > 0),
+    wiederholteste: bestenliste(titel, "wiederholungen", 3).filter((eintrag) => eintrag.wiederholungen > 0)
+      .map((eintrag) => ({ ...eintrag, wiederholtText: wiederholtText(eintrag) })),
     verlauf: [...jeTag.values()].sort((links, rechts) => links.tag.localeCompare(rechts.tag))
   };
 }

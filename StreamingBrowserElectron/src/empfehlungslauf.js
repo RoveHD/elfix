@@ -304,7 +304,12 @@ function erstellen(umgebung) {
   // Skip-Daten brauchen IDs, keine neue Titelsuche beim Streamstart. Vorhandene
   // Anbieter- und Metadatencaches haben Vorrang; nur fehlende IDs werden ueber
   // den bestehenden, deduplizierten Metadatenclient aufgeloest.
-  async function skipKontext(name, url, optionen = {}) {
+  async function skipKontext(rohName, url, optionen = {}) {
+    // Der Fernseher reichte hier den Seitentitel der Folge durch: "Bleach ·
+    // Staffel 7 · Episode 15 Ihr Name ist Nel! ...". Damit fand die Suche nie
+    // einen Anime - keine Kennung, keine Segmente, kein Intro-Knopf (Fire TV,
+    // 6.12.2026). Gesucht wird mit dem Serientitel.
+    const name = cleanBaseMediaTitle(String(rohName || ""), url) || String(rohName || "");
     const kind = candidateMediaType(url);
     if (!kind) return null;
     const film = isExplicitFilmUrl(url);

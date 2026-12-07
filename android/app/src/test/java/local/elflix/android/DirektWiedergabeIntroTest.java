@@ -38,6 +38,18 @@ public class DirektWiedergabeIntroTest {
     }
 
     @Test
+    public void laufendeStaffelMitFolgenadresseZaehltAlsStaffelseite() throws Exception {
+        // So steht die offene Staffel in der Liste einer Folgenseite (Bleach S7E15, 6.12.2026).
+        JSONArray staffeln = new JSONArray("[{\"staffel\":6,\"url\":\"https://aniworld.to/anime/bleach/staffel-6\"},"
+            + "{\"staffel\":7,\"url\":\"https://aniworld.to/anime/bleach/staffel-7/episode-15#\"}]");
+        String episode = "https://aniworld.to/anime/bleach/staffel-7/episode-15";
+        assertEquals("https://aniworld.to/anime/bleach/staffel-7",
+            DirektWiedergabe.introStaffelUrl(staffeln, 7, episode));
+        assertEquals("https://aniworld.to/anime/bleach/staffel-6",
+            DirektWiedergabe.introStaffelUrl(staffeln, 6, episode));
+    }
+
+    @Test
     public void stopptBeimGesamtumfangOhneSpaetereCouriStaffelnZuLesen() {
         int summe = 0;
         int[] folgen = { 51, 51, 52, 16, 12 };

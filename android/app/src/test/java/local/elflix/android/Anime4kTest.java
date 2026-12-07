@@ -127,4 +127,20 @@ public class Anime4kTest {
                 throw new UnsupportedOperationException(methode.getName());
             });
     }
+
+    /** Fire TV Stick (6.12.2026): "Qualität" liess den Decoder aufgeben, "auto" baute die Kette trotzdem. */
+    @Test
+    public void schwachesGeraetRechnetAutoGarNichtUndVersuchtDieWahl() {
+        Anime4kShader.Stufe hoch = Anime4kShader.Stufe.HOCH;
+        Anime4kShader.Stufe leicht = Anime4kShader.Stufe.LEICHT;
+        Anime4kShader.Stufe aus = Anime4kShader.Stufe.AUS;
+        assertEquals(aus, DirektSpieler.anime4kFuerGeraet(leicht, true, true));
+        // Ausdruecklich gewaehlt wird versucht; der Player stuft live herunter.
+        assertEquals(hoch, DirektSpieler.anime4kFuerGeraet(hoch, true, false));
+        assertEquals(leicht, DirektSpieler.anime4kFuerGeraet(leicht, true, false));
+        assertEquals(aus, DirektSpieler.anime4kFuerGeraet(aus, true, false));
+        // Starke Geraete bleiben, wie sie waren.
+        assertEquals(hoch, DirektSpieler.anime4kFuerGeraet(hoch, false, true));
+        assertEquals(leicht, DirektSpieler.anime4kFuerGeraet(leicht, false, true));
+    }
 }

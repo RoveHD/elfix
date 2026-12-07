@@ -575,6 +575,7 @@ public final class Bilder {
         try {
             if (adresse.startsWith("data:")) return ausDatenAdresse(adresse, breite, hoehe);
             if (!adresse.startsWith("http")) return null;
+            adresse = lesbareAdresse(adresse);
 
             File datei = ablage(context, adresse);
             if (datei.isFile() && datei.length() > 0) {
@@ -606,7 +607,10 @@ public final class Bilder {
             verbindung.setConnectTimeout(TIMEOUT_MS);
             verbindung.setReadTimeout(TIMEOUT_MS);
             verbindung.setInstanceFollowRedirects(true);
-            verbindung.setRequestProperty("Accept", "image/avif,image/webp,image/*,*/*;q=0.8");
+            // Kein AVIF: BitmapFactory liest es erst ab Android 12, der Fire TV
+            // Stick hat Android 9. AniWorld/S.to liefern ohne Formatangabe
+            // aber genau das - siehe lesbareAdresse.
+            verbindung.setRequestProperty("Accept", "image/webp,image/jpeg,image/png,image/*;q=0.8");
             verbindung.setRequestProperty("User-Agent", AGENT);
             // Manche Anbieter geben ihre Bilder nur an ihre eigene Seite
             // heraus. Der Verweis auf den eigenen Wirt ist das, was ein
@@ -631,6 +635,36 @@ public final class Bilder {
             }
         } finally {
             if (verbindung != null) verbindung.disconnect();
+        }
+    }
+
+    /**
+     * Bildadressen der S.to-Plattform (S.to, seit 11/2026 auch AniWorld) in
+     * eine Form bringen, die dieses Geraet lesen kann.
+     *
+     * <p>Gemessen am 6.12.2026: {@code /media/images/channel/desktop/<name>}
+     * ohne Angabe liefert AVIF, mit {@code ?format=avif} ebenso - beides kann
+     * Android 9 nicht dekodieren, die Karte blieb leer. Mit {@code format=jpg}
+     * kommt dasselbe Bild als JPEG. {@code /orig/} (so steht es in
+     * {@code og:image}) gibt es gar nicht, {@code /desktop/} schon.
+     */
+    static String lesbareAdresse(String adresse) {
+        if (adresse == null || !adresse.contains("/media/images/")) return adresse;
+        try {
+            java.net.URI uri = new java.net.URI(adresse);
+            String pfad = uri.getPath();
+            if (pfad == null || !pfad.startsWith("/media/images/")) return adresse;
+            pfad = pfad.replaceFirst("^/media/images/([a-z]+)/orig/", "/media/images/$1/desktop/");
+            String abfrage = uri.getRawQuery() == null ? "" : uri.getRawQuery();
+            if (abfrage.matches("(?i)(?:.*&)?format=(?:avif|webp)(?:&.*)?")) {
+                abfrage = abfrage.replaceAll("(?i)format=(?:avif|webp)", "format=jpg");
+            } else if (!abfrage.matches("(?i)(?:.*&)?format=[a-z]+(?:&.*)?")) {
+                abfrage = abfrage.isEmpty() ? "format=jpg" : abfrage + "&format=jpg";
+            }
+            return new java.net.URI(uri.getScheme(), uri.getRawAuthority(), pfad, null, null).toString()
+                + "?" + abfrage;
+        } catch (Exception ungueltig) {
+            return adresse;
         }
     }
 

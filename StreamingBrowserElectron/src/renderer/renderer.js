@@ -341,6 +341,27 @@ const geraeteKeyNew = document.querySelector("#geraeteKeyNew");
 const geraeteKeyCopy = document.querySelector("#geraeteKeyCopy");
 const geraeteDisconnect = document.querySelector("#geraeteDisconnect");
 const geraeteSyncNow = document.querySelector("#geraeteSyncNow");
+const hochrechnerStatus = document.querySelector("#hochrechnerStatus");
+const hochrechnerSchalter = document.querySelector("#hochrechnerSchalter");
+let hochrechnerZuletzt = null;
+
+function hochrechnerZeigen(status) {
+  hochrechnerZuletzt = status || hochrechnerZuletzt;
+  const s = hochrechnerZuletzt;
+  if (!s || !hochrechnerStatus || !hochrechnerSchalter) return;
+  hochrechnerSchalter.textContent = s.an ? "Ausschalten" : "Einschalten";
+  hochrechnerSchalter.disabled = s.zustand === "startet";
+  let text;
+  if (!s.schluessel) text = "Braucht einen Abgleich-Schlüssel – er ist zugleich der Ausweis des Fernsehers.";
+  else if (!s.an) text = "Aus. Der Fernseher rechnet selbst – auf schwachen Geräten ohne Anime4K.";
+  else if (s.zustand === "startet") text = s.fortschritt || "Startet …";
+  else if (s.zustand === "bereit") {
+    const laufend = (s.sitzungen || []).map((x) => x.titel).filter(Boolean);
+    text = `Bereit mit ${s.gpu}.` + (laufend.length ? ` Rechnet gerade: ${laufend.join(", ")}.` : " Wartet auf den Fernseher.");
+  } else if (s.zustand === "fehler") text = `Geht nicht: ${s.grund}`;
+  else text = "Aus.";
+  hochrechnerStatus.textContent = text;
+}
 const geraeteStatus = document.querySelector("#geraeteStatus");
 // Die Fernbedienung. Der Code steht nicht im Einstellungsformular: er wird
 // ueber eigene Aufrufe erzeugt und erneuert.
@@ -811,6 +832,12 @@ function bindEvents() {
   geraeteKeyCopy?.addEventListener("click", geraeteSchluesselKopieren);
   geraeteDisconnect?.addEventListener("click", geraeteTrennen);
   geraeteSyncNow?.addEventListener("click", geraeteJetztAbgleichen);
+  hochrechnerSchalter?.addEventListener("click", async () => {
+    hochrechnerSchalter.disabled = true;
+    hochrechnerZeigen(await api.setHochrechner(!hochrechnerZuletzt?.an));
+  });
+  api.onHochrechnerStatus?.(hochrechnerZeigen);
+  api.getHochrechnerStatus?.().then(hochrechnerZeigen).catch(() => {});
   geraeteKey?.addEventListener("keydown", (event) => {
     if (event.key !== "Enter") return;
     // Sonst schickt Enter das Einstellungsformular ab, statt den Schluessel zu
@@ -1614,6 +1641,68 @@ function renderSidebarProviders(enabled = providers.filter((provider) => provide
   homeSidebarProviders.replaceChildren(...enabled.map((provider) => sidebarProviderButton(provider)));
 }
 
+/*
+ * Eine Reihe Karten auf den neuen Stand bringen, ohne die Karten zu ersetzen,
+ * an denen sich nur der Fortschritt geaendert hat.
+ *
+ * Das Bestandsbild zaehlt den Fortschritt in ganzen Prozent mit. Schaut in
+ * einer Runde jemand, aendert er sich alle paar Sekunden, und bis hierher hiess
+ * das: alle Reihen der Startseite neu (7.12.2026, "Gemeinsam weiterschauen").
+ * Unsichtbar, solange die Maus woanders ist. Liegt sie auf einer Karte, kommt
+ * die neue Karte ohne Hover herein, bekommt ihn einen Augenblick spaeter und
+ * faehrt Zoom und Anheben noch einmal von vorn - die Karte springt.
+ *
+ * Verglichen wird deshalb die Karte ohne ihre Fortschrittszeilen. Ist das
+ * Geruest gleich, bleibt die alte Karte stehen und bekommt nur Balken und Zeit
+ * der neuen. Alles andere - neue Folge, anderes Bild, andere Reihenfolge -
+ * ersetzt die Karte wie bisher.
+ */
+const KARTEN_FORTSCHRITT = ".media-progress, .media-progress-detail, .media-progress-live";
+
+function kartenGeruest(karte) {
+  const kopie = karte.cloneNode(true);
+  kopie.querySelectorAll(KARTEN_FORTSCHRITT).forEach((teil) => teil.remove());
+  return kopie.outerHTML;
+}
+
+function fortschrittUebernehmen(alt, neu) {
+  const alteTeile = [...alt.querySelectorAll(KARTEN_FORTSCHRITT)];
+  const neueTeile = [...neu.querySelectorAll(KARTEN_FORTSCHRITT)];
+  if (alteTeile.length === neueTeile.length) {
+    alteTeile.forEach((teil, stelle) => {
+      if (teil.outerHTML !== neueTeile[stelle].outerHTML) teil.replaceWith(neueTeile[stelle]);
+    });
+    return;
+  }
+  // Die Live-Zeile kam hinzu oder fiel weg: alle Teile an derselben Stelle neu.
+  const anker = alteTeile.length
+    ? alteTeile[alteTeile.length - 1].nextSibling
+    : alt.querySelector(":scope > .favorite-menu");
+  const eltern = alteTeile[0]?.parentNode || alt;
+  alteTeile.forEach((teil) => teil.remove());
+  for (const teil of neueTeile) eltern.insertBefore(teil, anker && anker.parentNode === eltern ? anker : null);
+}
+
+function kartenAbgleichen(kasten, neue) {
+  const alte = [...kasten.children];
+  neue.forEach((karte) => { karte.dataset.geruest = kartenGeruest(karte); });
+  if (!alte.length || !neue.length) {
+    kasten.replaceChildren(...neue);
+    return;
+  }
+  neue.forEach((karte, stelle) => {
+    const alt = alte[stelle];
+    if (!alt) {
+      kasten.append(karte);
+    } else if (alt.dataset.geruest && alt.dataset.geruest === karte.dataset.geruest) {
+      fortschrittUebernehmen(alt, karte);
+    } else {
+      alt.replaceWith(karte);
+    }
+  });
+  alte.slice(neue.length).forEach((karte) => karte.remove());
+}
+
 function renderHome() {
   if (!homeView || !homeHero || !homeFavorites) return;
   const enabled = providers.filter((provider) => provider.enabled !== false);
@@ -1684,9 +1773,9 @@ function renderHome() {
   const reiheFuellen = (reihe, kasten, eintraege, sichtbar) => {
     reihe?.classList.toggle("is-hidden", !sichtbar);
     if (!kasten) return;
-    kasten.replaceChildren(...(sichtbar
+    kartenAbgleichen(kasten, sichtbar
       ? eintraege.map((favorite) => favoriteCard(favorite, false, kartenOptionen))
-      : []));
+      : []);
   };
 
   reiheFuellen(favoritesHomeRow, homeFavorites, privateItems,
@@ -4166,7 +4255,7 @@ function reviewAbschnitte(daten) {
     kacheln.append(reviewKachel(daten.folgenJeTag, "Folgen je Schautag"));
   }
   if (daten.wiederholungen > 0) {
-    kacheln.append(reviewKachel(daten.wiederholungen, "Wiederholungen"));
+    kacheln.append(reviewKachel(daten.wiederholungen, "Wiederholungen", "Folgen oder Filme noch einmal gesehen"));
     // Die zweite Zahl daneben, weil die erste allein nicht zu lesen ist:
     // dreissig Wiederholungen sind eine durchgeschaute Lieblingsserie oder
     // dreissig einzelne Folgen aus dreissig Serien.
@@ -4366,7 +4455,7 @@ function reviewTitelliste(ueberschrift, eintraege, zeitBekannt, schluessel = "se
     meta.textContent = eintrag.anbieter || "";
     const wert = document.createElement("small");
     if (schluessel === "wiederholungen") {
-      wert.textContent = `${eintrag.wiederholungen}×`;
+      wert.textContent = eintrag.wiederholtText || `${eintrag.wiederholungen}×`;
     } else {
       wert.textContent = zeitBekannt && eintrag.sekunden > 0
         ? reviewDauer(eintrag.sekunden)
@@ -4914,8 +5003,8 @@ function wrappedBauen(daten, jahr) {
       wrappedText("wrapped-lead", "Das kam dir bekannt vor …"),
       wrappedText("wrapped-title", oft.titel),
       wrappedText("wrapped-sub", daten.wiederholteTitel > 1
-        ? `${oft.wiederholungen}× noch einmal gesehen — einer von ${daten.wiederholteTitel} Titeln, zu denen du zurückgekehrt bist.`
-        : `${oft.wiederholungen}× noch einmal gesehen.`)
+        ? `${oft.wiederholtText || `${oft.wiederholungen}×`} noch einmal gesehen — einer von ${daten.wiederholteTitel} Titeln, zu denen du zurückgekehrt bist.`
+        : `${oft.wiederholtText || `${oft.wiederholungen}×`} noch einmal gesehen.`)
     ], wrappedMusikQuelle(oft)));
   }
 

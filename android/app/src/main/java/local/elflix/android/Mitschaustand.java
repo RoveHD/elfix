@@ -192,7 +192,7 @@ public final class Mitschaustand {
 
     /** "12:04 / 24:10" - oder nur die Stelle, solange die Laufzeit unbekannt ist. */
     public static String standText(double stelle, double dauer) {
-        if (dauer > 0) return uhrzeit(stelle) + " / " + uhrzeit(dauer);
+        if (dauer > 0) return uhrzeit(stelle) + "\u00a0/\u00a0" + uhrzeit(dauer);
         return uhrzeit(stelle);
     }
 

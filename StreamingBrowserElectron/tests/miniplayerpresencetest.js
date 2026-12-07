@@ -102,7 +102,7 @@ for (const name of [
   "watchpartySerienSchluessel", "watchpartyEintrag", "liveMerker", "watchpartyLiveAktiv", "aktiverWatchpartyRaum",
   "watchpartyRaeumeForUrl", "watchpartyRaumForUrl", "watchpartySerieForUrl",
   "watchpartyLiveKeyForUrl", "pushWatchpartyLiveState", "sendActiveState",
-  "spielerMiniBehalten", "werkbankNachMiniZurueck", "spielerLageSetzen",
+  "spielerMiniBehalten", "werkbankNachMiniZurueck", "spielerLageSetzen", "spielerVerdeckt",
   "enterHomeMode", "vomSpieler",
   "spielerRunde", "spielerRundenEinstellung", "watchpartySitzungFuer",
   "meldeWatchpartyStandAusSpieler"

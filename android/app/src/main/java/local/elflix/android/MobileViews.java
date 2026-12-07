@@ -525,7 +525,10 @@ final class MobileViews {
             shape(context, Theme.SURFACE_ELEVATED, CARD_RADIUS, Theme.BORDER, 1),
             shape(context, Theme.SURFACE_PRESSED, CARD_RADIUS, Theme.PRIMARY, 1));
 
-        FrameLayout poster = poster(context, provider, title, bildUrl, prozent, 68, 92, 22, 4);
+        // Der Fortschritt steht in der Textspalte als eigener Balken mit Zahl -
+        // auf dem 68 dp schmalen Bild war er ein Strich von 4 dp, den man in der
+        // Liste "Weiterschauen" schlicht nicht sah. Doppelt soll er nicht stehen.
+        FrameLayout poster = poster(context, provider, title, bildUrl, 0, 68, 92, 22, 4);
 
         LinearLayout.LayoutParams posterParams = new LinearLayout.LayoutParams(dp(context, 68), dp(context, 92));
         posterParams.rightMargin = dp(context, 12);
@@ -554,6 +557,13 @@ final class MobileViews {
             episode.setEllipsize(TextUtils.TruncateAt.END);
             episode.setPadding(0, dp(context, 3), 0, 0);
             text.addView(episode);
+        }
+
+        if (prozent > 0) {
+            LinearLayout.LayoutParams balkenRand = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            balkenRand.topMargin = dp(context, 8);
+            text.addView(fortschrittsBalken(context, prozent, true), balkenRand);
         }
 
         LinearLayout footer = new LinearLayout(context);

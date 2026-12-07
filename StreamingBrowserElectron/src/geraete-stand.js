@@ -273,7 +273,10 @@ function uebernehmen(stand, umgebung = {}) {
   if (stand.lastWatchedAt) lokal.lastWatchedAt = stand.lastWatchedAt;
   // Ein Titelbild nur, wo hier keines ist: das eigene Bild bleibt ohnehin
   // draussen, und ein Anbieterbild ist besser als gar keines.
-  if (!lokal.thumbnail && stand.thumbnail) lokal.thumbnail = stand.thumbnail;
+  // Ein totes Bild (alte AniWorld-Cover) zaehlt wie keines - sonst kaeme das
+  // am anderen Geraet reparierte nie hier an.
+  if ((!lokal.thumbnail || fortschritt.titelbildTot(lokal.thumbnail))
+    && stand.thumbnail && !fortschritt.titelbildTot(stand.thumbnail)) lokal.thumbnail = stand.thumbnail;
 
   return {
     stand: schluesselModul.stand({ ...lokal, key }),

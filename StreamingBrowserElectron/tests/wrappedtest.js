@@ -243,10 +243,10 @@ function bilanz(zusatz = {}) {
     "eine Seite \"0 Rewatches\" waere eine Seite zu viel");
   const mitRewatch = seitenBauen(bilanz({
     wiederholungen: 3,
-    wiederholteste: [{ titel: "Demon Slayer", wiederholungen: 3, bild: "p.jpg", folgen: 12, sekunden: 100 }]
+    wiederholteste: [{ titel: "Demon Slayer", wiederholungen: 3, wiederholtText: "3 Folgen", bild: "p.jpg", folgen: 12, sekunden: 100 }]
   }), 2027);
   pruefe("Mit Wiederholungen kommt sie dazu",
-    mitRewatch.arten.includes("is-rewatch") && /3× noch einmal/.test(mitRewatch.text));
+    mitRewatch.arten.includes("is-rewatch") && /3 Folgen noch einmal/.test(mitRewatch.text));
 }
 
 {

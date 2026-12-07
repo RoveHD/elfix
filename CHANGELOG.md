@@ -3,6 +3,46 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.0.86 — 7. Dezember 2026
+
+2.0.85 wurde nie ausgeliefert (der Build scheiterte an der
+Abhängigkeitsprüfung). Alles aus 2.0.85 kommt mit dieser Version.
+
+- Anime in voller Anime4K-Qualität auf dem Fernseher: Der PC, der im
+  Geräteabgleich verbunden ist, rechnet Anime für den Fire TV hoch
+  (Einstellungen → Meine Geräte → „Anime für den Fernseher hochrechnen“).
+  Er muss eingeschaltet und im selben Netz sein. Gebaut für NVIDIA, AMD und
+  Intel, getestet auf NVIDIA. ffmpeg wird beim ersten Einschalten geladen und
+  geprüft. Für die Firewall-Freigabe fragt Windows einmal nach
+  Administratorrechten. Ohne PC spielt der Fernseher wie bisher.
+- Fernseher: Intro und Rückblick überspringen funktioniert wieder. Der Knopf
+  „Intro überspringen · OK“ erscheint unten links, OK springt. Ab der zweiten
+  Folge greift der Sprung sofort.
+- Fernseher: Anime4K ruckelt auf schwachen Geräten nicht mehr. „Automatisch“
+  bleibt dort aus, und ein zu schwerer Modus schaltet sich stufenweise
+  zurück.
+- AniWorld-Bilder laden wieder, am PC und auf Android. Die alten Cover-Adressen
+  gibt es nicht mehr, sie werden ersetzt.
+- Die Übersicht einer Serie zeigt die richtige Staffel.
+- Rückblick: „21× noch einmal gesehen“ war falsch. Gezählt wurden
+  Sitzungen, auch leere und angespielte. Jetzt zählt eine wiedergesehene
+  Folge, wenn mindestens die Hälfte lief, und bei Serien heißt es „19 Folgen“
+  statt „19×“.
+- Der eigene Player lag über dem Rückblick und den Einstellungen, wenn man sie
+  bei laufender Folge öffnete. Jetzt tritt er zurück und kommt beim
+  Schließen wieder.
+- Startseite: Die Karten in „Gemeinsam weiterschauen“ und „Weiterschauen“
+  springen nicht mehr, wenn die Maus darauf liegt und in der Runde jemand
+  schaut. Der Fortschritt wird in der Karte nachgezogen, statt sie neu zu
+  bauen.
+- Android: Die Watchparty-Seite zeigt die laufenden Titel oben. Der Sprachchat
+  steht unten als ein kompakter Kasten mit einer Zeile je Raum.
+- Android: „Weiterschauen“ und der Verlauf zeigen den Fortschritt als Balken
+  mit Prozentzahl.
+- Android: Zeitangaben wie „12:04 / 24:10“ brechen nicht mehr mitten um, und
+  der letzte Absturzbericht steht nur noch beim ersten Start danach im
+  Protokoll.
+
 ## 2.0.85 — 5. Dezember 2026
 
 - Filler-Folgen überspringen (Einstellungen → Wiedergabe, von Haus aus aus):

@@ -148,6 +148,20 @@ function watchpartyKonto(schluessel) {
   return abgeleitet ? eintragId(abgeleitet, "watchparty-konto") : "";
 }
 
+/**
+ * Der Ausweis fuer den Hochrechner im Heimnetz.
+ *
+ * Der Rechner rechnet Anime fuer den Fernseher mit Anime4K hoch und liefert
+ * das Ergebnis per HTTP im eigenen Netz aus. Zugang hat nur, wer denselben
+ * Geraeteschluessel kennt - also ein Geraet aus demselben Abgleich. Ein
+ * eigener Teilschluessel, damit der Ausweis nichts ueber Raum oder Chiffre des
+ * Abgleichs verraet, falls ihn jemand im WLAN mitliest.
+ */
+function hochrechnerZugang(schluessel) {
+  const zugang = teilschluessel(schluessel, "hochrechner", 32);
+  return zugang ? zugang.toString("hex") : "";
+}
+
 // --- Verschluesseln ---------------------------------------------------------
 
 function verschluesseln(abgeleitet, wert) {
@@ -264,6 +278,7 @@ module.exports = {
   ableiten,
   eintragId,
   watchpartyKonto,
+  hochrechnerZugang,
   verschluesseln,
   entschluesseln,
   stand,

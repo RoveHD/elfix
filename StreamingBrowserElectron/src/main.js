@@ -55,6 +55,7 @@ const startfreigabe = require("./startfreigabe");
 const { Geraeteabgleich, SITZUNG_PRAEFIX } = require("./geraete");
 const geraeteSchluessel = require("./geraete-schluessel");
 const geraeteStand = require("./geraete-stand");
+const { Hochrechner } = require("./hochrechner-dienst");
 // Die beste Bildstufe beim Hoster. Eigenes Modul, damit die Auswahl gegen
 // nachgebaute Stufenlisten pruefbar bleibt statt nur als Zeichenkette zu reisen.
 const voeQualitaet = require("./voe-qualitaet");
@@ -305,6 +306,7 @@ const WATCHPARTY_FILE = path.join(DATA_DIR, "watchparty.json");
 // Ohne ihn faengt jeder Start von vorn an und meldet den ganzen Bestand noch
 // einmal - richtig waere das Ergebnis trotzdem, aber es waere viel Laerm.
 const GERAETE_FILE = path.join(DATA_DIR, "geraete.json");
+const HOCHRECHNER_DIR = path.join(DATA_DIR, "hochrechner");
 // Die gelernten Intro-Marken. Eigene Datei: sie gehoeren keinem Eintrag der
 // Watchlist, sondern einer Serie - und die kann in der Watchlist stehen oder
 // auch nicht.
@@ -582,6 +584,7 @@ app.whenReady().then(async () => {
   geraete.ablageSetzen(loadGeraeteSpiegel());
   syncGeraete();
   syncFern();
+  syncHochrechner();
   // Die Leiste lebt davon, dass jeder laufend sagt, wo er steht.
   setInterval(() => { meldeWatchpartyStand().catch(() => {}); }, WATCHPARTY_STAND_INTERVALL_MS).unref?.();
   // Die Notbremse der YouTube-Watchparty. Sie laeuft immer mit und steigt
@@ -684,6 +687,8 @@ app.on("before-quit", () => {
   // Dasselbe fuer die laufende Wiedergabe: ohne das fehlte die letzte Folge
   // eines Abends in der Bilanz, weil sie nie geschlossen wurde.
   sitzungenSchliessen();
+  // Kein ffmpeg darf die App ueberleben und weiter die Grafikkarte belegen.
+  hochrechner?.ausschalten().catch(() => {});
 });
 
 app.on("window-all-closed", () => {
@@ -3063,6 +3068,7 @@ ipcMain.handle("settings:save", (_event, nextSettings) => {
   syncWatchparty();
   spielerSpoilerAktualisieren();
   syncGeraete();
+  syncHochrechner();
   syncFern();
   return publicSettings(settings);
 });
@@ -3088,6 +3094,7 @@ ipcMain.handle("geraete:schluessel-erzeugen", () => {
   settings.geraete = { enabled: true, key: schluessel };
   saveSettings();
   syncGeraete();
+  syncHochrechner();
   meldeEinstellungen();
   return { key: geraeteSchluessel.anzeigen(schluessel), status: geraete.status() };
 });
@@ -3101,6 +3108,7 @@ ipcMain.handle("geraete:schluessel-setzen", (_event, wert) => {
   settings.geraete = { enabled: true, key: schluessel };
   saveSettings();
   syncGeraete();
+  syncHochrechner();
   meldeEinstellungen();
   return { ok: true, key: geraeteSchluessel.anzeigen(schluessel), status: geraete.status() };
 });
@@ -3113,6 +3121,7 @@ ipcMain.handle("geraete:trennen", () => {
   settings.geraete = { enabled: false, key: "" };
   saveSettings();
   syncGeraete();
+  syncHochrechner();
   meldeEinstellungen();
   return geraete.status();
 });
@@ -5258,6 +5267,19 @@ function setOverlayOpen(reason, isOpen) {
   } else {
     restoreActiveViewAfterOverlay();
   }
+  // Der eigene Player ist keine Anbieteransicht und haengt deshalb nicht an
+  // activeView - er wird eigens zu- und wieder aufgedeckt.
+  spielerLageSetzen();
+}
+
+// Was ueber dem eigenen Player liegen muss. Bis 2.0.85 verbarg eine
+// Ueberlagerung nur die Anbieteransicht: wer bei laufender Folge den
+// Rueckblick oeffnete, sah dessen Fortschrittsstriche und das Schliessen-Kreuz
+// um einen Player herum, der mitten darauf lag (7.12.2026). "shell" steht
+// nicht dabei - das ist der Bild-im-Bild-Betrieb, und dort ist der Player
+// ohnehin klein.
+function spielerVerdeckt() {
+  return overlayReasons.has("settings") || overlayReasons.has("wrapped");
 }
 
 function pauseActivePlayback(mute) {
@@ -6756,11 +6778,13 @@ async function repairStalledSeriesFavorites() {
 // Ein verworfenes Vorschaubild soll nicht bis zum naechsten Seitenbesuch fehlen.
 async function refreshMissingThumbnails() {
   const ohneBild = favorites
-    .filter((favorite) => !favorite.thumbnail)
+    // Ein totes Bild ist keines (fortschritt.titelbildTot).
+    .filter((favorite) => !favorite.thumbnail || fortschritt.titelbildTot(favorite.thumbnail))
     .sort((links, rechts) => (
       Date.parse(rechts.lastWatchedAt || rechts.openedAt || 0) - Date.parse(links.lastWatchedAt || links.openedAt || 0)
     ))
-    .slice(0, 12);
+    // 30 statt 12: nach dem AniWorld-Umzug waren 58 Bilder tot.
+    .slice(0, 30);
   for (const favorite of ohneBild) {
     const provider = enabledProviders().find((item) => item.id === favorite.providerId)
       || enabledProviders().find((item) => item.name === favorite.providerName);
@@ -8055,6 +8079,53 @@ const geraete = new Geraeteabgleich({
 function geraeteSettings() {
   return settings.geraete || {};
 }
+
+/*
+ * Der Hochrechner: rechnet Anime fuer den Fernseher mit Anime4K hoch
+ * (hochrechner.js, hochrechner-dienst.js). Laeuft nur mit Geraeteschluessel -
+ * der ist zugleich der Ausweis des Fernsehers.
+ */
+let hochrechner = null;
+let hochrechnerLauf = Promise.resolve();
+
+function hochrechnerZugang() {
+  const key = settings.geraete?.enabled ? settings.geraete.key : "";
+  return key ? geraeteSchluessel.hochrechnerZugang(key) : "";
+}
+
+function hochrechnerMelden(text = "") {
+  const status = { ...(hochrechner ? hochrechner.status() : { zustand: "aus", grund: "" }),
+    an: settings.hochrechner?.enabled === true, fortschritt: text, schluessel: Boolean(hochrechnerZugang()) };
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("hochrechner:status", status);
+  return status;
+}
+
+function syncHochrechner() {
+  hochrechnerLauf = hochrechnerLauf.then(async () => {
+    const soll = settings.hochrechner?.enabled === true && Boolean(hochrechnerZugang());
+    if (!soll) {
+      if (hochrechner) await hochrechner.ausschalten();
+      hochrechnerMelden();
+      return;
+    }
+    if (!hochrechner) {
+      hochrechner = new Hochrechner({ ordner: HOCHRECHNER_DIR, zugang: hochrechnerZugang,
+        log: (text) => console.log(text), programm: app.isPackaged ? process.execPath : "" });
+    }
+    if (hochrechner.status().zustand === "bereit") { hochrechnerMelden(); return; }
+    await hochrechner.einschalten((text) => hochrechnerMelden(text));
+    hochrechnerMelden();
+  }).catch((fehler) => console.warn("[ELFIX HOCHRECHNER]", fehler?.message || fehler));
+  return hochrechnerLauf;
+}
+
+ipcMain.handle("hochrechner:status", () => hochrechnerMelden());
+ipcMain.handle("hochrechner:schalten", async (_event, an) => {
+  settings.hochrechner = { enabled: Boolean(an) };
+  saveSettings();
+  await syncHochrechner();
+  return hochrechnerMelden();
+});
 
 function syncGeraete() {
   const konfiguration = geraeteSettings();
@@ -11692,8 +11763,8 @@ async function spielerBeimMinimieren() {
 /** Der Platz des Players - derselbe wie der der Anbieteransicht. */
 function spielerLageSetzen() {
   if (!spielerView || !mainWindow || mainWindow.isDestroyed()) return;
-  spielerView.setVisible(!spielerMiniAktiv);
-  if (spielerMiniAktiv) return;
+  spielerView.setVisible(!spielerMiniAktiv && !spielerVerdeckt());
+  if (spielerMiniAktiv || spielerVerdeckt()) return;
   const size = mainWindow.getContentSize();
   if (isContentFullscreen) {
     spielerView.setBounds({ x: 0, y: 0, width: size[0], height: size[1] });
@@ -17639,7 +17710,14 @@ function isAniWorldArtworkUrl(value) {
     const href = url.href.toLowerCase();
     if (!isAniWorldHost(url.hostname)) return false;
     if (isRejectedAniWorldArtworkUrl(href)) return false;
-    return /\/public\/img\/cover\/[^/?#]+\.(?:jpg|jpeg|png|webp)$/i.test(url.pathname);
+    // Seit November 2026 liegt AniWorld auf der Plattform von S.to. Die alten
+    // Cover (/public/img/cover/) liefern nur noch 404 - wer sie fuer gueltig
+    // hielt, reparierte nie: 58 von 165 Eintraegen standen am 6.12.2026 so da.
+    // AVIF faellt heraus, weil der Fernseher (Android 9) es nicht lesen kann;
+    // die Seite bietet jedes Bild auch als JPEG an.
+    if (fortschritt.titelbildTot(url.href)) return false;
+    if (/[?&]format=avif/i.test(url.search)) return false;
+    return /\/media\/images\/channel\/(?:2x-)?desktop\/[^/?#]+$/i.test(url.pathname);
   } catch {
     return false;
   }
@@ -18023,6 +18101,11 @@ function normalizeSettings(raw) {
       // eingetragen, Abgleich trotzdem aus.
       return { key, enabled: Boolean(key) };
     })(),
+    // Der Hochrechner fuer den Fernseher. Ein eigener Schalter, weil er ffmpeg
+    // laedt und die Grafikkarte belegt - das soll niemand nebenbei bekommen.
+    hochrechner: {
+      enabled: (raw?.hochrechner?.enabled ?? settings?.hochrechner?.enabled) === true
+    },
     fern: {
       // Wie der Geraeteschluessel: der Code gehoert nicht ins
       // Einstellungsformular, muss aber jedes Speichern ueberstehen.

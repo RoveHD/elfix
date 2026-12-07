@@ -352,7 +352,7 @@ final class Rueckblick {
             double wert = eintrag.optDouble(schluessel, 0);
             String anzeige;
             if ("wiederholungen".equals(schluessel)) {
-                anzeige = eintrag.optInt("wiederholungen") + "×";
+                anzeige = eintrag.optString("wiederholtText", eintrag.optInt("wiederholungen") + "×");
             } else if (zeit && eintrag.optDouble("sekunden", 0) > 0) {
                 anzeige = dauer(eintrag.optDouble("sekunden"));
             } else {
@@ -535,7 +535,7 @@ final class Rueckblick {
                 zeile(context, "Das kam dir bekannt vor …", 19, Theme.TEXT_SECONDARY, false),
                 poster(context, oft.optString("titel", ""), bild(oft)),
                 zeile(context, oft.optString("titel", "—"), 26, Theme.TEXT_PRIMARY, true),
-                zeile(context, oft.optInt("wiederholungen") + "× noch einmal gesehen.",
+                zeile(context, oft.optString("wiederholtText", oft.optInt("wiederholungen") + "×") + " noch einmal gesehen.",
                     14, Theme.TEXT_SECONDARY, false))));
         }
 

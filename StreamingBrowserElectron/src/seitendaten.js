@@ -401,6 +401,16 @@ function seitenSkript() {
       return isStoChannelArtwork(href) ? href : "";
     };
     const stoInfoPanelImage = () => {
+      // Die Plattform (S.to, seit 11/2026 auch AniWorld) markiert ihr Poster
+      // selbst: series-hero__poster auf der Serienseite, series-info-card__cover
+      // auf der Folgenseite. Dort gilt es ohne Raten. Die Suche darunter hielt
+      // das Poster der Folgenseite fuer eine Empfehlung - neben der Seitenspalte
+      // steht die Hauptspalte mit "Kommentare" (Bleach S7E15, 6.12.2026).
+      for (const img of Array.from(document.querySelectorAll(
+        ".series-hero__poster img, .series-info-card__cover img"))) {
+        const href = stoChannelImageUrl(img);
+        if (href) return href;
+      }
       const nodes = Array.from(document.querySelectorAll([
         "img[src*='/media/images/channel/']",
         "img[data-src*='/media/images/channel/']",
@@ -444,7 +454,15 @@ function seitenSkript() {
         const value = url.href.toLowerCase();
         return url.hostname.toLowerCase().includes("aniworld")
           && !/(?:logo|favicon|sprite|icon|avatar|flag|placeholder|blank|transparent|loading|spinner|play|button|rating|language|login|register|facebook|twitter|og-image|social|share|default|noimage|no-image)/i.test(value)
-          && /\\/public\\/img\\/cover\\/[^/?#]+\\.(?:jpg|jpeg|png|webp)$/i.test(url.pathname);
+          // Seit November 2026 steht AniWorld auf der Plattform von S.to: die
+          // Cover heissen dort /media/images/channel/desktop/<name> (das alte
+          // /public/img/cover/ liefert nur noch 404). og:image zeigt auf
+          // /backdrop/orig/, das es ebenfalls nicht gibt - es faellt hier heraus.
+          && (/\\/public\\/img\\/cover\\/[^/?#]+\\.(?:jpg|jpeg|png|webp)$/i.test(url.pathname)
+            || /\\/media\\/images\\/channel\\/(?:2x-)?desktop\\/[^/?#]+$/i.test(url.pathname))
+          // AVIF kann der Fernseher (Android 9) nicht lesen; die Seite bietet
+          // jedes Bild auch als JPEG an.
+          && !/[?&]format=avif/i.test(url.search);
       } catch (_) {
         return false;
       }
@@ -650,7 +668,9 @@ function seitenSkript() {
         type: activeMediaType(),
         favicon: abs(icon && icon.getAttribute("href")),
         seiteUrl: location.href,
-        thumbnail: aniWorldMainImage(),
+        // Seit dem Umzug auf die S.to-Plattform (11/2026) steht das Poster
+        // genau wie dort im Infofeld; die alte Suche bleibt fuer alte Seiten.
+        thumbnail: stoInfoPanelImage() || aniWorldMainImage(),
         ...seriesBounds
       };
     }
@@ -966,13 +986,40 @@ function uebersichtSkript() {
 
     const offen = location.pathname.match(reOffeneStaffel);
     const kopf = document.querySelector("h1");
+    // Die Startseite einer Serie ("/anime/bleach") nennt keine Staffel, zeigt
+    // aber die Folgen der ersten. Ohne Staffel in der Adresse gilt deshalb die
+    // der gelesenen Folgen - sonst war 0 offen, also der Filme-Reiter, waehrend
+    // darunter Staffel 1 stand (Fire TV, 6.12.2026).
+    //
+    // Fremde Folgen gehoeren nicht in die Liste. Wer bei AniWorld einen Verlauf
+    // hat (der Fernseher hat ihn), bekommt auf jeder Staffelseite einen Kasten
+    // "zuletzt gesehen" mit Links in andere Staffeln: Bleach Staffel 8 las sich
+    // dort als 1x1, 7x12, 8x1..8x16, 17x11, 17x13, 17x50 (6.12.2026). Das
+    // verdarb die Folgenzaehlung fuer die Skip-Daten und haette das Autoplay
+    // nach 8x16 nach Staffel 17 geschickt. Es zaehlt die Staffel der Adresse,
+    // ohne eine die Staffel, die die meisten Folgen stellt.
+    const anzahlJe = new Map();
+    for (const eintrag of folgen.values()) anzahlJe.set(eintrag.staffel, (anzahlJe.get(eintrag.staffel) || 0) + 1);
+    let mehrheit = 0;
+    let mehrheitAnzahl = 0;
+    for (const [staffel, anzahl] of anzahlJe) {
+      if (anzahl > mehrheitAnzahl) { mehrheit = staffel; mehrheitAnzahl = anzahl; }
+    }
+    const ziel = offen ? Number(offen[1]) : mehrheit;
+    if (anzahlJe.size > 1 && anzahlJe.has(ziel)) {
+      for (const [schluessel, eintrag] of Array.from(folgen.entries())) {
+        if (eintrag.staffel !== ziel) folgen.delete(schluessel);
+      }
+    }
+    const gelesen = Array.from(folgen.values()).map((eintrag) => eintrag.staffel);
+    const ausFolgen = gelesen.length && gelesen.every((staffel) => staffel === gelesen[0]) ? gelesen[0] : 0;
 
     return {
       titel: String((kopf && kopf.textContent) || document.title || "").trim().slice(0, 200),
       staffeln: Array.from(staffeln.entries())
         .map((paar) => ({ staffel: paar[0], url: paar[1] }))
         .sort((a, b) => a.staffel - b.staffel),
-      offeneStaffel: offen ? Number(offen[1]) : 0,
+      offeneStaffel: offen ? Number(offen[1]) : ausFolgen,
       folgen: Array.from(folgen.values())
         .sort((a, b) => (a.staffel - b.staffel) || (a.folge - b.folge))
     };

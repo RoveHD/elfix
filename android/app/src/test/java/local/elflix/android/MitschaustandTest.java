@@ -132,7 +132,8 @@ public class MitschaustandTest {
         assertEquals("0:00", Mitschaustand.uhrzeit(0));
         assertEquals("12:04", Mitschaustand.uhrzeit(724));
         assertEquals("1:02:03", Mitschaustand.uhrzeit(3723));
-        assertEquals("12:04 / 24:10", Mitschaustand.standText(724, 1450));
+        // Geschuetzte Leerzeichen: sonst brach "12:04 /" am Zeilenende um.
+        assertEquals("12:04 / 24:10", Mitschaustand.standText(724, 1450));
         // Ohne Laufzeit nur die Stelle - eine erfundene Gesamtzeit waere
         // schlimmer als gar keine.
         assertEquals("12:04", Mitschaustand.standText(724, 0));

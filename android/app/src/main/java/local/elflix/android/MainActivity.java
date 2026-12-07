@@ -178,6 +178,8 @@ public class MainActivity extends Activity {
     private YoutubeDislikes youtubeDislikes;
     private Qualitaet qualitaet;
     private Geraete geraete;
+    /** Der Hochrechner auf dem Rechner im selben Netz (siehe Hochrechner.java). */
+    private Hochrechner hochrechner;
     private Aktualisierung aktualisierung;
     /**
      * Die ScrollView der Seite, die gerade steht.
@@ -990,7 +992,7 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         CrashReporter.install(this);
         Log.i(TAG, "Elflix start\n" + CrashReporter.environment(this));
-        String previousCrash = CrashReporter.readLastCrash(this);
+        String previousCrash = CrashReporter.readNewCrash(this);
         if (previousCrash != null) {
             Log.e(TAG, "Previous run crashed. Report:\n" + previousCrash);
         }
@@ -3650,9 +3652,30 @@ public class MainActivity extends Activity {
                 int naechste = 0;
                 for (int i = 0; i < folge.length; i++) if (folge[i].equals(wahl)) naechste = (i + 1) % folge.length;
                 android.content.SharedPreferences.Editor aenderung =
-                    getSharedPreferences("elflix_settings", MODE_PRIVATE).edit().putString("anime4k", folge[naechste]);
+                    getSharedPreferences("elflix_settings", MODE_PRIVATE).edit().putString("anime4k", folge[naechste])
+                        .remove("anime4k_hoch_zu_schwer");
                 if ("auto".equals(folge[naechste])) aenderung.remove("anime4k_auto");
                 aenderung.apply();
+                einstellungenAuffrischen();
+            });
+    }
+
+    /** Anime vom Rechner hochrechnen lassen - nur mit Geraeteabgleich. */
+    private void hochrechnerKarte(LinearLayout koerper, boolean fernseher, int luecke) {
+        lebendeKarte(koerper, fernseher, luecke, "Anime vom PC hochrechnen",
+            () -> {
+                if (!Hochrechner.erlaubt(this)) return "Aus. Anime läuft wie oben eingestellt.";
+                if (geraete == null || !geraete.eingeschaltet()) {
+                    return "Braucht den Geräteabgleich mit deinem PC – derselbe Schlüssel ist der Ausweis.";
+                }
+                String gefunden = Hochrechner.zuletztGefunden();
+                return "An: Ist dein PC an und im selben Netzwerk, rechnet er Anime mit Anime4K „Qualität“ hoch "
+                    + "(am PC unter Meine Geräte einschalten)."
+                    + (gefunden.isEmpty() ? "" : " Zuletzt gefunden: " + gefunden.replace("http://", "") + ".");
+            },
+            () -> Hochrechner.erlaubt(this) ? "Ausschalten" : "Einschalten",
+            () -> {
+                Hochrechner.erlauben(this, !Hochrechner.erlaubt(this));
                 einstellungenAuffrischen();
             });
     }
@@ -3663,15 +3686,25 @@ public class MainActivity extends Activity {
 
     private String anime4kText(boolean fernseher) {
         String wahl = anime4kWahl();
+        boolean schwach = DirektSpieler.schwachesGeraet(this);
+        android.content.SharedPreferences werte = getSharedPreferences("elflix_settings", MODE_PRIVATE);
         if ("hoch".equals(wahl)) {
-            return "Qualität: Anime wird wie am Rechner bereinigt und hochgerechnet. Braucht ein starkes Gerät.";
+            if (werte.getBoolean("anime4k_hoch_zu_schwer", false)) {
+                return "Qualität gewählt – dieses Gerät kam nicht hinterher, deshalb läuft „Schnell“. "
+                    + "Neu wählen versucht es noch einmal.";
+            }
+            return "Qualität: Anime wird wie am Rechner bereinigt und hochgerechnet. Braucht ein starkes Gerät"
+                + (schwach ? " – kommt dieses nicht mit, schaltet ELFIX nach wenigen Sekunden auf „Schnell“." : ".");
         }
         if ("leicht".equals(wahl)) {
             return "Schnell: ein kleines Netz vergrößert Anime einmal auf das Doppelte.";
         }
         if ("aus".equals(wahl)) return "Aus. Anime läuft im Originalbild.";
-        Anime4kShader.Stufe stufe = DirektSpieler.anime4kStufe(
-            getSharedPreferences("elflix_settings", MODE_PRIVATE), fernseher);
+        if (schwach) {
+            return "Automatisch: auf diesem Gerät aus – zu wenig Leistung für flüssiges Anime4K. "
+                + "„Schnell“ oder „Qualität“ lassen sich trotzdem wählen.";
+        }
+        Anime4kShader.Stufe stufe = DirektSpieler.anime4kStufe(werte, fernseher);
         String geraet = stufe == Anime4kShader.Stufe.HOCH ? "Qualität"
             : stufe == Anime4kShader.Stufe.LEICHT ? "Schnell" : "aus – das Gerät kam nicht hinterher";
         return "Automatisch: Anime wird mit Anime4K hochgerechnet, Serien und Filme bleiben unverändert. "
@@ -6862,6 +6895,7 @@ public class MainActivity extends Activity {
                 });
             introKarte(koerper, fernseher, luecke);
             anime4kKarte(koerper, fernseher, luecke);
+            hochrechnerKarte(koerper, fernseher, luecke);
             skipSegmenteKarte(koerper, fernseher, luecke);
             sponsorblockKarten(koerper, fernseher, luecke);
             youtubeDislikeKarte(koerper, fernseher, luecke);
@@ -8776,12 +8810,11 @@ public class MainActivity extends Activity {
         addSpacing(page, hinweisKarte(fernseher, watchpartyKopfzeile(), watchpartyStatustext(),
             null, null, null), MobileViews.SECTION_GAP);
 
-        for (String sprachraum : watchparty.raumcodes()) {
-            addSpacing(page, hinweisKarte(fernseher, "Sprachchat · Raum " + sprachraum,
-                "Manuell beitreten, Mikrofon zunächst aus. Am TV schauen? Öffne diesen Raum am Handy; "
-                    + "dort startet kein Video.", "Sprachchat öffnen",
-                () -> sprachchat.oeffnen(sprachraum), "tv:wp:voice:" + sprachraum), MobileViews.ITEM_GAP);
-        }
+        // Am Fernseher bleibt der Sprachchat oben - dort ist er ein Hinweis aufs
+        // Handy. Auf dem Telefon kommt er ans Ende: oben steht, was laeuft
+        // (7.12.2026: "die laufenden Titel oben"), und je Raum eine Karte mit
+        // demselben langen Satz verdraengte sie unter den Rand.
+        if (fernseher) sprachchatKarten(page, true);
 
         // Ein Platz statt der Karte selbst: er bleibt stehen, waehrend sein
         // Inhalt im Sekundentakt wechselt (siehe mitschauStandGeaendert).
@@ -8795,6 +8828,7 @@ public class MainActivity extends Activity {
                 "Öffne einen Titel und stelle ihn über das Menü in einen Raum. Erst wer beitritt, "
                     + "teilt seinen Fortschritt - von allein wird nichts geteilt.",
                 null, null, null), MobileViews.SECTION_GAP);
+            if (!fernseher) sprachchatKarten(page, false);
             tvFokusHerstellen(page);
             return;
         }
@@ -8850,7 +8884,63 @@ public class MainActivity extends Activity {
             }
             addSpacing(page, warteschlangenKarte(fernseher, raum), MobileViews.ITEM_GAP);
         }
+        if (!fernseher) sprachchatKarten(page, false);
         tvFokusHerstellen(page);
+    }
+
+    /**
+     * Der Sprachchat je Raum.
+     *
+     * <p>Am Fernseher die bisherige Karte mit Hinweis, denn dort startet der
+     * Chat nicht. Auf dem Telefon ein Kasten mit einer schmalen Zeile je Raum:
+     * Name links, Knopf rechts, der Hinweis einmal darunter statt in jeder Karte.
+     */
+    private void sprachchatKarten(LinearLayout page, boolean fernseher) {
+        List<String> raeume = watchparty.raumcodes();
+        if (raeume.isEmpty()) return;
+        if (fernseher) {
+            for (String sprachraum : raeume) {
+                addSpacing(page, hinweisKarte(true, "Sprachchat · Raum " + sprachraum,
+                    "Manuell beitreten, Mikrofon zunächst aus. Am TV schauen? Öffne diesen Raum am Handy; "
+                        + "dort startet kein Video.", "Sprachchat öffnen",
+                    () -> sprachchat.oeffnen(sprachraum), "tv:wp:voice:" + sprachraum), MobileViews.ITEM_GAP);
+            }
+            return;
+        }
+        LinearLayout kasten = new LinearLayout(this);
+        kasten.setOrientation(LinearLayout.VERTICAL);
+        kasten.setPadding(dp(16), dp(12), dp(12), dp(12));
+        kasten.setBackground(MobileViews.shape(this, Theme.SURFACE_ELEVATED,
+            MobileViews.CARD_RADIUS, Theme.BORDER, 1));
+        for (String sprachraum : raeume) {
+            LinearLayout zeile = new LinearLayout(this);
+            zeile.setOrientation(LinearLayout.HORIZONTAL);
+            zeile.setGravity(Gravity.CENTER_VERTICAL);
+            TextView name = new TextView(this);
+            name.setText("Sprachchat · Raum " + sprachraum);
+            name.setTextColor(Theme.TEXT_PRIMARY);
+            name.setTextSize(15);
+            name.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            name.setSingleLine(true);
+            name.setEllipsize(TextUtils.TruncateAt.END);
+            zeile.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            TextView knopf = MobileViews.secondaryButton(this, "Öffnen", () -> sprachchat.oeffnen(sprachraum));
+            knopf.setPadding(dp(16), 0, dp(16), 0);
+            zeile.addView(knopf, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)));
+            LinearLayout.LayoutParams zeilenRand = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (kasten.getChildCount() > 0) zeilenRand.topMargin = dp(8);
+            kasten.addView(zeile, zeilenRand);
+        }
+        TextView hinweis = new TextView(this);
+        hinweis.setText("Beitreten nur von Hand, das Mikrofon ist zuerst aus.");
+        hinweis.setTextColor(Theme.TEXT_DISABLED);
+        hinweis.setTextSize(12);
+        hinweis.setPadding(0, dp(8), 0, 0);
+        kasten.addView(hinweis);
+        addSpacing(page, MobileViews.sectionHeader(this, "Sprachchat", null, null), MobileViews.SECTION_GAP);
+        addSpacing(page, kasten, MobileViews.ITEM_GAP);
     }
 
     /** Relay-authoritative queue, shown inside every room on both form factors. */
@@ -9480,7 +9570,7 @@ public class MainActivity extends Activity {
             von = stand.optString("from", "");
         }
         if (dauer <= 0) return "";
-        String text = uhrzeit(stelle) + " / " + uhrzeit(dauer);
+        String text = uhrzeit(stelle) + "\u00a0/\u00a0" + uhrzeit(dauer);
         return von.isEmpty() ? text : text + "  ·  " + von;
     }
 
@@ -10004,6 +10094,31 @@ public class MainActivity extends Activity {
      * Eintrag zu dieser Adresse, wird sein Stand mitgenommen: ein Film, den man
      * zur Haelfte gesehen hat, faengt nicht wieder vorn an.
      */
+    /** Serienpfad ohne Staffel/Folge: ".../anime/bleach/staffel-7/episode-15" -> ".../anime/bleach". */
+    static String serienPfad(String adresse) {
+        try {
+            java.net.URI uri = new java.net.URI(adresse == null ? "" : adresse);
+            String pfad = uri.getPath() == null ? "" : uri.getPath()
+                .replaceFirst("(?i)/(?:staffel|season)-[0-9]+(?:/(?:episode|folge)-[0-9]+)?/?$", "")
+                .replaceFirst("/+$", "");
+            return uri.getHost() == null ? "" : uri.getHost().toLowerCase(java.util.Locale.ROOT) + pfad.toLowerCase(java.util.Locale.ROOT);
+        } catch (Exception ungueltig) {
+            return "";
+        }
+    }
+
+    static boolean gleicheSerienAdresse(String links, String rechts) {
+        String a = serienPfad(links);
+        return !a.isEmpty() && a.equals(serienPfad(rechts));
+    }
+
+    /** "https://aniworld.to/anime/black-clover/staffel-3/episode-2" -> "black clover". */
+    static String titelAusAdresse(String adresse) {
+        String pfad = serienPfad(adresse);
+        int schnitt = pfad.lastIndexOf('/');
+        return schnitt < 0 ? "" : pfad.substring(schnitt + 1).replace('-', ' ').trim();
+    }
+
     private void direktStarten(Provider provider, String url, String titel) {
         Favorite eintrag = bestand == null ? null : bestand.zuAdresse(url);
         double stelle = eintrag == null ? 0 : eintrag.currentTime();
@@ -11000,6 +11115,13 @@ public class MainActivity extends Activity {
         if (!fortsetzen) activeFavoriteId = eintrag == null ? null : eintrag.id();
         if (bestand != null) bestand.setzeAktivenEintrag(activeFavoriteId);
         String name = eintrag == null ? url.equals(startUrl) ? startTitel : "Wiedergabe" : eintrag.title();
+        // Fuer die Skip-Daten zaehlt die Serie, nicht die Beschriftung. Nach
+        // dem Folgenwechsel stand hier "Wiedergabe" - damit fand die Suche
+        // nichts, und ab der zweiten Folge eines Abends gab es keinen
+        // Intro-Knopf mehr (Fire TV, 6.12.2026).
+        final String suchTitel = !"Wiedergabe".equals(name) ? name
+            : (gleicheSerienAdresse(url, startUrl) && startTitel != null && !startTitel.isEmpty()
+                ? startTitel : titelAusAdresse(url));
         boolean barrierenZiel = gleicheFolgenBarriereAdresse(url, nativeFolgenBarriereUrl);
         if (!barrierenZiel && (!nativeFolgenBarriereSyncId.isEmpty()
             || !nativeAbgelaufeneFolgenQuelleSyncId.isEmpty())) {
@@ -11062,19 +11184,25 @@ public class MainActivity extends Activity {
                 }
                 public void skipKontext(JSONArray staffelListen,
                                         java.util.function.Consumer<JSONObject> fertig) {
-                    if (kern == null || !kern.istBereit()) { fertig.accept(null); return; }
+                    if (kern == null || !kern.istBereit()) {
+                        Log.i(TAG, "Skip-Kontext: Kern nicht bereit");
+                        fertig.accept(null);
+                        return;
+                    }
                     // Der Lauf nimmt vorhandene Metadaten zuerst und loest nur
                     // fehlende Kennungen ueber seinen eigenen Resolver. Der
                     // Player reicht spaeter nur die echte Media3-Laufzeit
                     // nach, damit keine Abfrage im Sekundentakt entsteht.
-                    JSONArray argumente = Kern.args(name, url);
+                    JSONArray argumente = Kern.args(suchTitel, url);
                     if (staffelListen != null) {
                         try {
-                            argumente = Kern.args(name, url,
+                            argumente = Kern.args(suchTitel, url,
                                 new JSONObject().put("staffelListen", staffelListen));
                         } catch (org.json.JSONException ignoriert) { }
                     }
                     kern.rufe("empfehlung-bruecke.skipKontext", argumente, (wert, fehler) -> {
+                        Log.i(TAG, "Skip-Kontext fuer \"" + suchTitel + "\": "
+                            + (fehler != null ? "Fehler " + fehler : String.valueOf(wert)));
                         if (fehler != null || wert == null || "null".equals(wert)) {
                             fertig.accept(null);
                             return;
@@ -11112,6 +11240,11 @@ public class MainActivity extends Activity {
                 }
                 @Override public boolean darfFassungUndHosterWaehlen() {
                     return mitschauen == null || mitschauen.darfQuelleHierWaehlen();
+                }
+                @Override public Hochrechner hochrechner() {
+                    if (geraete == null || kern == null) return null;
+                    if (hochrechner == null) hochrechner = new Hochrechner(MainActivity.this, kern, geraete);
+                    return hochrechner;
                 }
                 @Override public String folgenAnzeige(int staffel, int folge, String titel) {
                     Favorite aktuell = bestand == null ? null : bestand.zuSerie(url);

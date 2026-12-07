@@ -304,7 +304,7 @@ public final class Favorite {
     public String standText() {
         double laufzeit = duration();
         if (laufzeit <= 0) return "";
-        return uhr(currentTime()) + " / " + uhr(laufzeit);
+        return uhr(currentTime()) + "\u00a0/\u00a0" + uhr(laufzeit);
     }
 
     private static String uhr(double sekunden) {

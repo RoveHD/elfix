@@ -1,0 +1,432 @@
+"use strict";
+
+/*
+ * Der Hochrechner als Dienst im Heimnetz - der Teil mit Netz, Dateien und
+ * Prozessen. Die Regeln stehen in hochrechner.js.
+ *
+ * Wege:
+ *   UDP  47821  "ELFIX-HOCHRECHNER? <nonce>"  -> {port, beweis}
+ *   GET  /status                              -> {ok, gpu, sitzungen}
+ *   POST /sitzung {url, start, bild, fassung} -> {id, playlist, dauer, ziel}
+ *   GET  /s/<id>/index.m3u8                   -> VOD-Liste
+ *   GET  /s/<id>/stueckNNNNN.ts               -> Stueck (wartet, startet neu)
+ *   DELETE /s/<id>
+ * Jede HTTP-Anfrage braucht den Kopf X-Elfix-Zugang und kommt aus dem
+ * eigenen Netz.
+ */
+
+const crypto = require("node:crypto");
+const dgram = require("node:dgram");
+const fs = require("node:fs");
+const http = require("node:http");
+const path = require("node:path");
+const { spawn, execFile } = require("node:child_process");
+const regeln = require("./hochrechner");
+const direktquelle = require("./direktquelle");
+
+const AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0 Safari/537.36";
+const FFMPEG_DATEI = /^ffmpeg-n9\.1-latest-win64-gpl-shared-9\.1\.zip$/;
+const LEERLAUF_MS = 90 * 1000;
+const WARTEN_MS = 45 * 1000;
+
+function ausfuehren(datei, argumente, zeitMs = 20000) {
+  return new Promise((fertig) => {
+    execFile(datei, argumente, { timeout: zeitMs, windowsHide: true, maxBuffer: 4 * 1024 * 1024 },
+      (fehler, aus, err) => fertig({ fehler, text: `${aus || ""}\n${err || ""}` }));
+  });
+}
+
+/* ----------------------------------------------------------- ffmpeg holen */
+
+/**
+ * ffmpeg bereitstellen: liegt es schon da und kann, was es soll, wird es
+ * genommen; sonst von BtbN geladen und gegen die SHA-256 geprueft, die GitHub
+ * zur Datei nennt. Entpackt wird mit Windows-Bordmitteln.
+ */
+async function ffmpegBereitstellen(ordner, { abruf = fetch, fortschritt = () => {} } = {}) {
+  const bin = path.join(ordner, "bin");
+  const exe = path.join(bin, "ffmpeg.exe");
+  if (fs.existsSync(exe) && (await ffmpegKann(exe)).ok) return exe;
+
+  fortschritt("Suche ffmpeg …");
+  const antwort = await abruf("https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/tags/latest",
+    { headers: { accept: "application/vnd.github+json", "user-agent": "ELFIX" } });
+  if (!antwort.ok) throw new Error(`GitHub antwortet ${antwort.status}`);
+  const asset = ((await antwort.json()).assets || []).find((a) => FFMPEG_DATEI.test(a.name));
+  const erwartet = String(asset?.digest || "").replace(/^sha256:/, "").toLowerCase();
+  if (!asset || !/^[0-9a-f]{64}$/.test(erwartet)) throw new Error("ffmpeg-Paket oder Pruefsumme fehlt");
+
+  fortschritt(`Lade ffmpeg (${Math.round(asset.size / 1048576)} MB) …`);
+  const datei = await abruf(asset.browser_download_url, { headers: { "user-agent": "ELFIX" } });
+  if (!datei.ok) throw new Error(`Download antwortet ${datei.status}`);
+  const roh = Buffer.from(await datei.arrayBuffer());
+  const ist = crypto.createHash("sha256").update(roh).digest("hex");
+  if (ist !== erwartet) throw new Error("Pruefsumme von ffmpeg stimmt nicht - nichts entpackt");
+
+  fortschritt("Entpacke ffmpeg …");
+  fs.mkdirSync(ordner, { recursive: true });
+  const zip = path.join(ordner, "ffmpeg.zip");
+  const tmp = path.join(ordner, "entpackt");
+  fs.writeFileSync(zip, roh);
+  fs.rmSync(tmp, { recursive: true, force: true });
+  const ps = await ausfuehren("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+    `Expand-Archive -LiteralPath '${zip.replace(/'/g, "''")}' -DestinationPath '${tmp.replace(/'/g, "''")}' -Force`], 180000);
+  if (ps.fehler) throw new Error("Entpacken fehlgeschlagen");
+  const innen = fs.readdirSync(tmp).map((n) => path.join(tmp, n, "bin")).find((p) => fs.existsSync(path.join(p, "ffmpeg.exe")));
+  if (!innen) throw new Error("ffmpeg.exe fehlt im Paket");
+  fs.rmSync(bin, { recursive: true, force: true });
+  fs.renameSync(innen, bin);
+  fs.rmSync(tmp, { recursive: true, force: true });
+  fs.rmSync(zip, { force: true });
+  const kann = await ffmpegKann(exe);
+  if (!kann.ok) throw new Error(kann.grund);
+  return exe;
+}
+
+async function ffmpegKann(exe) {
+  const filter = await ausfuehren(exe, ["-hide_banner", "-filters"]);
+  if (!/\blibplacebo\b/.test(filter.text)) return { ok: false, grund: "ffmpeg ohne libplacebo" };
+  const enc = await ausfuehren(exe, ["-hide_banner", "-encoders"]);
+  if (!/\bhevc_(?:nvenc|amf|qsv|vulkan)\b/.test(enc.text)) return { ok: false, grund: "ffmpeg ohne GPU-Encoder" };
+  return { ok: true };
+}
+
+/**
+ * Die Karte, die rechnet, und der Encoder dazu - fuer NVIDIA, AMD und Intel.
+ *
+ * Gelistet wird ueber Vulkan, denn dort laufen die Shader auf jeder Karte.
+ * Eine dedizierte Karte geht vor der eingebauten. Der Encoder richtet sich
+ * nach dem Hersteller (NVENC, AMF, Quick Sync) und wird mit einem kurzen
+ * Probelauf geprueft; geht keiner, bleibt der Vulkan-Encoder als Rueckfall.
+ * Bei NVIDIA wird die NVENC-Nummer ueber den Namen zugeordnet - beide
+ * Zaehlungen sind unabhaengig.
+ */
+async function gpuWaehlen(exe) {
+  const vk = await ausfuehren(exe, ["-hide_banner", "-v", "verbose", "-init_hw_device", "vulkan=vk:0",
+    "-f", "lavfi", "-i", "nullsrc", "-frames", "1", "-f", "null", "-"]);
+  const karten = [...vk.text.matchAll(/^\[Vulkan[^\]]*\]\s+(\d+): (.+?) \((discrete|integrated|virtual|cpu|other)\)/gm)]
+    .map((t) => ({ vulkan: t[1], name: t[2], art: t[3], hersteller: regeln.hersteller(t[2]) }))
+    .filter((k) => k.art === "discrete" || k.art === "integrated");
+  if (!karten.length) return null;
+  // Dediziert vor eingebaut; bei mehreren dedizierten zaehlt die Reihenfolge
+  // von Vulkan (die staerkste steht bei NVIDIA vorn, siehe Messung 7.12.2026).
+  karten.sort((a, b) => (a.art === "discrete" ? 0 : 1) - (b.art === "discrete" ? 0 : 1));
+  for (const karte of karten) {
+    let nvenc = 0;
+    if (karte.hersteller === "nvidia") {
+      const nv = await ausfuehren(exe, ["-hide_banner", "-f", "lavfi", "-i", "nullsrc=s=256x256", "-frames", "1",
+        "-c:v", "hevc_nvenc", "-gpu", "list", "-f", "null", "-"]);
+      const treffer = [...nv.text.matchAll(/GPU #(\d+) - < (.+?) >/g)].find((t) => t[2] === karte.name);
+      if (treffer) nvenc = Number(treffer[1]);
+    }
+    for (const encoder of [regeln.ENCODER_JE_HERSTELLER[karte.hersteller], "hevc_vulkan"].filter(Boolean)) {
+      const probe = await ausfuehren(exe, ["-hide_banner", "-loglevel", "error", "-init_hw_device", `vulkan=vk:${karte.vulkan}`,
+        "-f", "lavfi", "-i", "testsrc2=s=1280x720:r=24", "-frames:v", "24",
+        ...(encoder === "hevc_vulkan" ? ["-vf", "format=nv12,hwupload", "-filter_hw_device", "vk"] : []),
+        ...regeln.encoderArgumente(encoder, { gpu: nvenc, bitrate: "4M", gop: 24 }), "-f", "null", "-"], 30000);
+      if (!probe.fehler) return { name: karte.name, hersteller: karte.hersteller, vulkan: karte.vulkan, nvenc, encoder };
+    }
+  }
+  return null;
+}
+
+/* ------------------------------------------------------------ Firewall */
+
+const FIREWALL_NAME = "ELFIX Hochrechner";
+
+/**
+ * Die Freigabe in der Windows-Firewall.
+ *
+ * Gemessen am 7.12.2026: im privaten Profil blockiert Windows eingehend, und
+ * die Rueckfrage war abgeschaltet - der Fernseher lief still in eine
+ * Zeitueberschreitung. Freigegeben wird eng: nur dieses Programm, nur die
+ * beiden Ports, nur privates Netz, nur aus dem eigenen Subnetz. Anlegen
+ * braucht Adminrechte; Windows fragt dafuer selbst (UAC).
+ */
+async function firewallVorhanden(programm) {
+  if (process.platform !== "win32") return true;
+  // Die Pfade werden hier verglichen, nicht in PowerShell: dort lieferte der
+  // Vergleich ueber execFile 0, obwohl die Regel dastand.
+  const liste = await ausfuehren("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+    `Get-NetFirewallRule -DisplayName '${FIREWALL_NAME}*' -ErrorAction SilentlyContinue | Get-NetFirewallApplicationFilter | ForEach-Object { $_.Program }`]);
+  const ziel = path.resolve(programm).toLowerCase();
+  return String(liste.text).split(String.fromCharCode(10)).map((z) => z.trim()).filter(Boolean)
+    .filter((z) => path.resolve(z).toLowerCase() === ziel).length >= 2;
+}
+
+async function firewallFreigeben(programm, ordner) {
+  if (process.platform !== "win32" || await firewallVorhanden(programm)) return true;
+  fs.mkdirSync(ordner, { recursive: true });
+  const skript = path.join(ordner, "firewall-freigabe.ps1");
+  const p = programm.replace(/'/g, "''");
+  fs.writeFileSync(skript, [
+    `Get-NetFirewallRule -DisplayName '${FIREWALL_NAME}*' -ErrorAction SilentlyContinue | Remove-NetFirewallRule`,
+    `New-NetFirewallRule -DisplayName '${FIREWALL_NAME} (TCP)' -Direction Inbound -Action Allow -Program '${p}' -Protocol TCP -LocalPort ${regeln.PORT} -Profile Private -RemoteAddress LocalSubnet | Out-Null`,
+    `New-NetFirewallRule -DisplayName '${FIREWALL_NAME} (UDP)' -Direction Inbound -Action Allow -Program '${p}' -Protocol UDP -LocalPort ${regeln.SUCH_PORT} -Profile Private -RemoteAddress LocalSubnet | Out-Null`
+  ].join("\r\n"), "utf8");
+  await ausfuehren("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+    `Start-Process powershell.exe -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File','"${skript.replace(/'/g, "''")}"')`], 180000);
+  fs.rmSync(skript, { force: true });
+  return firewallVorhanden(programm);
+}
+
+/* ------------------------------------------------------- Quelle aufloesen */
+
+async function textHolen(abruf, adresse, referer) {
+  const antwort = await abruf(adresse, { headers: { "user-agent": AGENT, ...(referer ? { referer } : {}) }, redirect: "follow" });
+  return { url: antwort.url || adresse, status: antwort.status, text: await antwort.text() };
+}
+
+/**
+ * Von der Folgenseite zur besten HLS-Variante - derselbe Weg wie der eigene
+ * Player ohne Browser (direktquelle.js): Hoster waehlen, Weiterleitungen
+ * folgen, VOE entschluesseln.
+ */
+async function quelleAufloesen(abruf, folge, fassung) {
+  const seite = await textHolen(abruf, folge);
+  const hoster = regeln.hosterWaehlen(regeln.hosterAusSeite(seite.text, seite.url), fassung);
+  if (!hoster) throw new Error("Kein VOE- oder Vidmoly-Hoster auf der Seite");
+  let station = await textHolen(abruf, hoster.adresse, `${new URL(seite.url).origin}/`);
+  for (let i = 0; i < 3; i++) {
+    const weiter = direktquelle.weiterleitung(station.text, station.url);
+    if (!weiter) break;
+    station = await textHolen(abruf, weiter, `${new URL(station.url).origin}/`);
+  }
+  const ergebnis = direktquelle.aufloesen(station.text, station.url);
+  const quellen = Array.isArray(ergebnis) ? ergebnis : ergebnis?.quellen || [];
+  const beste = direktquelle.besteQuelle(quellen);
+  const master = beste?.adresse || beste?.url || "";
+  if (!master) throw new Error(`${hoster.hoster}: keine Quelle gefunden`);
+  const referer = `${new URL(station.url).origin}/`;
+  const masterText = await textHolen(abruf, master, referer);
+  const variante = regeln.besteVariante(masterText.text, masterText.url)
+    || { adresse: master, breite: 0, hoehe: 0 };
+  const medien = variante.adresse === master ? masterText : await textHolen(abruf, variante.adresse, referer);
+  const dauer = regeln.laufzeit(medien.text);
+  if (!(dauer > 0)) throw new Error("Laufzeit der Quelle unbekannt");
+  return { ...variante, referer, dauer, hoster: hoster.hoster, sprache: hoster.sprache };
+}
+
+/* ------------------------------------------------------------ Der Dienst */
+
+class Hochrechner {
+  /**
+   * @param {object} o
+   * @param {string} o.ordner          Arbeitsordner (ffmpeg, Sitzungen)
+   * @param {() => string} o.zugang    Ausweis aus dem Geraeteabgleich
+   * @param {Function} [o.abruf]       fetch fuer Folgenseite und Hoster
+   * @param {Function} [o.log]
+   */
+  constructor({ ordner, zugang, abruf = fetch, log = () => {}, programm = "" }) {
+    this.ordner = ordner;
+    this.programm = programm;
+    this.zugang = zugang;
+    this.abruf = abruf;
+    this.log = log;
+    this.exe = "";
+    this.gpu = null;
+    this.sitzungen = new Map();
+    this.server = null;
+    this.suche = null;
+    this.zustand = "aus";
+    this.grund = "";
+  }
+
+  status() {
+    return { zustand: this.zustand, grund: this.grund, gpu: this.gpu?.name || "", port: regeln.PORT,
+      sitzungen: [...this.sitzungen.values()].map((s) => ({ titel: s.titel, ab: s.lauf?.ab ?? null })) };
+  }
+
+  async einschalten(fortschritt = () => {}) {
+    if (this.server) return this.status();
+    this.zustand = "startet";
+    try {
+      this.exe = await ffmpegBereitstellen(path.join(this.ordner, "ffmpeg"), { abruf: this.abruf, fortschritt });
+      this.gpu = await gpuWaehlen(this.exe);
+      if (!this.gpu) throw new Error("Keine Grafikkarte gefunden, die hochrechnen und kodieren kann");
+      this.shaderOrdner = path.join(this.ordner, "shader");
+      fs.mkdirSync(this.shaderOrdner, { recursive: true });
+      await this.lauschen();
+      this.zustand = "bereit";
+      this.grund = "";
+      if (this.programm) {
+        fortschritt("Frage Windows nach der Freigabe im Heimnetz …");
+        const frei = await firewallFreigeben(this.programm, this.ordner).catch(() => false);
+        // Ohne Freigabe laeuft der Dienst trotzdem - vielleicht ist die
+        // Firewall ohnehin aus. Der Hinweis sagt, woran es sonst liegt.
+        if (!frei) this.grund = "Windows-Firewall: keine Freigabe – der Fernseher erreicht den PC vermutlich nicht.";
+      }
+      this.log(`[ELFIX HOCHRECHNER] bereit auf Port ${regeln.PORT} mit ${this.gpu.name} (${this.gpu.encoder})`);
+    } catch (fehler) {
+      this.zustand = "fehler";
+      this.grund = String(fehler.message || fehler);
+      this.log(`[ELFIX HOCHRECHNER] nicht gestartet: ${this.grund}`);
+      await this.ausschalten({ behalteGrund: true });
+    }
+    return this.status();
+  }
+
+  async ausschalten({ behalteGrund = false } = {}) {
+    for (const id of [...this.sitzungen.keys()]) this.sitzungBeenden(id);
+    if (this.server) await new Promise((fertig) => this.server.close(() => fertig()));
+    this.server = null;
+    try { this.suche?.close(); } catch { /* schon zu */ }
+    this.suche = null;
+    if (!behalteGrund) { this.zustand = "aus"; this.grund = ""; }
+  }
+
+  lauschen() {
+    return new Promise((fertig, fehler) => {
+      const server = http.createServer((anfrage, antwort) => {
+        this.bedienen(anfrage, antwort).catch((f) => {
+          if (!antwort.headersSent) this.senden(antwort, 500, { fehler: String(f.message || f) });
+          else antwort.destroy();
+        });
+      });
+      server.on("error", fehler);
+      server.listen(regeln.PORT, "0.0.0.0", () => {
+        this.server = server;
+        const suche = dgram.createSocket({ type: "udp4", reuseAddr: true });
+        suche.on("message", (nachricht, absender) => {
+          if (!regeln.istHeimnetz(absender.address)) return;
+          const antwortText = regeln.suchAntwort(this.zugang(), nachricht.toString("utf8"));
+          if (antwortText) suche.send(antwortText, absender.port, absender.address);
+        });
+        suche.on("error", (f) => this.log(`[ELFIX HOCHRECHNER] Suche: ${f.message}`));
+        suche.bind(regeln.SUCH_PORT, () => { this.suche = suche; fertig(); });
+      });
+    });
+  }
+
+  senden(antwort, status, wert, kopf = {}) {
+    const text = typeof wert === "string" ? wert : JSON.stringify(wert);
+    antwort.writeHead(status, { "content-type": typeof wert === "string" ? "application/vnd.apple.mpegurl" : "application/json",
+      "cache-control": "no-store", ...kopf });
+    antwort.end(text);
+  }
+
+  async bedienen(anfrage, antwort) {
+    if (!regeln.istHeimnetz(anfrage.socket.remoteAddress)) return this.senden(antwort, 403, { fehler: "nur Heimnetz" });
+    if (!regeln.zugangPruefen(this.zugang(), anfrage.headers["x-elfix-zugang"])) {
+      return this.senden(antwort, 401, { fehler: "kein Zugang" });
+    }
+    const url = new URL(anfrage.url, "http://hochrechner");
+    if (anfrage.method === "GET" && url.pathname === "/status") return this.senden(antwort, 200, { ok: true, ...this.status() });
+    if (anfrage.method === "POST" && url.pathname === "/sitzung") {
+      const auftrag = JSON.parse(await this.lesen(anfrage) || "{}");
+      return this.senden(antwort, 200, await this.sitzungAnlegen(auftrag));
+    }
+    const pfad = /^\/s\/([0-9a-f]{16})\/(index\.m3u8|stueck(\d{5})\.ts)$/.exec(url.pathname);
+    const loeschen = /^\/s\/([0-9a-f]{16})$/.exec(url.pathname);
+    if (anfrage.method === "DELETE" && loeschen) {
+      this.sitzungBeenden(loeschen[1]);
+      return this.senden(antwort, 200, { ok: true });
+    }
+    if (anfrage.method === "GET" && pfad) {
+      const sitzung = this.sitzungen.get(pfad[1]);
+      if (!sitzung) return this.senden(antwort, 404, { fehler: "Sitzung unbekannt" });
+      sitzung.zuletzt = Date.now();
+      if (pfad[2] === "index.m3u8") return this.senden(antwort, 200, regeln.playlist(sitzung.quelle.dauer));
+      return this.stueckSenden(sitzung, Number(pfad[3]), antwort);
+    }
+    return this.senden(antwort, 404, { fehler: "unbekannt" });
+  }
+
+  lesen(anfrage) {
+    return new Promise((fertig, fehler) => {
+      let text = "";
+      anfrage.on("data", (teil) => { text += teil; if (text.length > 65536) anfrage.destroy(); });
+      anfrage.on("end", () => fertig(text));
+      anfrage.on("error", fehler);
+    });
+  }
+
+  async sitzungAnlegen({ url, start = 0, bild = {}, fassung = "", titel = "" }) {
+    if (this.zustand !== "bereit") throw new Error("Hochrechner nicht bereit");
+    if (!/^https?:\/\//.test(String(url || ""))) throw new Error("Folgenadresse fehlt");
+    const quelle = await quelleAufloesen(this.abruf, url, fassung);
+    const ziel = regeln.zielGroesse(quelle.breite || 1920, quelle.hoehe || 1080,
+      Number(bild.breite) || 3840, Number(bild.hoehe) || 2160);
+    const namen = regeln.stufen(ziel.breite, ziel.hoehe, quelle.breite || ziel.breite, quelle.hoehe || ziel.hoehe);
+    const shaderDatei = path.join(this.shaderOrdner, `${namen.join("-")}.glsl`);
+    if (!fs.existsSync(shaderDatei)) fs.writeFileSync(shaderDatei, regeln.glsl(namen));
+    // Hoechstens zwei Sitzungen: eine neue Folge beendet die aelteste.
+    while (this.sitzungen.size >= 2) this.sitzungBeenden([...this.sitzungen.keys()][0]);
+    const id = crypto.randomBytes(8).toString("hex");
+    const ordner = path.join(this.ordner, "sitzungen", id);
+    fs.mkdirSync(ordner, { recursive: true });
+    const sitzung = { id, ordner, quelle, ziel, shaderDatei, titel: String(titel || url).slice(0, 120),
+      lauf: null, zuletzt: Date.now() };
+    this.sitzungen.set(id, sitzung);
+    this.laufStarten(sitzung, Math.max(0, Math.floor((Number(start) || 0) / regeln.STUECK_S)));
+    sitzung.leerlauf = setInterval(() => {
+      if (Date.now() - sitzung.zuletzt > LEERLAUF_MS) this.sitzungBeenden(id);
+    }, 15000);
+    this.log(`[ELFIX HOCHRECHNER] ${sitzung.titel}: ${quelle.hoster} ${quelle.breite}x${quelle.hoehe} -> ${ziel.breite}x${ziel.hoehe} (${namen.join(" + ")})`);
+    return { id, playlist: `/s/${id}/index.m3u8`, dauer: quelle.dauer, ziel, quelle: { breite: quelle.breite, hoehe: quelle.hoehe },
+      hoster: quelle.hoster, sprache: quelle.sprache, stufen: namen };
+  }
+
+  laufStarten(sitzung, ab) {
+    if (sitzung.lauf?.prozess) sitzung.lauf.prozess.kill("SIGKILL");
+    const argumente = regeln.ffmpegArgumente({ quelle: sitzung.quelle.adresse, referer: sitzung.quelle.referer,
+      agent: AGENT, ab, ziel: sitzung.ziel, shaderDatei: sitzung.shaderDatei, ordner: sitzung.ordner,
+      gpu: this.gpu.nvenc, vulkan: this.gpu.vulkan, encoder: this.gpu.encoder });
+    const prozess = spawn(this.exe, argumente, { windowsHide: true });
+    const lauf = { ab, prozess, fehler: "", ende: false };
+    prozess.stderr.on("data", (teil) => { lauf.fehler = `${lauf.fehler}${teil}`.slice(-2000); });
+    prozess.stdout.on("data", () => {});
+    prozess.on("exit", (code) => {
+      lauf.ende = true;
+      lauf.code = code;
+      if (code && sitzung.lauf === lauf) this.log(`[ELFIX HOCHRECHNER] ffmpeg endete mit ${code}: ${lauf.fehler.split("\n").slice(-3).join(" | ")}`);
+    });
+    sitzung.lauf = lauf;
+  }
+
+  stueckDatei(sitzung, nummer) {
+    return path.join(sitzung.ordner, `stueck${String(nummer).padStart(5, "0")}.ts`);
+  }
+
+  /** Das hoechste fertige Stueck ab dem Start des laufenden ffmpeg. */
+  fertigBis(sitzung) {
+    const lauf = sitzung.lauf;
+    if (!lauf) return -1;
+    let n = lauf.ab;
+    while (fs.existsSync(this.stueckDatei(sitzung, n))) n++;
+    return n - 1;
+  }
+
+  async stueckSenden(sitzung, nummer, antwort) {
+    const datei = this.stueckDatei(sitzung, nummer);
+    if (!fs.existsSync(datei)) {
+      const lauf = sitzung.lauf;
+      const bis = this.fertigBis(sitzung);
+      const abgedeckt = lauf && !lauf.ende && nummer >= lauf.ab && nummer <= bis + regeln.NEUSTART_AB;
+      if (!abgedeckt) this.laufStarten(sitzung, nummer);
+      const beginn = Date.now();
+      while (!fs.existsSync(datei)) {
+        if (Date.now() - beginn > WARTEN_MS) return this.senden(antwort, 503, { fehler: "Stueck nicht rechtzeitig fertig" });
+        if (sitzung.lauf?.ende && !fs.existsSync(datei)) {
+          return this.senden(antwort, 502, { fehler: `ffmpeg: ${sitzung.lauf.fehler.split("\n").slice(-2).join(" ")}` });
+        }
+        await new Promise((r) => setTimeout(r, 150));
+      }
+    }
+    const groesse = fs.statSync(datei).size;
+    antwort.writeHead(200, { "content-type": "video/mp2t", "content-length": groesse, "cache-control": "no-store" });
+    fs.createReadStream(datei).pipe(antwort);
+  }
+
+  sitzungBeenden(id) {
+    const sitzung = this.sitzungen.get(id);
+    if (!sitzung) return;
+    this.sitzungen.delete(id);
+    clearInterval(sitzung.leerlauf);
+    try { sitzung.lauf?.prozess?.kill("SIGKILL"); } catch { /* schon weg */ }
+    setTimeout(() => fs.rm(sitzung.ordner, { recursive: true, force: true }, () => {}), 2000);
+  }
+}
+
+module.exports = { Hochrechner, ffmpegBereitstellen, ffmpegKann, gpuWaehlen, quelleAufloesen,
+  firewallVorhanden, firewallFreigeben, FIREWALL_NAME };

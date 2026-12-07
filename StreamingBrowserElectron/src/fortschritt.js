@@ -817,6 +817,25 @@ function darfNaechsteFolgeSein(zielUrl, currentUrl, entry = null) {
   return ziel.key === bezug.key && compareEpisodeIdentity(ziel, bezug) > 0;
 }
 
+/**
+ * Eine Bildadresse, die es nicht mehr gibt.
+ *
+ * AniWorld ist im November 2026 auf die Plattform von S.to umgezogen. Die
+ * Cover der alten Seite ("/public/img/cover/<name>-stream-cover-...jpg")
+ * liefern seither alle 404 - gemessen am 6.12.2026 an 58 von 58 Eintraegen am
+ * Rechner. Weil jede Regel ein Bild nur in ein *leeres* Feld eintraegt,
+ * blockierte die tote Adresse jede Reparatur: am Rechner, auf dem Fernseher
+ * und im Geraeteabgleich. Ein totes Bild gilt deshalb ueberall wie keines.
+ */
+function titelbildTot(adresse) {
+  try {
+    const url = new URL(String(adresse || ""));
+    return /(?:^|\.)aniworld\.to$/i.test(url.hostname) && /^\/public\/img\/cover\//i.test(url.pathname);
+  } catch {
+    return false;
+  }
+}
+
 function nextEpisodeContinueUrl(currentUrl, preferredUrl = "", entry = null, meta = null) {
   const currentIdentity = episodeIdentity(currentUrl);
   const resolvedPreferred = absoluteHttpUrl(preferredUrl, currentUrl);
@@ -1592,7 +1611,7 @@ function medienStandVerbuchen(zustand, provider, url, meta = {}, options = {}) {
   // beim Anlegen eines Eintrags gesetzt wurde. Nur ein zur Folgenseite
   // passender HTTP(S)-Wert darf die Luecke fuellen: eigene Data-URLs bleiben
   // lokal, und Seitendaten einer inzwischen anderen Serie nicht am Eintrag.
-  if (!entry.thumbnail) {
+  if (!entry.thumbnail || titelbildTot(entry.thumbnail)) {
     const seitendaten = gepruefteSeitendaten(meta, url);
     const bild = seitendaten.thumbnail ? absoluteHttpUrl(seitendaten.thumbnail, url) : "";
     if (bild) entry.thumbnail = bild;
@@ -2192,6 +2211,7 @@ function watchpartyEintragAbgleichen(lokal, stand) {
 }
 
 module.exports = {
+  titelbildTot,
   nachschubHinweisGeoeffnet,
   nachschubHinweisGesehen,
   standOhneStelle,

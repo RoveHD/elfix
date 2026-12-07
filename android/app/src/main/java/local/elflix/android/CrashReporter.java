@@ -86,6 +86,24 @@ public final class CrashReporter {
         }
     }
 
+    /**
+     * Der letzte Absturz, aber nur beim ersten Start danach.
+     *
+     * <p>Bisher stand derselbe Bericht bei jedem Start im Protokoll - im Dezember
+     * noch einer aus dem August (1.65.0), weil die Datei liegen bleibt: der
+     * Fehlerbericht soll ihn ja weiter zeigen koennen. Gemerkt wird deshalb nur,
+     * welcher Stand der Datei schon gemeldet wurde.
+     */
+    public static String readNewCrash(Context context) {
+        File file = new File(context.getFilesDir(), FILE_NAME);
+        if (!file.exists()) return null;
+        String stand = String.valueOf(file.lastModified());
+        android.content.SharedPreferences prefs = context.getSharedPreferences("elflix_absturz", Context.MODE_PRIVATE);
+        if (stand.equals(prefs.getString("gemeldet", ""))) return null;
+        prefs.edit().putString("gemeldet", stand).apply();
+        return readLastCrash(context);
+    }
+
     public static void clear(Context context) {
         File file = new File(context.getFilesDir(), FILE_NAME);
         if (file.exists() && !file.delete()) Log.w(TAG, "Could not delete crash report");

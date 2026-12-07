@@ -1,0 +1,113 @@
+"use strict";
+// Der Hochrechner: der Rechner rechnet Anime fuer den Fernseher mit Anime4K.
+//
+// Gemessen am 7.12.2026 (RTX 4070, Bleach S7E15 von VOE): 1440x1080 ->
+// 2880x2160 mit Restore + Upscale M, 2,35-fache Echtzeit, Stuecke exakt 4 s,
+// Stueck 50 beginnt bei 200,0 s. Am Fire TV: gefunden, gespielt mit 359/360
+// Bildern, Sprung um 5 Minuten nach ~10 s wieder fluessig.
+
+const fs = require("node:fs");
+const path = require("node:path");
+const crypto = require("node:crypto");
+const r = require("../src/hochrechner");
+const schluessel = require("../src/geraete-schluessel");
+
+const pruefungen = [];
+const pruefe = (name, bedingung, detail = "") => {
+  pruefungen.push(Boolean(bedingung));
+  console.log(`${bedingung ? "OK  " : "FAIL"}  ${name}${detail ? "   -> " + detail : ""}`);
+};
+
+// Stufen wie im eigenen Player.
+pruefe("1080p-Quelle auf 4K: Restore und ein Upscale",
+  r.stufen(2880, 2160, 1440, 1080).join(",") === "restoreM,upscaleM");
+pruefe("1080p-Quelle auf 1080p-Bild: nur bereinigen", r.stufen(1440, 1080, 1440, 1080).join(",") === "restoreM");
+pruefe("480p-Quelle auf 4K: zwei Upscales", r.stufen(2880, 2160, 640, 480).join(",") === "restoreM,upscaleM,upscaleS");
+
+// Seitenverhaeltnis bleibt.
+const vier = r.zielGroesse(1440, 1080, 3840, 2160);
+pruefe("4:3 wird nicht gestreckt (2880x2160)", vier.breite === 2880 && vier.hoehe === 2160, JSON.stringify(vier));
+const breit = r.zielGroesse(1920, 1080, 3840, 2160);
+pruefe("16:9 fuellt das Bild", breit.breite === 3840 && breit.hoehe === 2160);
+pruefe("Gerade Zahlen fuer den Encoder", r.zielGroesse(1001, 999, 1919, 1081).breite % 2 === 0);
+
+// GLSL fuer libplacebo aus denselben Shaderdaten wie der Player.
+const text = r.glsl(["restoreM", "upscaleM"]);
+pruefe("GLSL hat mpv-Kopfzeilen und alle Durchgaenge",
+  (text.match(/^\/\/!HOOK MAIN$/gm) || []).length === 17 && /\/\/!SAVE MAIN/.test(text)
+    && /\/\/!WIDTH MAIN\.w 2 \*|\/\/!WIDTH conv2d_\w+\.w 2 \*/.test(text));
+
+// HLS.
+const master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=640x480\nl.m3u8\n"
+  + "#EXT-X-STREAM-INF:BANDWIDTH=4000000,RESOLUTION=1440x1080\nh.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=960x720\nn.m3u8\n";
+const v = r.besteVariante(master, "https://cdn.example/x/master.m3u8?t=1");
+pruefe("Beste Variante ist die groesste", v.adresse === "https://cdn.example/x/h.m3u8" && v.hoehe === 1080);
+pruefe("Laufzeit aus #EXTINF", r.laufzeit("#EXTINF:6.0,\na\n#EXTINF:5.5,\nb\n") === 11.5);
+const liste = r.playlist(10);
+pruefe("VOD-Liste mit festen 4-s-Stuecken und Rest",
+  /#EXT-X-PLAYLIST-TYPE:VOD/.test(liste) && (liste.match(/^#EXTINF/gm) || []).length === 3
+    && /#EXTINF:2\.000,\nstueck00002\.ts/.test(liste) && /#EXT-X-ENDLIST/.test(liste));
+
+// ffmpeg.
+const args = r.ffmpegArgumente({ quelle: "https://cdn/h.m3u8", referer: "https://voe/", agent: "A", ab: 50,
+  ziel: { breite: 2880, hoehe: 2160 }, shaderDatei: "C:\\x\\a.glsl", ordner: "C:\\s", gpu: 0, vulkan: "0" });
+const at = (name) => args[args.indexOf(name) + 1];
+pruefe("Sprung auf Stueck 50 und Zeitstempel der Quelle", at("-ss") === "200" && at("-output_ts_offset") === "200"
+  && at("-start_number") === "50");
+pruefe("Echte IDR-Bilder alle 4 s (sonst ~10 s lange Stuecke)",
+  args.includes("-forced-idr") && /n_forced\*4/.test(at("-force_key_frames")));
+pruefe("Kein TS-Versatz von 1,4 s", at("-muxdelay") === "0" && at("-muxpreload") === "0");
+pruefe("Shaderpfad fuer den Filter maskiert", /custom_shader_path='C\\:\/x\/a\.glsl'/.test(at("-vf")));
+
+// Hersteller.
+pruefe("NVIDIA, AMD, Intel werden erkannt",
+  r.hersteller("NVIDIA GeForce RTX 4070") === "nvidia" && r.hersteller("AMD Radeon RX 7800 XT") === "amd"
+    && r.hersteller("Intel(R) Arc(TM) A770 Graphics") === "intel");
+pruefe("AMD kodiert mit AMF, Intel mit Quick Sync",
+  r.encoderArgumente("hevc_amf").includes("hevc_amf") && r.encoderArgumente("hevc_qsv").includes("hevc_qsv"));
+const vk = r.ffmpegArgumente({ quelle: "q", ab: 0, ziel: { breite: 2, hoehe: 2 }, shaderDatei: "a", ordner: "o", encoder: "hevc_vulkan" });
+pruefe("Vulkan-Rueckfall laedt die Bilder hoch", /format=nv12,hwupload/.test(vk[vk.indexOf("-vf") + 1]));
+
+// Zugang.
+const key = schluessel.erzeugen();
+const zugang = schluessel.hochrechnerZugang(key);
+pruefe("Ausweis aus dem Geraeteschluessel, 64 Hex-Zeichen", /^[0-9a-f]{64}$/.test(zugang));
+pruefe("Anderer Schluessel, anderer Ausweis", zugang !== schluessel.hochrechnerZugang(schluessel.erzeugen()));
+pruefe("Zugang nur mit genau diesem Ausweis",
+  r.zugangPruefen(zugang, zugang) && !r.zugangPruefen(zugang, zugang.replace(/.$/, "0") === zugang ? "x" : zugang.replace(/.$/, "0"))
+    && !r.zugangPruefen(zugang, "") && !r.zugangPruefen("", ""));
+pruefe("Nur Heimnetz", r.istHeimnetz("192.168.1.120") && r.istHeimnetz("::ffff:10.0.0.5")
+  && r.istHeimnetz("172.20.1.1") && !r.istHeimnetz("8.8.8.8") && !r.istHeimnetz("172.40.1.1"));
+const nonce = crypto.randomBytes(16).toString("hex");
+const antwort = JSON.parse(r.suchAntwort(zugang, `${r.SUCH_FRAGE} ${nonce}`));
+pruefe("Suchantwort belegt den Ausweis, ohne ihn zu nennen",
+  antwort.port === r.PORT && antwort.beweis === crypto.createHmac("sha256", zugang).update(`hochrechner:${nonce}`).digest("hex")
+    && !JSON.stringify(antwort).includes(zugang));
+pruefe("Fremde Fragen bleiben unbeantwortet",
+  r.suchAntwort(zugang, "HALLO") === null && r.suchAntwort(zugang, `${r.SUCH_FRAGE} kurz`) === null);
+
+// Folgenseite.
+const seite = `<button data-play-url="/r?t=a&amp;b" data-provider-name="Vidmoly" data-language-label="Deutsch · Synchron">
+<button data-play-url="/r?t=c" data-provider-name="VOE" data-language-label="Japanisch · Untertitel">
+<button data-play-url="/r?t=d" data-provider-name="VOE" data-language-label="Deutsch · Synchron">
+<button data-play-url="/r?t=e" data-provider-name="Doodstream" data-language-label="Deutsch · Synchron">`;
+const hoster = r.hosterAusSeite(seite, "https://aniworld.to/anime/bleach/staffel-7/episode-15");
+pruefe("Hoster aus der Folgenseite", hoster.length === 4 && hoster[0].adresse === "https://aniworld.to/r?t=a&b");
+pruefe("Fassung des Fernsehers zuerst, darin VOE vor Vidmoly",
+  r.hosterWaehlen(hoster, "Deutsch")?.adresse === "https://aniworld.to/r?t=d");
+pruefe("Ohne passende Fassung trotzdem ein tragender Hoster",
+  ["VOE", "Vidmoly"].includes(r.hosterWaehlen(hoster, "Englisch")?.hoster));
+
+// Verdrahtung.
+const main = fs.readFileSync(path.join(__dirname, "../src/main.js"), "utf8");
+pruefe("Rechner startet den Hochrechner nur mit Schalter und Schluessel",
+  /settings\.hochrechner\?\.enabled === true && Boolean\(hochrechnerZugang\(\)\)/.test(main));
+pruefe("Kein ffmpeg ueberlebt die App", /hochrechner\?\.ausschalten\(\)/.test(main));
+const dienst = fs.readFileSync(path.join(__dirname, "../src/hochrechner-dienst.js"), "utf8");
+pruefe("ffmpeg wird gegen die SHA-256 von GitHub geprueft", /Pruefsumme von ffmpeg stimmt nicht/.test(dienst));
+pruefe("Firewall-Freigabe eng: Programm, Ports, privat, Subnetz",
+  /-Profile Private -RemoteAddress LocalSubnet/.test(dienst) && /-Program '\$\{p\}'/.test(dienst));
+
+const fehler = pruefungen.filter((ok) => !ok).length;
+console.log(`\n${pruefungen.length - fehler}/${pruefungen.length} bestanden`);
+process.exit(fehler ? 1 : 0);

@@ -217,7 +217,10 @@ const SKRIPT = seitendaten.uebersichtSkript();
 {
   const ergebnis = fahre(SKRIPT, seite({ staffeln: [1, 2], offen: 1, folgen: 3, sonderfaelle: false }),
     `/anime/stream/${SLUG}`);
-  pruefe("Auf der Serienseite ist keine Staffel offen", ergebnis.offeneStaffel === 0,
+  // Die Serienseite nennt keine Staffel, zeigt aber die Folgen der ersten.
+  // Frueher galt hier 0 - bei AniWorld der Filme-Reiter, waehrend darunter
+  // Staffel 1 stand (Fire TV, 6.12.2026).
+  pruefe("Auf der Serienseite gilt die Staffel der gezeigten Folgen", ergebnis.offeneStaffel === 1,
     String(ergebnis.offeneStaffel));
   pruefe("Die Staffeln stehen dort trotzdem", ergebnis.staffeln.length === 2);
 }
@@ -276,10 +279,18 @@ const SKRIPT = seitendaten.uebersichtSkript();
   pruefe("Der Vermerk einer Doppelfolge ist kein Titel",
     zu(1, 5) && zu(1, 5).titel === "" && zu(1, 5).gesperrt === true,
     zu(1, 5) ? `"${zu(1, 5).titel}"` : "-");
+  // Eine Folge einer anderen Staffel auf dieser Staffelseite stammt aus dem
+  // Verlauf-Kasten des Anbieters (Bleach S8 am Fire TV: 1x1, 7x12, 17x11 ...).
+  pruefe("Fremde Staffeln gehoeren nicht in die Liste dieser Staffel",
+    !zu(2, 1) && zu(1, 1).titel === "Der Junge und der Wolf",
+    zu(2, 1) ? "2x1 steht drin" : "-");
+  // Auf der Seite der zweiten Staffel dagegen gilt deren Folge - mit ihrem
+  // eigenen Titel, nicht dem der gleichnummerigen aus Staffel 1.
+  const zweite = fahre(SKRIPT, new Knoten("body", {}, "", kinder), `/anime/stream/${SLUG}/staffel-2`);
+  const zweiteEins = zweite.folgen.find((f) => f.staffel === 2 && f.folge === 1);
   pruefe("Der Titel gehoert zu seiner Staffel, nicht zu seiner Nummer",
-    zu(2, 1) && zu(2, 1).titel === "Zweite Staffel, erste Folge"
-      && zu(1, 1).titel === "Der Junge und der Wolf",
-    zu(2, 1) ? zu(2, 1).titel : "-");
+    zweiteEins && zweiteEins.titel === "Zweite Staffel, erste Folge" && zweite.folgen.length === 1,
+    zweiteEins ? zweiteEins.titel : "-");
 }
 
 // Bleach nummeriert beim Anbieter je Staffel neu, AnimeFillerList dagegen

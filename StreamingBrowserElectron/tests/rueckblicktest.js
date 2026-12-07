@@ -274,6 +274,33 @@ const info = () => GENRES;
     d.wiederholteste[0]?.titel === "Loki" && d.wiederholteste[0].wiederholungen === 2);
 }
 
+// "Code Geass: 21x noch einmal gesehen" (7.12.2026): gezaehlt waren Sitzungen,
+// darunter eine leere, eine angespielte und Folgen, die nach einer Pause als
+// zweite Sitzung weiterliefen. Ein Wiedersehen ist mindestens die halbe Folge,
+// dieselbe Folge binnen zwoelf Stunden einmal - und bei Serien heisst es "Folgen".
+// An der echten Ablage steht danach "19 Folgen".
+{
+  const d = statistik.auswerten([
+    satz({ episode: 1, begonnenAm: zeit(1), laufzeit: 1500 }),
+    satz({ episode: 2, begonnenAm: zeit(1, 21), laufzeit: 1500 }),
+    satz({ episode: 1, begonnenAm: zeit(5), wiederholung: true, sekunden: 0, laufzeit: 1500 }),
+    satz({ episode: 1, begonnenAm: zeit(5, 20, 5), wiederholung: true, sekunden: 600, laufzeit: 1500 }),
+    satz({ episode: 1, begonnenAm: zeit(5, 20, 20), wiederholung: true, sekunden: 900, laufzeit: 1500 }),
+    satz({ episode: 1, begonnenAm: zeit(5, 21, 0), wiederholung: true, sekunden: 1500, laufzeit: 1500 }),
+    satz({ episode: 2, begonnenAm: zeit(6), wiederholung: true, sekunden: 111, laufzeit: 1500 }),
+    satz({ episode: 2, begonnenAm: zeit(7), wiederholung: true, sekunden: 1400, laufzeit: 1500 })
+  ], { titel: info, heute: "2026-08-08" });
+  pruefe("Leere, angespielte und doppelte Wiederholungs-Sitzungen zaehlen nicht",
+    d.wiederholungen === 2, `${d.wiederholungen} - gesehen wurden Folge 1 und Folge 2 je einmal`);
+  pruefe("Bei einer Serie heisst es Folgen, nicht x",
+    d.wiederholteste[0]?.wiederholtText === "2 Folgen");
+  const film = statistik.auswerten([
+    satz({ gattung: "film", episode: 0, season: 0, begonnenAm: zeit(1) }),
+    satz({ gattung: "film", episode: 0, season: 0, begonnenAm: zeit(3), wiederholung: true })
+  ], { titel: info, heute: "2026-08-08" });
+  pruefe("Ein Film bleibt beim x", film.wiederholteste[0]?.wiederholtText === "1×");
+}
+
 {
   const d = statistik.auswerten([
     satz({ begonnenAm: zeit(1) }), satz({ begonnenAm: zeit(2) }), satz({ begonnenAm: zeit(3) }),

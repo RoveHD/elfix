@@ -82,6 +82,8 @@ final class DirektWiedergabe {
         default void wiedergabe(boolean laeuft) { }
         /** Text bound next to a native player's episode number. */
         default String folgenAnzeige(int staffel, int folge, String titel) { return titel; }
+        /** Der Hochrechner auf dem Rechner im selben Netz - oder null. */
+        default Hochrechner hochrechner() { return null; }
     }
 
     private final Activity activity;
@@ -118,6 +120,8 @@ final class DirektWiedergabe {
     private JSONObject meta = new JSONObject();
     /** Nennt die Folgenseite Animation als Genre? Dann laeuft Anime4K wie bei AniWorld. */
     private boolean animationSeite;
+    /** Fuer diesen Auftrag wurde der Rechner schon gefragt. */
+    private int hochrechnerGefragt = -1;
     private final double start;
     /**
      * Diese Adresse ist eine Serienseite - es wird gewaehlt, nicht gespielt.
@@ -728,6 +732,21 @@ final class DirektWiedergabe {
             spieler.status("Keiner der Hoster lieferte eine Direktquelle. Unter Quellen einen Hoster wählen oder die Anbieterseite öffnen.");
             return;
         }
+        // Anime zuerst beim Rechner: der rechnet Anime4K "Qualität", die der
+        // Fernseher selbst nicht schafft. Antwortet er nicht (aus, anderes
+        // Netz, kein Schluessel), geht es hier ganz normal weiter.
+        Hochrechner rechner = umgebung.hochrechner();
+        if (rechner != null && hochrechnerGefragt != id && (animationSeite || Anime4k.istAnime(adresse))) {
+            hochrechnerGefragt = id;
+            spieler.status("Frage den PC nach Anime4K …");
+            int[] bild = bildGroesse();
+            rechner.sitzung(adresse, stelle, link.optString("sprache"), titel, bild[0], bild[1], (sitzung, grund) -> {
+                if (!aktuell(id)) return;
+                if (sitzung != null && hochrechnerSpielen(sitzung, link, stelle, id)) return;
+                aufloesen(index, stelle, id, automatisch);
+            });
+            return;
+        }
         spieler.wechselPause();
         spieler.status("Direktquelle wird aufgelöst: " + link.optString("hoster", "Hoster") + " …");
         kern.rufe("direkt-android.aufloesen", Kern.args(link.optString("adresse"), adresse, kennung), (wert, fehler) -> {
@@ -783,12 +802,55 @@ final class DirektWiedergabe {
         // Woher das Bild kommt, steht im Kopf des Players - wie am Rechner.
         spieler.quelleBenannt(link.optString("hoster", ""),
             link.optString("spracheRoh", link.optString("sprache", "")));
+        spieler.vomHochrechner(0, 0, 0, 0);
         spieler.inhaltArt(adresse, animationSeite);
         letzteQuelleUrl = url;
         letzteQuelleTyp = quelle.optString("typ");
         letzteQuelleKopf = new HashMap<>(kopf);
         streamErfolgGelogg = false;
         spieler.quelle(url, quelle.optString("typ"), kopf, stelle);
+        spielt = true;
+        naechsteSuchen(id);
+        return true;
+    }
+
+    /**
+     * Die Groesse, fuer die der Rechner rechnet: der Anzeigemodus des
+     * Fernsehers, mindestens 1080p. Auf einem 1080p-Bild bekommt eine
+     * 1080p-Quelle nur die Bereinigung, eine 720p-Quelle auch das Hochrechnen.
+     */
+    private int[] bildGroesse() {
+        int breite = 1920;
+        int hoehe = 1080;
+        try {
+            android.view.Display anzeige = activity.getWindowManager().getDefaultDisplay();
+            android.view.Display.Mode modus = anzeige.getMode();
+            breite = Math.max(breite, Math.max(modus.getPhysicalWidth(), modus.getPhysicalHeight()));
+            hoehe = Math.max(hoehe, Math.min(modus.getPhysicalWidth(), modus.getPhysicalHeight()));
+        } catch (RuntimeException unbekannt) { }
+        return new int[] { breite, hoehe };
+    }
+
+    /** Spielt den Strom des Rechners - wie uebernehmen(), nur ohne Hoster dazwischen. */
+    private boolean hochrechnerSpielen(Hochrechner.Sitzung sitzung, JSONObject link, double stelle, int id) {
+        if (!aktuell(id)) return false;
+        letzteSprache = link.optString("sprache");
+        laufenderHoster = hosterZeile(link);
+        umgebung.fassungGewaehlt(fassungVon(link), link.optString("hoster", ""));
+        seiteFreigeben();
+        JSONObject info = sitzung.info;
+        JSONObject quelle = info.optJSONObject("quelle");
+        JSONObject ziel = info.optJSONObject("ziel");
+        spieler.quelleBenannt("PC · Anime4K Qualität · " + info.optString("hoster", ""),
+            info.optString("sprache", link.optString("sprache", "")));
+        spieler.inhaltArt(adresse, animationSeite);
+        spieler.vomHochrechner(quelle == null ? 0 : quelle.optInt("breite"), quelle == null ? 0 : quelle.optInt("hoehe"),
+            ziel == null ? 0 : ziel.optInt("breite"), ziel == null ? 0 : ziel.optInt("hoehe"));
+        letzteQuelleUrl = sitzung.playlist;
+        letzteQuelleTyp = "hls";
+        letzteQuelleKopf = new HashMap<>(sitzung.kopf);
+        streamErfolgGelogg = false;
+        spieler.quelle(sitzung.playlist, "hls", sitzung.kopf, stelle);
         spielt = true;
         naechsteSuchen(id);
         return true;
@@ -1224,6 +1286,7 @@ final class DirektWiedergabe {
     private void skipKontext(Consumer<JSONObject> fertig) {
         final int id = auftrag;
         final int anfrage = ++introKontextLauf;
+        final long beginn = android.os.SystemClock.uptimeMillis();
         introStaffelWebViewFreigeben();
         umgebung.skipKontext((JSONArray) null, kontext -> {
             if (!introKontextAktuell(id, anfrage)) return;
@@ -1231,6 +1294,24 @@ final class DirektWiedergabe {
                 fertig.accept(kontext);
                 return;
             }
+            // Schon einmal sicher ausgerechnet? Dann gilt der Versatz dieser
+            // Staffel weiter - ohne alle Vorstaffeln erneut zu laden.
+            int versatz = introVersatzGemerkt(kontext);
+            if (versatz >= 0) {
+                try { kontext.put("malEpisode", versatz + kontext.optInt("episode", 0)); }
+                catch (Exception ignoriert) { }
+                Log.i("ELFIX", "Skip-Kontext: Staffel " + kontext.optInt("season") + " aus dem Gedaechtnis (Versatz "
+                    + versatz + ")");
+                fertig.accept(kontext);
+                return;
+            }
+            final Consumer<JSONObject> weiter = ergebnis -> {
+                introVersatzMerken(ergebnis);
+                Log.i("ELFIX", "Skip-Kontext nach " + (android.os.SystemClock.uptimeMillis() - beginn) + " ms: "
+                    + (ergebnis != null && ergebnis.has("malEpisode") ? "MAL-Folge " + ergebnis.optInt("malEpisode")
+                        : "ohne MAL-Folge (Staffeln nicht vollstaendig lesbar)"));
+                fertig.accept(ergebnis);
+            };
             int gesamt = kontext.optInt("malFolgenGesamt", 0);
             JSONArray staffeln = folgen == null ? null : folgen.optJSONArray("staffeln");
             if (staffeln == null || staffeln.length() == 0) {
@@ -1239,15 +1320,63 @@ final class DirektWiedergabe {
                     JSONArray nachgeladen = manifest == null ? null : manifest.optJSONArray("staffeln");
                     if (nachgeladen == null || nachgeladen.length() == 0) {
                         introStaffelWebViewFreigeben();
-                        fertig.accept(kontext);
+                        weiter.accept(kontext);
                         return;
                     }
-                    introStaffelnSammeln(id, anfrage, kontext, nachgeladen, gesamt, fertig);
+                    introStaffelnSammeln(id, anfrage, kontext, nachgeladen, gesamt, weiter);
                 });
                 return;
             }
-            introStaffelnSammeln(id, anfrage, kontext, staffeln, gesamt, fertig);
+            introStaffelnSammeln(id, anfrage, kontext, staffeln, gesamt, weiter);
         });
+    }
+
+    /*
+     * Der Versatz einer Anbieter-Staffel in der MAL-Zaehlung, dauerhaft gemerkt.
+     *
+     * Die geteilte Regel (malEpisodeAusStaffeln) rechnet nur mit der
+     * vollstaendigen Aufteilung aller Staffeln - bei Bleach 16 Seiten, jede in
+     * einer eigenen WebView. Am Fire TV dauerte das laenger als das Intro, und
+     * zwar bei jeder Folge neu (6.12.2026). Ist die Rechnung einmal sicher
+     * aufgegangen, steht der Versatz fest; neu gerechnet wird nach 30 Tagen.
+     */
+    private static final long VERSATZ_GUELTIG_MS = 30L * 24 * 60 * 60 * 1000;
+
+    private String introVersatzSchluessel(JSONObject kontext) {
+        JSONObject ids = kontext == null ? null : kontext.optJSONObject("ids");
+        int mal = ids == null ? 0 : ids.optInt("mal", 0);
+        int staffel = kontext == null ? 0 : kontext.optInt("season", 0);
+        if (mal <= 0 || staffel <= 1) return "";
+        String serie = adresse.replaceFirst("(?i)/(?:staffel|season)-[0-9]+(?:/(?:episode|folge)-[0-9]+)?/?$", "");
+        return "intro_versatz|" + serie + "|" + mal + "|" + staffel;
+    }
+
+    private int introVersatzGemerkt(JSONObject kontext) {
+        String schluessel = introVersatzSchluessel(kontext);
+        if (schluessel.isEmpty()) return -1;
+        String wert = activity.getSharedPreferences("elflix_intro", android.content.Context.MODE_PRIVATE)
+            .getString(schluessel, "");
+        int trenner = wert.indexOf('@');
+        if (trenner <= 0) return -1;
+        try {
+            int versatz = Integer.parseInt(wert.substring(0, trenner));
+            long zeit = Long.parseLong(wert.substring(trenner + 1));
+            if (System.currentTimeMillis() - zeit > VERSATZ_GUELTIG_MS) return -1;
+            int folge = kontext.optInt("episode", 0);
+            int gesamt = kontext.optInt("malFolgenGesamt", 0);
+            return versatz >= 0 && folge > 0 && (gesamt <= 0 || versatz + folge <= gesamt) ? versatz : -1;
+        } catch (NumberFormatException kaputt) {
+            return -1;
+        }
+    }
+
+    private void introVersatzMerken(JSONObject kontext) {
+        if (kontext == null || !kontext.has("malEpisode")) return;
+        String schluessel = introVersatzSchluessel(kontext);
+        int versatz = kontext.optInt("malEpisode", 0) - kontext.optInt("episode", 0);
+        if (schluessel.isEmpty() || versatz < 0) return;
+        activity.getSharedPreferences("elflix_intro", android.content.Context.MODE_PRIVATE).edit()
+            .putString(schluessel, versatz + "@" + System.currentTimeMillis()).apply();
     }
 
     private boolean introKontextAktuell(int id, int anfrage) {
@@ -1313,13 +1442,27 @@ final class DirektWiedergabe {
             }
             if (nummer > 60) { beenden(null); return; }
             String url = introStaffelUrl(staffeln, nummer, serienAdresse);
-            if (url.isEmpty()) { beenden(null); return; }
+            if (url.isEmpty()) {
+                JSONObject roh = null;
+                for (int i = 0; staffeln != null && i < staffeln.length(); i++) {
+                    JSONObject e = staffeln.optJSONObject(i);
+                    if (e != null && e.optInt("staffel", -1) == nummer) roh = e;
+                }
+                Log.i("ELFIX", "Skip-Kontext: keine Adresse fuer Staffel " + nummer + " - Eintrag " + roh
+                    + ", Serie " + serienAdresse);
+                beenden(null);
+                return;
+            }
             JSONObject stand = cache.get(nummer);
             if (stand != null) { staffelGelesen(nummer, stand); return; }
             final int angefragt = nummer;
             leser.lesen(angefragt, url, gelesen -> {
                 if (abgeschlossen || !gueltig.getAsBoolean() || angefragt != nummer) return;
-                if (gelesen == null) { beenden(null); return; }
+                if (gelesen == null) {
+                    Log.i("ELFIX", "Skip-Kontext: Staffel " + angefragt + " nicht lesbar");
+                    beenden(null);
+                    return;
+                }
                 cache.put(angefragt, gelesen);
                 staffelGelesen(angefragt, gelesen);
             });
@@ -1328,10 +1471,22 @@ final class DirektWiedergabe {
         private void staffelGelesen(int angefragt, JSONObject stand) {
             JSONArray episoden = stand == null ? null : stand.optJSONArray("folgen");
             if (angefragt != nummer || stand == null || stand.optInt("offeneStaffel") != nummer
-                || episoden == null || episoden.length() == 0) { beenden(null); return; }
+                || episoden == null || episoden.length() == 0) {
+                Log.i("ELFIX", "Skip-Kontext: Staffel " + angefragt + " passt nicht (offen "
+                    + (stand == null ? -1 : stand.optInt("offeneStaffel")) + ")");
+                beenden(null);
+                return;
+            }
             try { listen.put(new JSONObject(stand.toString())); }
             catch (Exception ignoriert) { beenden(null); return; }
             summe += episoden.length();
+            StringBuilder nummern = new StringBuilder();
+            for (int i = 0; i < episoden.length(); i++) {
+                JSONObject f = episoden.optJSONObject(i);
+                if (f != null) nummern.append(' ').append(f.optInt("staffel")).append('x').append(f.optInt("folge"));
+            }
+            Log.i("ELFIX", "Skip-Kontext: Staffel " + angefragt + " gelesen (" + episoden.length()
+                + " Folgen, zusammen " + summe + " von " + gesamt + "):" + nummern);
             if (summe > gesamt) { beenden(null); return; }
             nummer++;
             weiter();
@@ -1383,6 +1538,13 @@ final class DirektWiedergabe {
             JSONObject eintrag = staffeln.optJSONObject(i);
             if (eintrag == null || eintrag.optInt("staffel", 0) != nummer) continue;
             String url = eintrag.optString("url", "").trim();
+            // Die laufende Staffel steht in der Liste oft mit der Adresse der
+            // offenen Folge (".../staffel-7/episode-15"). Gemeint ist ihre
+            // Staffelseite - ohne diese Kuerzung brach die Sammlung genau dort
+            // ab, und Bleach S7 bekam nie Skip-Daten (Fire TV, 6.12.2026).
+            // Der aktive Reiter verlinkt auf sich selbst: ".../episode-15#".
+            url = url.replaceFirst("[?#].*$", "")
+                .replaceFirst("(?i)(/(?:staffel|season)-[0-9]+)/(?:episode|folge)-[0-9]+/?$", "$1");
             if (gleicheIntroSerie(url, serienAdresse) && staffelAusUrl(url) == nummer) return url;
             return "";
         }

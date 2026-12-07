@@ -92,7 +92,7 @@ function buehne() {
 
   for (const name of [
     "spielerMiniBehalten", "spielerImVordergrund", "werkbankNachMiniZurueck",
-    "spielerLageSetzen", "enterHomeMode", "enterContentFullscreen",
+    "spielerLageSetzen", "spielerVerdeckt", "enterHomeMode", "enterContentFullscreen",
     "leaveContentFullscreen", "vomSpieler"
   ]) vm.runInContext(quelle(name), kontext);
 
