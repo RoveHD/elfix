@@ -9229,6 +9229,11 @@ function queueFavoriteThumbnailRepair(favorite) {
   probe.src = favorite.thumbnail;
 }
 
+// Wann eine Reparatur ohne Ergebnis wieder versucht werden darf. Vorher
+// sofort - und weil danach neu gezeichnet wurde und das Zeichnen die naechste
+// Reparatur anstiess, war das eine Endlosschleife.
+const THUMBNAIL_REPAIR_PAUSE_MS = 10 * 60 * 1000;
+
 async function repairFavoriteThumbnailOnce(favoriteId, force) {
   if (!favoriteId || thumbnailRepairAttempts.has(favoriteId)) return;
   thumbnailRepairAttempts.add(favoriteId);
@@ -9236,15 +9241,19 @@ async function repairFavoriteThumbnailOnce(favoriteId, force) {
   if (result?.favorites) {
     favorites = result.favorites;
   }
+  // Nichts gefunden: die Karte zeigt weiter ihr Bild oder die Ersatzgrafik,
+  // und erst nach der Pause darf es erneut versucht werden. Neu gezeichnet
+  // wird nur, wenn sich wirklich etwas geaendert hat.
+  if (!result?.repaired) {
+    setTimeout(() => thumbnailRepairAttempts.delete(favoriteId), THUMBNAIL_REPAIR_PAUSE_MS);
+    return;
+  }
   // Frueher wurde die Adresse hier geleert, wenn die Reparatur nichts fand.
   // Das machte aus jedem Aussetzer - kein Netz, ein Zeitablauf, ein Anbieter
   // mit Schluckauf - einen dauerhaften Verlust: die Karte blieb leer, und da
   // keine Adresse mehr dastand, konnte sie auch nie wieder etwas anzeigen.
   // Jetzt bleibt die Adresse stehen; sichtbar ist bis zum naechsten Versuch
   // die Ersatzgrafik, und der naechste Versuch ist ueberhaupt moeglich.
-  if (!result?.repaired) {
-    thumbnailRepairAttempts.delete(favoriteId);
-  }
   renderFavorites();
   renderHome();
   renderLibraryViews();
@@ -9283,12 +9292,18 @@ function isValidStoThumbnail(value) {
   }
 }
 
+// Seit dem AniWorld-Umzug (11/2026) liegen die Titelbilder unter
+// /media/images/channel/(2x-)desktop/; die alte Form /public/img/cover/ endet
+// im 404. Bis 2.0.89 galt hier nur die alte Form als gueltig - jede Karte mit
+// dem neuen, funktionierenden Bild bat deshalb bei jedem Zeichnen um eine
+// Reparatur, die nichts fand, und zeichnete die Startseite neu: der Renderer
+// lief im Leerlauf dauerhaft auf ueber 100 % eines Kerns (gemessen 7.12.2026).
 function isValidAniWorldThumbnail(value) {
   try {
     const url = new URL(String(value || ""));
     return url.hostname.toLowerCase().includes("aniworld")
-      && !/(?:logo|favicon|sprite|icon|avatar|flag|placeholder|blank|transparent|loading|spinner|play|button|rating|language|login|register|facebook|twitter|og-image|social|share|default|noimage|no-image)/i.test(url.href)
-      && /\/public\/img\/cover\/[^/?#]+\.(?:jpg|jpeg|png|webp)$/i.test(url.pathname);
+      && /\/media\/images\/channel\/(?:2x-)?desktop\/[^/?#]+/i.test(url.pathname)
+      && !/format=avif/i.test(url.search);
   } catch {
     return false;
   }

@@ -8107,14 +8107,32 @@ input[type="color"] {
     rgba(var(--accent-rgb), var(--accent-mid-alpha)));
   color: #fff;
   box-shadow: 0 0 0 1px rgba(var(--accent-rgb), 0.5), 0 0 18px rgba(var(--accent-rgb), 0.35);
+  position: relative;
+}
+
+/* Das Pochen als eigene Ebene, deren Deckkraft sich aendert. Vorher wurde der
+   box-shadow selbst animiert - das zeichnet die Flaeche sechzigmal je Sekunde
+   neu, im Dezember durchgehend: gemessen 7 % Renderer und 14 % GPU-Prozess
+   im Leerlauf. Deckkraft macht die Grafikkarte ohne Neuzeichnen. */
+.home-side-link.is-saison::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: 0 0 0 1px rgba(var(--accent-rgb), 0.7), 0 0 30px rgba(var(--accent-rgb), 0.62);
+  opacity: 0;
+  pointer-events: none;
   animation: wrapped-pochen 3.4s ease-in-out infinite;
+  will-change: opacity;
 }
 
 /* Der Stern davor dreht sich einmal je Runde mit. Das Zeichen steht ohnehin
    fuer den Rueckblick ("✦") - es bewegt sich, statt dass ein zweites Zeichen
    danebengesetzt wird. */
 .home-side-link.is-saison .side-icon {
+  display: inline-block;
   animation: wrapped-funkeln 3.4s ease-in-out infinite;
+  will-change: transform;
 }
 
 /* Die Jahreszahl am rechten Rand. Sie sagt, um welches Jahr es geht - Anfang
@@ -8126,8 +8144,8 @@ input[type="color"] {
 }
 
 @keyframes wrapped-pochen {
-  0%, 100% { box-shadow: 0 0 0 1px rgba(var(--accent-rgb), 0.5), 0 0 16px rgba(var(--accent-rgb), 0.3); }
-  50%      { box-shadow: 0 0 0 1px rgba(var(--accent-rgb), 0.7), 0 0 30px rgba(var(--accent-rgb), 0.62); }
+  0%, 100% { opacity: 0; }
+  50%      { opacity: 1; }
 }
 
 @keyframes wrapped-funkeln {

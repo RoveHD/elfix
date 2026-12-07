@@ -3,7 +3,25 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
-## 2.0.89 — 7. Dezember 2026
+## 2.0.90 — 7. Dezember 2026
+
+2.0.89 wurde nicht ausgeliefert (eine neue Prüfung scheiterte am Build-Server
+an Windows-Zeilenenden). Alles aus 2.0.89 kommt mit dieser Version.
+
+- **ELFIX am PC läuft wieder flüssig:**
+  - Die Startseite zeichnete sich seit 2.0.86 in einer Endlosschleife neu. Die
+    neuen AniWorld-Bildadressen galten als ungültig, also bat jede Karte bei
+    jedem Zeichnen um eine Bildreparatur. Die Antwort mit der ganzen
+    Favoritenliste löste das nächste Zeichnen aus.
+  - Gemessen im Leerlauf: Oberfläche vorher 104 bis 113 % eines Prozessorkerns,
+    jetzt um 10 %. Der Hauptprozess wird um rund 22 % entlastet.
+  - Eine Reparatur ohne Ergebnis wartet jetzt zehn Minuten, statt sofort von
+    vorn zu beginnen.
+- Der leuchtende Dezember-Eintrag „Rückblick“ in der Seitenleiste zeichnet
+  nicht mehr sechzigmal je Sekunde neu. Das Pochen läuft jetzt über die
+  Grafikkarte: Oberfläche 6,6 → 1,9 %.
+
+## 2.0.89 — 7. Dezember 2026 (nicht ausgeliefert)
 
 - **Sprachchat wie bei Discord** (PC und Handy):
   - Oben stehen der Raum und ein Zahnrad für die Einstellungen (Mikrofon,

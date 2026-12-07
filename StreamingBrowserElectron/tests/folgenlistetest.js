@@ -11,7 +11,9 @@ const f = require("../src/fortschritt");
 
 // folgeDesEintrags wirklich ausfuehren: nur dieselbe Serie auf demselben Anbieter.
 const start = main.indexOf("function folgeDesEintrags(");
-const ende = main.indexOf("\n}\n", start) + 2;
+// Zeilenenden wie im Checkout: lokal LF, auf dem Build-Server CRLF.
+const schluss = /\r?\n\}\r?\n/.exec(main.slice(start));
+const ende = start + schluss.index + schluss[0].length;
 const kontext = { URL, absoluteHttpUrl: (wert, basis) => new URL(wert, basis).href,
   providerModel: { isHttpUrl: (w) => /^https?:\/\//.test(w) }, serienKennungAusUrl: f.serienKennungAusUrl };
 vm.createContext(kontext);
