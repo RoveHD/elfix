@@ -496,7 +496,8 @@ function titelNachschlag(eintraege) {
         .map((genre) => ({ key: text(genre?.key), label: text(genre?.label || genre?.key) }))
         .filter((genre) => genre.key),
       bild: text(eintrag?.bild),
-      jahr: zahl(eintrag?.jahr)
+      jahr: zahl(eintrag?.jahr),
+      raum: text(eintrag?.raum)
     };
     const id = text(eintrag?.id);
     if (id && !nachId.has(id)) nachId.set(id, stand);
@@ -515,9 +516,12 @@ function titelNachschlag(eintraege) {
   return (sitzung) => {
     const ausTitel = nachTitel.get(taste.titelSchluessel(sitzung?.titel));
     const ausId = nachId.get(text(sitzung?.favoriteId));
-    if (ausTitel?.bild) return ausTitel;
+    // Der Raum gehoert zum Eintrag, nicht zum Titel: denselben Titel gibt es
+    // privat und je Runde einmal. Er kommt deshalb nur ueber die Kennung.
+    const raum = ausId?.raum || "";
+    if (ausTitel?.bild) return { ...ausTitel, raum };
     if (ausId?.bild) return ausId;
-    return ausTitel || ausId || {};
+    return { ...(ausTitel || ausId || {}), raum };
   };
 }
 
@@ -577,6 +581,10 @@ function auswerten(sitzungen, optionen = {}) {
   // ueber zwei Sitzungen lief (Pause, Neustart, Geraetewechsel), ist ein
   // einziges Wiedersehen und nicht zwei.
   const zuletztWiederholt = new Map();
+  let gemeinsamSekunden = 0;
+  const gemeinsamTitel = new Map();
+  const raeume = new Set();
+  const bingeJeTag = new Map();
 
   // Welche Folgen schon gezaehlt wurden. Eine Folge zaehlt einmal - egal, ob sie
   // ueber zwei Sitzungen lief, ueber zwei Abende oder ueber zwei Geraete. Fuer
@@ -668,6 +676,28 @@ function auswerten(sitzungen, optionen = {}) {
     if (!titelStand.bild && info.bild) titelStand.bild = info.bild;
     titel.set(name, titelStand);
 
+    // Gemeinsam: Sitzungen an einem Eintrag, der zu einem Watchparty-Raum
+    // gehoert. An der echten Ablage waren das 100 von 270 Stunden des Jahres
+    // (7.12.2026) - und der Rueckblick sagte dazu kein Wort.
+    if (info.raum) {
+      gemeinsamSekunden += eigene;
+      raeume.add(info.raum);
+      const g = gemeinsamTitel.get(name) || { titel: name, gattung: sitzung.gattung, bild: info.bild || "", sekunden: 0, raum: info.raum };
+      g.sekunden += eigene;
+      if (!g.bild && info.bild) g.bild = info.bild;
+      gemeinsamTitel.set(name, g);
+    }
+    // Rekordtag je Titel: verschiedene neue Folgen desselben Titels an einem
+    // Tag. Nicht der Marathon (der zaehlt Folgen ohne Unterbrechung, ueber
+    // Titel hinweg) - hier geht es um "16 Folgen Death Note an einem Tag".
+    if (!sitzung.wiederholung) {
+      const tagTitel = `${tag}|${name}`;
+      const folgenAmTag = bingeJeTag.get(tagTitel) || { titel: name, tag, gattung: sitzung.gattung, bild: info.bild || "", folgen: new Set() };
+      folgenAmTag.folgen.add(kennung);
+      if (!folgenAmTag.bild && info.bild) folgenAmTag.bild = info.bild;
+      bingeJeTag.set(tagTitel, folgenAmTag);
+    }
+
     for (const anteil of genreAnteile(info.genres, eigene)) {
       const genreStand = genres.get(anteil.key)
         || { key: anteil.key, label: anteil.label, sekunden: 0, titel: new Set() };
@@ -706,7 +736,7 @@ function auswerten(sitzungen, optionen = {}) {
   // Schon oben sortiert.
   const nachZeit = gewaehlt;
 
-  return {
+  const ergebnis = {
     // Der Zeitraum, den die Zahlen wirklich abdecken - nicht der angefragte.
     von: nachZeit[0]?.begonnenAm || "",
     bis: nachZeit[nachZeit.length - 1]?.beendetAm || "",
@@ -757,6 +787,17 @@ function auswerten(sitzungen, optionen = {}) {
     tageszeiten: [...tageszeiten.values()],
     monate: [...monate.values()].sort((links, rechts) => links.monat.localeCompare(rechts.monat)),
     marathon: marathon && marathon.teile > 1 ? marathon.teile : 0,
+    // Zeit in Watchparty-Raeumen. Nur gemessene Sekunden - ohne Uhr gibt es
+    // keinen Anteil, und ohne Anteil keine Karte.
+    gemeinsam: {
+      sekunden: Math.round(gemeinsamSekunden),
+      raeume: [...raeume].sort(),
+      titel: [...gemeinsamTitel.values()]
+        .sort((links, rechts) => rechts.sekunden - links.sekunden)
+        .slice(0, 3)
+        .map((eintrag) => ({ ...eintrag, sekunden: Math.round(eintrag.sekunden) }))
+    },
+    bingeRekord: bingeRekordAus(bingeJeTag),
     // Wie viele verschiedene Titel ueberhaupt liefen.
     welten: titel.size,
 
@@ -776,6 +817,73 @@ function auswerten(sitzungen, optionen = {}) {
       .map((eintrag) => ({ ...eintrag, wiederholtText: wiederholtText(eintrag) })),
     verlauf: [...jeTag.values()].sort((links, rechts) => links.tag.localeCompare(rechts.tag))
   };
+  ergebnis.typ = zuschauerTyp(ergebnis);
+  return ergebnis;
+}
+
+// Der Rekordtag je Titel, aus den gesammelten Folgen je Tag und Titel. Erst ab
+// drei Folgen - zwei Folgen an einem Abend sind kein Rekord, sondern ein Abend.
+function bingeRekordAus(jeTag) {
+  let beste = null;
+  for (const stand of jeTag.values()) {
+    const folgen = stand.folgen.size;
+    if (!beste || folgen > beste.folgen || (folgen === beste.folgen && stand.tag < beste.tag)) {
+      beste = { titel: stand.titel, tag: stand.tag, gattung: stand.gattung, bild: stand.bild, folgen };
+    }
+  }
+  return beste && beste.folgen >= 3 ? beste : null;
+}
+
+/*
+ * Der Schau-Typ - eine Zeile, die das Jahr zusammenfasst.
+ *
+ * Jeder Typ hat eine feste Schwelle aus den Zahlen, die der Rueckblick ohnehin
+ * zeigt. Gewaehlt wird der, dessen Wert seine Schwelle am weitesten
+ * uebertrifft; reicht keiner, gibt es keinen Typ und keine Karte. Keine
+ * Zufallsauswahl und keine Schmeichelei: der Satz darunter nennt die Zahl,
+ * aus der der Typ folgt.
+ */
+const ZUSCHAUER_TYPEN = [
+  { typ: "nachteule", name: "Nachteule", schwelle: 0.4,
+    wert: (d) => anteilNacht(d),
+    satz: (d) => `${Math.round(anteilNacht(d) * 100)} % deiner Zeit lagen zwischen 22 und 4 Uhr.` },
+  { typ: "marathon", name: "Marathon-Modus", schwelle: 10,
+    wert: (d) => d.bingeRekord?.folgen || 0,
+    satz: (d) => `Dein Rekord: ${d.bingeRekord.folgen} Folgen ${d.bingeRekord.titel} an einem Tag.` },
+  { typ: "gesellig", name: "Watchparty-Herz", schwelle: 0.3,
+    wert: (d) => (d.sekunden > 0 ? (d.gemeinsam?.sekunden || 0) / d.sekunden : 0),
+    satz: (d) => `${Math.round(((d.gemeinsam?.sekunden || 0) / d.sekunden) * 100)} % deiner Zeit hast du gemeinsam geschaut.` },
+  { typ: "treue", name: "Eine große Liebe", schwelle: 0.4,
+    wert: (d) => (d.sekunden > 0 && d.serien?.[0] ? d.serien[0].sekunden / d.sekunden : 0),
+    satz: (d) => `${Math.round((d.serien[0].sekunden / d.sekunden) * 100)} % deiner Zeit gehörten ${d.serien[0].titel}.` },
+  { typ: "entdecker", name: "Auf Entdeckungsreise", schwelle: 40,
+    wert: (d) => d.welten || 0,
+    satz: (d) => `${d.welten} verschiedene Titel in einem Jahr.` },
+  { typ: "nostalgie", name: "Nostalgie-Modus", schwelle: 5,
+    wert: (d) => d.wiederholteTitel || 0,
+    satz: (d) => `Zu ${d.wiederholteTitel} Titeln bist du zurückgekehrt.` },
+  { typ: "gewohnheit", name: "Jeden Abend dabei", schwelle: 14,
+    wert: (d) => d.strecke?.tage || 0,
+    satz: (d) => `${d.strecke.tage} Tage am Stück geschaut.` }
+];
+
+function anteilNacht(d) {
+  const faecher = Array.isArray(d.tageszeiten) ? d.tageszeiten : [];
+  const summe = faecher.reduce((a, f) => a + zahl(f.sekunden), 0);
+  const nacht = faecher.find((f) => f.fach === "nacht");
+  // Unter zehn Stunden gemessener Zeit sagt eine Verteilung nichts.
+  return summe >= 36000 && nacht ? zahl(nacht.sekunden) / summe : 0;
+}
+
+function zuschauerTyp(daten) {
+  let beste = null;
+  for (const art of ZUSCHAUER_TYPEN) {
+    const wert = art.wert(daten);
+    const staerke = wert / art.schwelle;
+    if (staerke >= 1 && (!beste || staerke > beste.staerke)) beste = { art, staerke };
+  }
+  if (!beste) return null;
+  return { typ: beste.art.typ, name: beste.art.name, satz: beste.art.satz(daten) };
 }
 
 /* ======================================================================
@@ -876,6 +984,7 @@ const WRAPPED_KARTEN = [
   "serien", "filme", "anime", "top-serie", "top-film",
   "genre", "mix", "streak", "wochentag", "rekordtag", "session",
   "tageszeit", "rewatch", "monat", "erster", "letzter", "fakten",
+  "gemeinsam", "binge", "typ",
   "finale"
 ];
 
@@ -889,7 +998,9 @@ const WRAPPED_KARTEN = [
  * Pointe vor dem Witz.
  */
 const WRAPPED_KOPF = ["auftakt", "zeit", "folgen"];
-const WRAPPED_SCHLUSS = ["finale"];
+// Der Schau-Typ steht direkt vor dem Finale: er ist die Pointe, die aus allen
+// Zahlen davor folgt, und gehoert deshalb nicht in die Mischung.
+const WRAPPED_SCHLUSS = ["typ", "finale"];
 
 /**
  * Die zwei Karten, die nie wegfallen duerfen.
@@ -911,7 +1022,7 @@ const WRAPPED_GESETZT = ["top-serie", "top-film"];
  * Kandidaten da sind als Plaetze. Und nichts geht verloren: die vollstaendigen
  * Zahlen stehen weiterhin auf der Statistikseite, die genau dafuer da ist.
  */
-const WRAPPED_KUER_MAX = 8;
+const WRAPPED_KUER_MAX = 10;
 
 /**
  * Ein Zufall, der jedes Jahr ein anderer und innerhalb eines Jahres immer

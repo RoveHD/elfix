@@ -307,7 +307,7 @@ public final class Bestand {
                 JSONArray neu = urteil.optJSONArray("favoriten");
                 if (umgezogen <= 0 || neu == null || neu.length() != eintraege.length()) return;
                 eintraege = neu;
-                Log.i(TAG, "Bestand: " + umgezogen + " Film(e) auf die neue Adresse umgestellt");
+                Log.i(TAG, "Bestand: " + umgezogen + " Eintrag/Eintraege aufgeraeumt (Filmadresse oder Titel)");
                 speichern();
                 if (beobachter != null) beobachter.bestandGeaendert();
             } catch (Exception ausnahme) {

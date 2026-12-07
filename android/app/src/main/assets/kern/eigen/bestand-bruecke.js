@@ -129,6 +129,10 @@
       umgezogen += 1;
       return Object.assign({}, eintrag, { url: adresse, normalizedUrl: fortschritt.normalizeFavoriteUrl(adresse) });
     });
+    // Im selben Durchgang nach dem Start: Slug-Titel durch den echten eines
+    // anderen Eintrags zum selben Werk ersetzen (fortschritt.titelVonGeschwistern,
+    // dieselbe Regel wie am Rechner).
+    umgezogen += fortschritt.titelVonGeschwistern(neu);
     return { umgezogen, favoriten: umgezogen ? neu : [] };
   }
 

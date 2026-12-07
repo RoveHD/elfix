@@ -77,7 +77,48 @@ final class Rueckblick {
         Karte(String schluessel, View ansicht) {
             this.schluessel = schluessel;
             this.ansicht = ansicht;
+            faerben(schluessel, ansicht);
         }
+    }
+
+    /**
+     * Jede Karte ihr eigenes Licht - dieselben Farbpaare wie am Rechner
+     * ({@code .wrapped-stage.is-*} in styles.css). Bis hierher trug jede Karte
+     * denselben Verlauf, und der Rückblick sah von vorn bis hinten gleich aus.
+     */
+    static int[] kartenFarben(String schluessel) {
+        String s = schluessel == null ? "" : schluessel;
+        if (s.startsWith("party-")) s = s.substring(6);
+        switch (s) {
+            case "auftakt": return new int[]{0xFF7C5CFF, 0xFFFF5CAA};
+            case "zeit": return new int[]{0xFFFF7846, 0xFFFFC850};
+            case "folgen": return new int[]{0xFF3CC8FF, 0xFF5A6EFF};
+            case "serien": case "filme": case "anime": return new int[]{0xFF46DCA0, 0xFF288CFF};
+            case "top-serie": case "top-film": case "geteilt": return new int[]{0xFFFFC43C, 0xFFFF5A5A};
+            case "genre": case "mix": return new int[]{0xFFDC5AFF, 0xFF5AC8FF};
+            case "streak": case "binge": return new int[]{0xFFFF5050, 0xFFFFAA3C};
+            case "wochentag": case "rekordtag": case "monat": return new int[]{0xFF50AAFF, 0xFF78FFC8};
+            case "session": return new int[]{0xFFFF78C8, 0xFF8C5AFF};
+            case "tageszeit": case "nacht": return new int[]{0xFF4650FF, 0xFFAA50FF};
+            case "rewatch": return new int[]{0xFFFF965A, 0xFFFF5AA0};
+            case "erster": case "letzter": return new int[]{0xFF78DCFF, 0xFFFFFFFF};
+            case "gemeinsam": case "warten": return new int[]{0xFFFF5A96, 0xFF5ADCFF};
+            case "typ": case "typen": return new int[]{0xFFFFD250, 0xFFC85AFF};
+            default: return new int[]{0xFF826EFF, 0xFF3CDCC8};
+        }
+    }
+
+    private static void faerben(String schluessel, View ansicht) {
+        if (!(ansicht instanceof FrameLayout)) return;
+        int[] farben = kartenFarben(schluessel);
+        GradientDrawable grund = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            new int[]{
+                MobileViews.blend(Theme.SURFACE, farben[0], 0.34f),
+                Theme.SURFACE,
+                MobileViews.blend(Theme.SURFACE, farben[1], 0.22f)});
+        grund.setCornerRadius(MobileViews.dp(ansicht.getContext(), MobileViews.CARD_RADIUS));
+        grund.setStroke(MobileViews.dp(ansicht.getContext(), 1), MobileViews.blend(Theme.BORDER, farben[0], 0.45f));
+        ansicht.setBackground(grund);
     }
 
     /* ------------------------------------------------------------ Im Dezember */
@@ -575,6 +616,50 @@ final class Rueckblick {
                 zeile(context, datum(letzter.optString("wann"), true), 14, Theme.TEXT_SECONDARY, false))));
         }
 
+        // Gemeinsam geschaut - dieselbe Schwelle wie am Rechner: fünf Stunden,
+        // nur mit gemessener Zeit.
+        JSONObject gemeinsam = daten.optJSONObject("gemeinsam");
+        double gemeinsamSekunden = gemeinsam == null ? 0 : gemeinsam.optDouble("sekunden", 0);
+        if (zeit && gemeinsamSekunden >= 5 * 3600) {
+            long gemeinsamStunden = Math.round(gemeinsamSekunden / 3600);
+            long anteil = Math.round(gemeinsamSekunden / daten.optDouble("sekunden") * 100);
+            JSONArray raeume = gemeinsam.optJSONArray("raeume");
+            int raumAnzahl = raeume == null ? 0 : raeume.length();
+            JSONObject zusammen = erstes(gemeinsam.optJSONArray("titel"));
+            seiten.add(new Karte("gemeinsam", karte(context,
+                augenbraue(context, "Nicht allein"),
+                grosseZahl(context, String.valueOf(gemeinsamStunden),
+                    gemeinsamStunden == 1 ? "Stunde gemeinsam" : "Stunden gemeinsam"),
+                zeile(context, anteil + " % deiner Zeit liefen in einer Watchparty"
+                    + (raumAnzahl > 1 ? " – verteilt auf " + raumAnzahl + " Räume."
+                        : raumAnzahl == 1 ? " im Raum " + raeume.optString(0) + "." : "."),
+                    17, Theme.TEXT_SECONDARY, false),
+                zusammen == null ? null : zeile(context, "Am meisten zusammen: "
+                    + zusammen.optString("titel", "") + " · " + dauer(zusammen.optDouble("sekunden")),
+                    13, Theme.TEXT_DISABLED, false))));
+        }
+
+        // Rekordtag eines Titels.
+        JSONObject binge = daten.optJSONObject("bingeRekord");
+        if (binge != null && binge.optInt("folgen", 0) >= 5) {
+            seiten.add(new Karte("binge", karte(context,
+                augenbraue(context, "Nur noch eine Folge …"),
+                poster(context, binge.optString("titel", ""), bild(binge)),
+                grosseZahl(context, String.valueOf(binge.optInt("folgen")),
+                    "Folgen " + binge.optString("titel", "")),
+                zeile(context, "an einem einzigen Tag – am " + datum(binge.optString("tag"), false) + ".",
+                    15, Theme.TEXT_SECONDARY, false))));
+        }
+
+        // Der Schau-Typ (Regel: statistik.zuschauerTyp).
+        JSONObject typ = daten.optJSONObject("typ");
+        if (typ != null && !typ.optString("name", "").isEmpty()) {
+            seiten.add(new Karte("typ", karte(context,
+                augenbraue(context, "Dein Schau-Typ"),
+                zeile(context, typ.optString("name"), 40, Theme.TEXT_PRIMARY, true),
+                zeile(context, typ.optString("satz", ""), 17, Theme.TEXT_SECONDARY, false))));
+        }
+
         // 18 - Was sonst noch auffiel. Nur Sätze, deren Zahl eindeutig ist.
         List<String> fakten = fakten(daten, zeit);
         if (!fakten.isEmpty()) {
@@ -839,6 +924,90 @@ final class Rueckblick {
 
     private static JSONObject erstes(JSONArray liste) {
         return liste == null || liste.length() == 0 ? null : liste.optJSONObject(0);
+    }
+
+    /* --------------------------------------------------- Die Rueckblick-Party */
+
+    /**
+     * Eine Vergleichskarte der Party aus der Beschreibung, die
+     * {@code wrapped-party.partyKarten} im Kern liefert - dieselbe, aus der der
+     * Rechner seine Karten baut.
+     */
+    static Karte partyKarte(Context context, JSONObject k) {
+        ArrayList<View> teile = new ArrayList<>();
+        String eyebrow = k.optString("eyebrow", "");
+        if (!eyebrow.isEmpty()) teile.add(augenbraue(context, eyebrow));
+        String bild = k.optString("bild", "");
+        if (!bild.isEmpty()) teile.add(poster(context, k.optString("titel", ""), bild));
+        String titel = k.optString("titel", "");
+        if (!titel.isEmpty()) teile.add(zeile(context, titel, 30, Theme.TEXT_PRIMARY, true));
+        if (k.has("zahl")) {
+            teile.add(grosseZahl(context, String.valueOf(Math.round(k.optDouble("zahl", 0))), k.optString("einheit", "")));
+        }
+        String satz = k.optString("satz", "");
+        if (!satz.isEmpty()) teile.add(zeile(context, satz, 16, Theme.TEXT_SECONDARY, false));
+        JSONArray zeilen = k.optJSONArray("zeilen");
+        String schluessel = "party-" + k.optString("schluessel", "karte");
+        if (zeilen != null && zeilen.length() > 0) teile.add(rangliste(context, zeilen, kartenFarben(schluessel)[0]));
+        return new Karte(schluessel, karte(context, teile.toArray(new View[0])));
+    }
+
+    /** Solange weniger als zwei geteilt haben. */
+    static Karte partyWarten(Context context, String raum, List<String> namen, String fehler) {
+        String lead = namen.isEmpty()
+            ? "Sobald zwei aus der Runde ihren Rückblick teilen, vergleicht ELFIX eure Jahre."
+            : TextUtils.join(", ", namen) + (namen.size() == 1 ? " hat" : " haben") + " geteilt. Ab zwei geht es los.";
+        return new Karte("party-warten", karte(context,
+            augenbraue(context, "Rückblick-Party · Raum " + raum),
+            zeile(context, namen.isEmpty() ? "Wer macht mit?" : "Fast da …", 30, Theme.TEXT_PRIMARY, true),
+            zeile(context, lead, 16, Theme.TEXT_SECONDARY, false),
+            zeile(context, fehler != null && !fehler.isEmpty() ? fehler
+                : "Geteilt werden nur Stunden, Folgen, Lieblingstitel und Schau-Typ – nur mit dieser Runde "
+                    + "und nur bis zum Neustart des Relays.", 12, Theme.TEXT_DISABLED, false)));
+    }
+
+    private static View rangliste(Context context, JSONArray zeilen, int farbe) {
+        LinearLayout liste = new LinearLayout(context);
+        liste.setOrientation(LinearLayout.VERTICAL);
+        liste.setPadding(0, MobileViews.dp(context, 12), 0, 0);
+        for (int i = 0; i < zeilen.length(); i += 1) {
+            JSONObject z = zeilen.optJSONObject(i);
+            if (z == null) continue;
+            LinearLayout reihe = new LinearLayout(context);
+            reihe.setOrientation(LinearLayout.HORIZONTAL);
+            reihe.setGravity(Gravity.CENTER_VERTICAL);
+            int rand = MobileViews.dp(context, 12);
+            reihe.setPadding(rand, MobileViews.dp(context, 8), rand, MobileViews.dp(context, 8));
+            boolean erster = z.optBoolean("erster", false);
+            reihe.setBackground(MobileViews.shape(context,
+                erster ? MobileViews.blend(Theme.SURFACE, farbe, 0.30f) : MobileViews.blend(Theme.SURFACE, Theme.BACKGROUND, 0.4f),
+                12, erster ? farbe : Color.TRANSPARENT, erster ? 1 : 0));
+            TextView platz = new TextView(context);
+            platz.setText("#" + (i + 1));
+            platz.setTextColor(farbe);
+            platz.setTextSize(15);
+            platz.setTypeface(Typeface.DEFAULT_BOLD);
+            reihe.addView(platz, new LinearLayout.LayoutParams(MobileViews.dp(context, 40), ViewGroup.LayoutParams.WRAP_CONTENT));
+            TextView name = new TextView(context);
+            name.setText(z.optString("name", ""));
+            name.setTextColor(Theme.TEXT_PRIMARY);
+            name.setTextSize(16);
+            name.setTypeface(Typeface.DEFAULT_BOLD);
+            name.setSingleLine(true);
+            name.setEllipsize(TextUtils.TruncateAt.END);
+            reihe.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            TextView wert = new TextView(context);
+            wert.setText(z.optString("wert", ""));
+            wert.setTextColor(Theme.TEXT_SECONDARY);
+            wert.setTextSize(13);
+            wert.setTypeface(Typeface.DEFAULT_BOLD);
+            reihe.addView(wert);
+            LinearLayout.LayoutParams lage = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (i > 0) lage.topMargin = MobileViews.dp(context, 6);
+            liste.addView(reihe, lage);
+        }
+        return liste;
     }
 
     static TextView zeile(Context context, String text, float groesse, int farbe, boolean fett) {

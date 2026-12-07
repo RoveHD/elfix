@@ -30,6 +30,7 @@ class WatchpartyRaeume {
     // keine einzige empfangene Zeile jemals in der Seite an.
     this.aufChat = optionen.onChat || (() => {});
     this.aufVoice = optionen.onVoice || (() => {});
+    this.aufWrapped = optionen.onWrapped || (() => {});
     // Durchreiche fuer die YouTube-Watchparty: sie faehrt auf denselben
     // Verbindungen, fuehrt aber ihren Zustand selbst.
     this.aufYoutube = optionen.onYoutube || (() => {});
@@ -119,6 +120,7 @@ class WatchpartyRaeume {
       onWatchstate: (nachricht) => this.aufStand({ ...nachricht, room: code }),
       onChat: (nachricht) => this.aufChat({ ...nachricht, room: code }),
       onVoice: (nachricht) => this.aufVoice({ ...nachricht, room: code }),
+      onWrapped: (nachricht) => this.aufWrapped({ ...nachricht, room: code }),
       // Der Raumcode gehoert an die Nachricht: die YouTube-Watchparty laeuft in
       // genau einem Raum und muss fremde Raeume erkennen und liegenlassen.
       onYoutube: (nachricht) => this.aufYoutube({ ...nachricht, room: nachricht.room || code }),
@@ -353,6 +355,12 @@ class WatchpartyRaeume {
   // Raum.
   youtubeSenden(room, nachricht) {
     return Boolean(this.raeume.get(String(room || "").trim())?.youtubeSenden(nachricht));
+  }
+
+  // Die Rueckblick-Party laeuft je Raum: Zusammenfassung und Kartenstand
+  // gehoeren genau einer Runde.
+  wrappedSenden(room, nachricht) {
+    return Boolean(this.raeume.get(String(room || "").trim())?.wrappedSenden(nachricht));
   }
 
   voiceSenden(room, nachricht) {

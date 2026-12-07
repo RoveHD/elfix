@@ -42,6 +42,8 @@ public final class Watchparty {
         /** Eine neue, bereits vom Relay dem Raum zugeordnete Chatzeile. */
         default void watchpartyChat(JSONObject zeile) { }
         default void watchpartyVoice(JSONObject nachricht) { }
+        /** Die Rueckblick-Party: Stand, Blaettern oder Fehler aus dem Raum. */
+        default void watchpartyWrapped(JSONObject nachricht) { }
 
         /**
          * Nur der Stand der Runde hat sich geaendert - wer wo steht.
@@ -930,6 +932,16 @@ public final class Watchparty {
             case "watchparty:chat":
                 chatUebernehmen(nutzlastJson);
                 break;
+            case "watchparty:wrapped":
+                // Nur im Speicher und nur weitergereicht - die Karten rechnet
+                // src/wrapped-party.js im Kern.
+                try {
+                    JSONObject nachricht = new JSONObject(nutzlastJson == null ? "{}" : nutzlastJson);
+                    if (beobachter != null) beobachter.watchpartyWrapped(nachricht);
+                } catch (Exception fehler) {
+                    Log.e(TAG, "Rueckblick-Party unlesbar", fehler);
+                }
+                break;
             case "watchparty:voice":
                 try {
                     JSONObject nachricht = new JSONObject(nutzlastJson);
@@ -1636,6 +1648,15 @@ public final class Watchparty {
             return;
         }
         kern.rufe("watchparty-bruecke.voiceSenden", Kern.args(raum, nachricht), antwort);
+    }
+
+    /** Eine Nachricht der Rueckblick-Party in genau einen Raum. */
+    public void wrappedSenden(String raum, JSONObject nachricht, Kern.Antwort antwort) {
+        if (kern == null || !kern.istBereit() || raum == null || !raumcodes.contains(raum)) {
+            melde(antwort, null, "Dieser Raum ist nicht eingerichtet");
+            return;
+        }
+        kern.rufe("watchparty-bruecke.wrappedSenden", Kern.args(raum, nachricht), antwort);
     }
 
     boolean raumVerbunden(String code) {

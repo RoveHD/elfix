@@ -43,6 +43,7 @@ def kernModule = [
     "src/metadaten.js",
     "src/statistik.js",
     "src/sitzungslauf.js",
+    "src/wrapped-party.js",
     "src/kalender.js",
     "src/discover.js",
     "src/taste.js",

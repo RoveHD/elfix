@@ -1111,7 +1111,15 @@ function bindEvents() {
   // weiter, ohne noch einen Knopf zu haben, der es abstellt.
   wrappedModal?.addEventListener("close", () => {
     wrappedTonBeenden();
+    wrappedPartyModus = false;
+    wrappedModal.classList.remove("is-party");
     api.setWrappedOpen?.(false);
+  });
+  api.onWrappedParty?.((stand) => {
+    if (wrappedPartyModus && wrappedModal?.open) wrappedPartyZeichnen(stand);
+  });
+  document.querySelector("#watchpartyWrappedButton")?.addEventListener("click", () => {
+    wrappedPartyOeffnen(new Date().getFullYear()).catch(() => {});
   });
 
   document.querySelector("#deleteProviderButton").addEventListener("click", deleteSelectedProvider);
@@ -4553,6 +4561,132 @@ function wrappedSchliessen() {
   api.setWrappedOpen?.(false);
 }
 
+// --- Rueckblick-Party -----------------------------------------------------------
+//
+// Dieselbe Buehne wie der eigene Rueckblick, nur mit den Vergleichskarten der
+// Runde (gerechnet in src/wrapped-party.js) und einer gemeinsamen Stelle:
+// wer blaettert, blaettert fuer alle, die mitmachen.
+let wrappedPartyModus = false;
+let wrappedPartyAbdruck = "";
+
+function watchpartyRaumcodes() {
+  return Array.isArray(watchpartyRaeume) ? watchpartyRaeume.filter(Boolean) : [];
+}
+
+async function wrappedPartyOeffnen(jahr, raum = "") {
+  const stand = await api.wrappedPartyOpen?.(raum, jahr).catch(() => null);
+  if (!stand?.room) {
+    showToast("Für die Rückblick-Party braucht es einen Watchparty-Raum");
+    return false;
+  }
+  wrappedJahr = Number(jahr) || stand.jahr;
+  wrappedPartyModus = true;
+  wrappedPartyAbdruck = "";
+  wrappedModal?.classList.add("is-party");
+  wrappedPartyZeichnen(stand, true);
+  await api.setWrappedOpen?.(true);
+  if (!wrappedModal?.open) wrappedModal?.showModal();
+  if (!stand.ok) showToast("Die Runde ist gerade nicht verbunden – es wird gewartet");
+  return true;
+}
+
+function wrappedPartyZeichnen(stand, erstesMal = false) {
+  if (!stand) return;
+  const abdruck = JSON.stringify([stand.room, stand.karten, stand.namen, stand.geteilt, stand.fehler]);
+  const nurStelle = abdruck === wrappedPartyAbdruck;
+  wrappedPartyAbdruck = abdruck;
+  if (!nurStelle) {
+    wrappedSeiten = stand.karten?.length
+      ? stand.karten.map((karte) => wrappedPartySeite(karte, stand))
+      : [wrappedPartyWarten(stand)];
+  }
+  const ziel = stand.karten?.length ? Number(stand.stelle) || 0 : 0;
+  if (nurStelle && !erstesMal && ziel === wrappedStelle) return;
+  wrappedZeigen(ziel, { vonAussen: true });
+}
+
+function wrappedPartyKnopf(text, beiKlick, haupt = false) {
+  const knopf = document.createElement("button");
+  knopf.type = "button";
+  knopf.className = haupt ? "wrapped-ende-knopf is-haupt" : "wrapped-ende-knopf";
+  knopf.textContent = text;
+  knopf.addEventListener("click", (event) => {
+    event.stopPropagation();
+    beiKlick();
+  });
+  return knopf;
+}
+
+function wrappedPartyKnoepfe(stand) {
+  const leiste = document.createElement("div");
+  leiste.className = "wrapped-ende-knoepfe";
+  if (!stand.geteilt) {
+    leiste.append(wrappedPartyKnopf("Meinen Rückblick teilen", async () => {
+      const ok = await api.wrappedPartyShare?.(wrappedJahr).catch(() => false);
+      if (!ok) showToast("Die Runde ist gerade nicht erreichbar");
+    }, true));
+  } else {
+    leiste.append(wrappedPartyKnopf("Zurückziehen", () => {
+      api.wrappedPartyWithdraw?.().catch(() => {});
+    }));
+  }
+  // Mehrere Raeume: umschalten statt raten.
+  for (const code of watchpartyRaumcodes()) {
+    if (code === stand.room) continue;
+    leiste.append(wrappedPartyKnopf(`Raum ${code}`, () => {
+      wrappedPartyOeffnen(wrappedJahr, code).catch(() => {});
+    }));
+  }
+  return leiste;
+}
+
+function wrappedPartyListe(zeilen) {
+  const liste = document.createElement("ol");
+  liste.className = "wrapped-rang is-party";
+  zeilen.forEach((zeile, i) => {
+    const li = document.createElement("li");
+    if (zeile.erster) li.className = "is-erster";
+    const platz = document.createElement("span");
+    platz.className = "wrapped-rang-platz";
+    platz.textContent = `#${i + 1}`;
+    const name = document.createElement("strong");
+    name.textContent = zeile.name;
+    const wert = document.createElement("small");
+    wert.textContent = zeile.wert;
+    li.append(platz, name, wert);
+    liste.append(li);
+  });
+  return liste;
+}
+
+function wrappedPartySeite(karte, stand) {
+  const teile = [];
+  if (karte.eyebrow) teile.push(wrappedText("wrapped-eyebrow", karte.eyebrow));
+  if (karte.bild) teile.push(wrappedPoster(karte.bild));
+  if (karte.titel) teile.push(wrappedText("wrapped-title", karte.titel));
+  if (typeof karte.zahl === "number") teile.push(wrappedGrosseZahl(karte.zahl, karte.einheit || ""));
+  if (karte.satz) teile.push(wrappedText("wrapped-lead", karte.satz));
+  if (Array.isArray(karte.zeilen) && karte.zeilen.length) teile.push(wrappedPartyListe(karte.zeilen));
+  // Mitmachen und Zurueckziehen stehen am Anfang und am Ende - dazwischen
+  // wuerden sie beim Blaettern stoeren.
+  if (karte.schluessel === "auftakt" || karte.schluessel === "finale") teile.push(wrappedPartyKnoepfe(stand));
+  return wrappedSeite(`party-${karte.schluessel}`, karte.art || "", teile);
+}
+
+function wrappedPartyWarten(stand) {
+  const namen = Array.isArray(stand.namen) ? stand.namen : [];
+  return wrappedSeite("party-warten", "is-gemeinsam", [
+    wrappedText("wrapped-eyebrow", `Rückblick-Party · Raum ${stand.room}`),
+    wrappedText("wrapped-title", namen.length ? "Fast da …" : "Wer macht mit?"),
+    wrappedText("wrapped-lead", namen.length
+      ? `${namen.join(", ")} ${namen.length === 1 ? "hat" : "haben"} geteilt. Ab zwei geht es los.`
+      : "Sobald zwei aus der Runde ihren Rückblick teilen, vergleicht ELFIX eure Jahre."),
+    wrappedText("wrapped-fussnote", stand.fehler
+      || "Geteilt werden nur Stunden, Folgen, Lieblingstitel und Schau-Typ – nur mit dieser Runde und nur bis zum Neustart des Relays. Die anderen öffnen: Rückblick › Mit der Runde vergleichen."),
+    wrappedPartyKnoepfe(stand)
+  ]);
+}
+
 // --- Die Musik zu den Karten ------------------------------------------------
 //
 // Der Rueckblick war stumm. Zwei Entscheidungen stecken in der Musik, und die
@@ -4714,10 +4848,16 @@ async function wrappedTonUmschalten() {
   }
 }
 
-function wrappedZeigen(stelle) {
+function wrappedZeigen(stelle, optionen = {}) {
   const buehne = document.querySelector("#wrappedStage");
   if (!buehne || !wrappedSeiten.length) return;
+  const vorher = wrappedStelle;
   wrappedStelle = Math.max(0, Math.min(wrappedSeiten.length - 1, stelle));
+  // In der Party blaettert die ganze Runde mit. Was von dort kommt, geht nicht
+  // gleich wieder zurueck.
+  if (wrappedPartyModus && !optionen.vonAussen && wrappedStelle !== vorher) {
+    api.wrappedPartyGoto?.(wrappedStelle).catch(() => {});
+  }
   const seite = wrappedSeiten[wrappedStelle];
   buehne.replaceChildren(seite.knoten);
   buehne.className = `wrapped-stage ${seite.art || ""}`;
@@ -5039,6 +5179,44 @@ function wrappedBauen(daten, jahr) {
     ], wrappedMusikQuelle(daten.letzter)));
   }
 
+  // Gemeinsam geschaut. Erst ab fuenf Stunden und nur mit gemessener Zeit:
+  // ein Prozentwert auf einer Handvoll Minuten waere Zufall.
+  const gemeinsam = daten.gemeinsam || { sekunden: 0, titel: [], raeume: [] };
+  if (zeitBekannt && gemeinsam.sekunden >= 5 * 3600) {
+    const anteil = Math.round((gemeinsam.sekunden / daten.sekunden) * 100);
+    const stunden = Math.round(gemeinsam.sekunden / 3600);
+    const erster = gemeinsam.titel[0];
+    const raeume = gemeinsam.raeume.length;
+    seiten.push(wrappedSeite("gemeinsam", "is-gemeinsam", [
+      wrappedText("wrapped-eyebrow", "Nicht allein"),
+      wrappedGrosseZahl(stunden, stunden === 1 ? "Stunde gemeinsam" : "Stunden gemeinsam"),
+      wrappedText("wrapped-lead", `${anteil} % deiner Zeit liefen in einer Watchparty`
+        + (raeume > 1 ? ` – verteilt auf ${raeume} Räume.` : raeume === 1 ? ` im Raum ${gemeinsam.raeume[0]}.` : ".")),
+      erster ? wrappedText("wrapped-sub", `Am meisten zusammen: ${erster.titel} · ${reviewDauer(erster.sekunden)}`) : null
+    ], erster ? wrappedMusikQuelle(erster) : null));
+  }
+
+  // Rekordtag eines Titels: die meisten neuen Folgen an einem Tag.
+  if (daten.bingeRekord && daten.bingeRekord.folgen >= 5) {
+    const b = daten.bingeRekord;
+    seiten.push(wrappedSeite("binge", "is-binge", [
+      wrappedText("wrapped-eyebrow", "Nur noch eine Folge …"),
+      wrappedPoster(b.bild),
+      wrappedGrosseZahl(b.folgen, `Folgen ${b.titel}`),
+      wrappedText("wrapped-sub", `an einem einzigen Tag – am ${reviewDatum(b.tag, false)}.`)
+    ], wrappedMusikQuelle(b)));
+  }
+
+  // Der Schau-Typ. Die Regel steht in statistik.zuschauerTyp; hier wird nur
+  // gezeigt, was dort mit einer Zahl belegt ist.
+  if (daten.typ) {
+    seiten.push(wrappedSeite("typ", "is-typ", [
+      wrappedText("wrapped-eyebrow", "Dein Schau-Typ"),
+      wrappedText("wrapped-title", daten.typ.name),
+      wrappedText("wrapped-lead", daten.typ.satz)
+    ]));
+  }
+
   // 18 - Was sonst noch auffiel. Nur Saetze, deren Zahl eindeutig ist.
   const fakten = wrappedFakten(daten, zeitBekannt);
   if (fakten.length) {
@@ -5266,18 +5444,61 @@ function wrappedFinale(daten, jahr, zeitBekannt) {
     serie.textContent = `Serie des Jahres · ${daten.serien[0].titel}`;
     karte.append(serie);
   }
+  if (daten.typ) {
+    const typ = document.createElement("p");
+    typ.className = "wrapped-summary-zeile";
+    typ.textContent = `Schau-Typ · ${daten.typ.name}`;
+    karte.append(typ);
+  }
+  if (zeitBekannt && daten.gemeinsam?.sekunden >= 5 * 3600) {
+    const gemeinsam = document.createElement("p");
+    gemeinsam.className = "wrapped-summary-zeile";
+    gemeinsam.textContent = `Gemeinsam geschaut · ${reviewDauer(daten.gemeinsam.sekunden)}`;
+    karte.append(gemeinsam);
+  }
 
-  const schluss = document.createElement("button");
-  schluss.type = "button";
-  schluss.className = "wrapped-ende-knopf";
-  schluss.textContent = "Zur Statistik";
-  schluss.addEventListener("click", (event) => {
-    event.stopPropagation();
+  const knoepfe = document.createElement("div");
+  knoepfe.className = "wrapped-ende-knoepfe";
+  const knopf = (text, beiKlick, haupt = false) => {
+    const k = document.createElement("button");
+    k.type = "button";
+    k.className = haupt ? "wrapped-ende-knopf is-haupt" : "wrapped-ende-knopf";
+    k.textContent = text;
+    k.addEventListener("click", (event) => {
+      event.stopPropagation();
+      beiKlick(k);
+    });
+    knoepfe.append(k);
+    return k;
+  };
+  // Als Bild: genau die Zusammenfassung, ohne Knoepfe und Pfeile - das, was
+  // man jemandem schickt.
+  knopf("Als Bild speichern", async (k) => {
+    k.disabled = true;
+    try {
+      const r = karte.getBoundingClientRect();
+      const rand = 24;
+      const antwort = await api.saveWrappedImage?.({
+        x: r.left - rand, y: r.top - rand, width: r.width + rand * 2, height: r.height + rand * 2
+      }, jahr);
+      showToast(antwort?.ok ? "Gespeichert in Bilder › ELFIX" : "Das Bild ließ sich nicht speichern");
+    } finally {
+      k.disabled = false;
+    }
+  }, true);
+  // Die Party ist nur da, wo es eine Runde gibt.
+  if (watchpartyRaumcodes().length) {
+    knopf("Mit der Runde vergleichen", () => {
+      wrappedSchliessen();
+      wrappedPartyOeffnen(jahr).catch(() => {});
+    });
+  }
+  knopf("Zur Statistik", () => {
     wrappedSchliessen();
     showReview().catch(() => {});
   });
 
-  return wrappedSeite("finale", "is-finale", [karte, schluss]);
+  return wrappedSeite("finale", "is-finale", [karte, knoepfe]);
 }
 
 // Welches Jahr gerade Saison hat - 0 heisst: keine.

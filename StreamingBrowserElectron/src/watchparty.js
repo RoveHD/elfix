@@ -185,6 +185,9 @@ class Watchparty {
     this.aufSpoiler = optionen.onSpoiler || (() => {});
     this.aufChat = optionen.onChat || (() => {});
     this.aufVoice = optionen.onVoice || (() => {});
+    // Die Rueckblick-Party (siehe sync-server/wrapped-party.js) - wie YouTube
+    // nur durchgereicht.
+    this.aufWrapped = optionen.onWrapped || (() => {});
     // Leitung auf oder zu. Der YouTube-Modus meldet sich danach selbst wieder
     // an und holt den Raumzustand.
     this.aufVerbindung = optionen.onConnection || (() => {});
@@ -540,6 +543,10 @@ class Watchparty {
       this.aufYoutube(nachricht);
       return;
     }
+    if (this.identitaetBestaetigt && typeof nachricht.type === "string" && nachricht.type.startsWith("wrapped:")) {
+      this.aufWrapped(nachricht);
+      return;
+    }
 
     // Die Antwort auf verlaufAnfordern. Sie gehoert genau einer offenen Frage.
     if (nachricht.type === "verlauf") {
@@ -721,6 +728,11 @@ class Watchparty {
   // wird nur die Leitung geteilt.
   youtubeSenden(nachricht) {
     if (!this.aktiv) return false;
+    return this.senden(nachricht);
+  }
+
+  wrappedSenden(nachricht) {
+    if (!this.aktiv || typeof nachricht?.type !== "string" || !nachricht.type.startsWith("wrapped:")) return false;
     return this.senden(nachricht);
   }
 

@@ -3,6 +3,42 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.0.87 — 7. Dezember 2026
+
+- **Rückblick-Party:** Vergleicht euren Jahresrückblick mit der Runde.
+  - Ihr seht, wer am meisten geschaut hat und wer die meisten Folgen hat.
+  - Ihr seht, was ihr alle geschaut habt, eure Watchparty-Stunden und die
+    Nachteule der Runde.
+  - Dazu kommen die Marathon-Krone, die längste Strecke, das Genre der Runde
+    und eure Schau-Typen.
+  - Wer mitmacht, blättert für alle mit.
+  - Zu finden am Ende des Rückblicks („Mit der Runde vergleichen“) und auf der
+    Watchparty-Seite. Das geht am PC, auf dem Handy und auf dem Fernseher.
+  - Geteilt wird nur auf Klick, und nur eine kurze Zusammenfassung: Stunden,
+    Folgen, Lieblingstitel, Schau-Typ.
+  - Das Relay hält sie nur im Speicher und nur zwölf Stunden lang.
+  - Zurückziehen ist jederzeit möglich.
+- **Neue Rückblick-Karten:**
+  - „Nicht allein“ zeigt, wie viele Stunden du in Watchpartys geschaut hast und
+    mit welchem Titel am meisten.
+  - „Nur noch eine Folge …“ zeigt die meisten Folgen eines Titels an einem Tag.
+  - „Dein Schau-Typ“ fasst das Jahr zusammen, zum Beispiel Nachteule,
+    Marathon-Modus, Watchparty-Herz oder Jeden Abend dabei. Die Zahl, aus der
+    der Typ folgt, steht immer dabei.
+  - Statt 8 kommen jetzt bis zu 10 wechselnde Karten.
+- **Rückblick sieht besser aus:**
+  - Jede Karte hat ihr eigenes Licht und eigene Farben, am PC und auf Android.
+  - Die letzte Karte zeigt den Schau-Typ und die gemeinsamen Stunden.
+  - Die letzte Karte lässt sich als Bild speichern (PC: Bilder › ELFIX) oder
+    teilen (Handy).
+- **Titel:** Einträge, die nur nach ihrer Adresse hießen („Marvels Cloak
+  Dagger“), bekommen den richtigen Titel eines anderen Eintrags zur selben
+  Serie („Marvel’s Cloak & Dagger“). Android schreibt richtige Titel nicht
+  mehr in Großbuchstaben um („Lelouch Of The Rebellion“).
+- **Fernseher:** Der Sprachchat steht auf der Watchparty-Seite unten, als ein
+  Kasten mit einem Knopf je Raum, statt einer bildschirmhohen Karte je Raum
+  vor den Titeln.
+
 ## 2.0.86 — 7. Dezember 2026
 
 2.0.85 wurde nie ausgeliefert (der Build scheiterte an der

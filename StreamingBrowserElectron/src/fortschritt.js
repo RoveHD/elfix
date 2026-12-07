@@ -321,6 +321,56 @@ function titelAusSlug(slug) {
     .trim();
 }
 
+/*
+ * Titel aus der Adresse durch den echten ersetzen, wenn es ihn gibt.
+ *
+ * Ein Eintrag, der im Direktbetrieb entstand, kennt keinen Seitentitel und
+ * heisst nach seinem Slug: "Marvels Cloak Dagger", "Code Geass Lelouch Of The
+ * Rebellion". Daneben liegt oft ein zweiter Eintrag zum selben Werk - der der
+ * Watchparty, ein aelterer, einer von einem anderen Geraet - mit dem richtigen
+ * Titel "Marvel’s Cloak & Dagger" (am Fernseher gesehen am 7.12.2026). Den
+ * bekommt der Slug-Eintrag.
+ *
+ * Uebernommen wird nur, was zum Slug passt: gleiche Buchstaben und Ziffern,
+ * nur Schreibung, Satzzeichen und Gross-/Kleinschreibung anders. Ein ganz
+ * anderer Titel zum selben Werk koennte ein Fehler sein und bleibt liegen.
+ *
+ * @return wie viele Eintraege einen anderen Titel bekommen haben
+ */
+function titelNurBuchstaben(wert) {
+  return String(wert || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+}
+
+function titelVonGeschwistern(liste) {
+  const eintraege = Array.isArray(liste) ? liste : [];
+  const beste = new Map();
+  const slugTitel = (eintrag) => {
+    const werk = mediaSlugFromUrl(String(eintrag?.url || ""));
+    return werk ? titelAusSlug(werk) : "";
+  };
+  for (const eintrag of eintraege) {
+    const slug = slugTitel(eintrag);
+    const titel = String(eintrag?.title || "").trim();
+    if (!slug || !titel || titel === slug) continue;
+    if (titelNurBuchstaben(titel) !== titelNurBuchstaben(slug)) continue;
+    const werk = mediaSlugFromUrl(String(eintrag.url));
+    const zaehler = beste.get(werk) || new Map();
+    zaehler.set(titel, (zaehler.get(titel) || 0) + 1);
+    beste.set(werk, zaehler);
+  }
+  let geaendert = 0;
+  for (const eintrag of eintraege) {
+    const slug = slugTitel(eintrag);
+    if (!slug || String(eintrag?.title || "").trim() !== slug) continue;
+    const zaehler = beste.get(mediaSlugFromUrl(String(eintrag.url)));
+    if (!zaehler) continue;
+    const [titel] = [...zaehler.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0];
+    eintrag.title = titel;
+    geaendert += 1;
+  }
+  return geaendert;
+}
+
 function isTrackableMediaUrl(url, provider) {
   // Shorts werden gar nicht erst gemerkt. Sie dauern Sekunden und laufen in
   // einer Schleife - "Weiterschauen" heisst aber, etwas Angefangenes zu Ende
@@ -2211,6 +2261,7 @@ function watchpartyEintragAbgleichen(lokal, stand) {
 }
 
 module.exports = {
+  titelVonGeschwistern,
   titelbildTot,
   nachschubHinweisGeoeffnet,
   nachschubHinweisGesehen,

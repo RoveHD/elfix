@@ -91,6 +91,7 @@
       onWatchstate: (stand) => ereignis("watchparty:stand", stand),
       onChat: (zeile) => ereignis("watchparty:chat", zeile),
       onVoice: (nachricht) => ereignis("watchparty:voice", nachricht),
+      onWrapped: (nachricht) => ereignis("watchparty:wrapped", nachricht),
       onQueue: (nachricht) => {
         queueRoom = String((nachricht && nachricht.room) || queueRoom || "");
         ereignis(String((nachricht && nachricht.type) || "queue:state"), nachricht);
@@ -1149,6 +1150,7 @@
     verlasseStand: (key, room) => sicherstellen().verlasseStand(key, room),
     chatSenden: (key, zeile, room) => sicherstellen().chatSenden(key, zeile, room),
     voiceSenden: (room, nachricht) => sicherstellen().voiceSenden(room, nachricht),
+    wrappedSenden: (room, nachricht) => sicherstellen().wrappedSenden(room, nachricht),
     queueStatus: (room) => sicherstellen().queueStatus(room || queueRoom),
     queuePropose: (item, room) => sicherstellen().queuePropose(
       Object.assign({}, item, { key: (item && item.key) || titelSchluessel(item) }),

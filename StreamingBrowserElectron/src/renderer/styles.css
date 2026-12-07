@@ -6984,7 +6984,15 @@ input[type="color"] {
   background: rgba(0, 0, 0, 0.92);
 }
 
+/* Jede Karte ihr eigenes Licht.
+
+   Bis 2.0.86 lag auf allen einundzwanzig Karten dasselbe Akzentlicht - der
+   Rueckblick sah von der ersten bis zur letzten Karte gleich aus, nur der Text
+   wechselte. Jetzt traegt jede Art zwei Farben, und der Wechsel der Karte ist
+   auch ein Wechsel des Raums. Ohne eigene Zuordnung bleibt es beim Akzent. */
 .wrapped-stage {
+  --wrapped-rgb: var(--accent-rgb);
+  --wrapped-zweit-rgb: var(--accent-rgb);
   position: relative;
   width: 100%;
   height: 100%;
@@ -7011,10 +7019,10 @@ input[type="color"] {
   position: absolute;
   inset: -25%;
   background:
-    radial-gradient(circle at 26% 26%, rgba(var(--accent-rgb), 0.46), transparent 40%),
-    radial-gradient(circle at 76% 58%, rgba(var(--accent-rgb), 0.34), transparent 42%),
-    radial-gradient(circle at 48% 92%, rgba(var(--accent-rgb), 0.26), transparent 46%),
-    radial-gradient(circle at 92% 12%, rgba(var(--accent-rgb), 0.20), transparent 34%);
+    radial-gradient(circle at 26% 26%, rgba(var(--wrapped-rgb), 0.50), transparent 40%),
+    radial-gradient(circle at 76% 58%, rgba(var(--wrapped-zweit-rgb), 0.40), transparent 42%),
+    radial-gradient(circle at 48% 92%, rgba(var(--wrapped-rgb), 0.26), transparent 46%),
+    radial-gradient(circle at 92% 12%, rgba(var(--wrapped-zweit-rgb), 0.22), transparent 34%);
   filter: blur(56px);
   opacity: 0.95;
   pointer-events: none;
@@ -7096,7 +7104,42 @@ input[type="color"] {
   line-height: 0.94;
   font-weight: 850;
   letter-spacing: -0.03em;
-  background: linear-gradient(135deg, var(--text), rgb(var(--accent-rgb)));
+  background: linear-gradient(135deg, var(--text), rgb(var(--wrapped-rgb, var(--accent-rgb))));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.wrapped-stage.is-auftakt   { --wrapped-rgb: 124, 92, 255;  --wrapped-zweit-rgb: 255, 92, 170; }
+.wrapped-stage.is-zeit      { --wrapped-rgb: 255, 120, 70;  --wrapped-zweit-rgb: 255, 200, 80; }
+.wrapped-stage.is-folgen    { --wrapped-rgb: 60, 200, 255;  --wrapped-zweit-rgb: 90, 110, 255; }
+.wrapped-stage.is-serien,
+.wrapped-stage.is-filme,
+.wrapped-stage.is-anime     { --wrapped-rgb: 70, 220, 160;  --wrapped-zweit-rgb: 40, 140, 255; }
+.wrapped-stage.is-top       { --wrapped-rgb: 255, 196, 60;  --wrapped-zweit-rgb: 255, 90, 90; }
+.wrapped-stage.is-genre,
+.wrapped-stage.is-mix       { --wrapped-rgb: 220, 90, 255;  --wrapped-zweit-rgb: 90, 200, 255; }
+.wrapped-stage.is-streak,
+.wrapped-stage.is-binge     { --wrapped-rgb: 255, 80, 80;   --wrapped-zweit-rgb: 255, 170, 60; }
+.wrapped-stage.is-tag,
+.wrapped-stage.is-monat     { --wrapped-rgb: 80, 170, 255;  --wrapped-zweit-rgb: 120, 255, 200; }
+.wrapped-stage.is-session   { --wrapped-rgb: 255, 120, 200; --wrapped-zweit-rgb: 140, 90, 255; }
+.wrapped-stage.is-nacht     { --wrapped-rgb: 70, 80, 255;   --wrapped-zweit-rgb: 170, 80, 255; }
+.wrapped-stage.is-rewatch   { --wrapped-rgb: 255, 150, 90;  --wrapped-zweit-rgb: 255, 90, 160; }
+.wrapped-stage.is-erster,
+.wrapped-stage.is-letzter   { --wrapped-rgb: 120, 220, 255; --wrapped-zweit-rgb: 255, 255, 255; }
+.wrapped-stage.is-gemeinsam { --wrapped-rgb: 255, 90, 150;  --wrapped-zweit-rgb: 90, 220, 255; }
+.wrapped-stage.is-typ       { --wrapped-rgb: 255, 210, 80;  --wrapped-zweit-rgb: 200, 90, 255; }
+.wrapped-stage.is-fakten,
+.wrapped-stage.is-finale    { --wrapped-rgb: 130, 110, 255; --wrapped-zweit-rgb: 60, 220, 200; }
+
+/* Der Schau-Typ ist die Pointe: Name gross wie eine Zahl. */
+.wrapped-stage.is-typ .wrapped-title {
+  font-size: clamp(2.8rem, 9vw, 6.5rem);
+  font-weight: 850;
+  letter-spacing: -0.03em;
+  line-height: 1;
+  background: linear-gradient(135deg, rgb(var(--wrapped-rgb)), rgb(var(--wrapped-zweit-rgb)));
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -7113,7 +7156,7 @@ input[type="color"] {
   width: 130%;
   height: 130%;
   transform: translate(-50%, -50%);
-  background: radial-gradient(circle, rgba(var(--accent-rgb), 0.24), transparent 68%);
+  background: radial-gradient(circle, rgba(var(--wrapped-rgb, var(--accent-rgb)), 0.30), transparent 68%);
   filter: blur(30px);
   z-index: -1;
   pointer-events: none;
@@ -7199,7 +7242,7 @@ input[type="color"] {
 }
 
 .wrapped-rang-platz {
-  color: rgb(var(--accent-rgb));
+  color: rgb(var(--wrapped-rgb, var(--accent-rgb)));
   font-weight: 800;
   font-variant-numeric: tabular-nums;
 }
@@ -7344,13 +7387,63 @@ input[type="color"] {
 }
 
 .wrapped-ende-knopf {
-  margin-top: 22px;
   padding: 12px 26px;
+  border: 1px solid color-mix(in srgb, var(--text), transparent 70%);
   border-radius: 999px;
-  background: var(--text);
-  color: var(--bg-app);
+  background: color-mix(in srgb, var(--bg-app), transparent 40%);
+  color: var(--text);
   font-weight: 700;
   cursor: pointer;
+  transition: transform var(--motion-fast) ease, background-color var(--motion-fast) ease;
+}
+
+.wrapped-ende-knopf.is-haupt {
+  border-color: transparent;
+  background: var(--text);
+  color: var(--bg-app);
+}
+
+.wrapped-ende-knopf:hover:not(:disabled) {
+  transform: translateY(-2px);
+}
+
+.wrapped-ende-knopf:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.wrapped-ende-knoepfe {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 22px;
+}
+
+/* Rangliste der Party: Name links, Wert rechts, der Erste leuchtet. */
+.wrapped-rang.is-party {
+  width: min(560px, 82vw);
+}
+
+.wrapped-rang.is-party li {
+  display: grid;
+  grid-template-columns: 3rem 1fr auto;
+  align-items: baseline;
+  padding: 8px 14px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--bg-app), transparent 55%);
+  text-align: left;
+}
+
+.wrapped-rang.is-party li.is-erster {
+  background: rgba(var(--wrapped-rgb, var(--accent-rgb)), 0.22);
+  box-shadow: 0 0 0 1px rgba(var(--wrapped-rgb, var(--accent-rgb)), 0.5);
+}
+
+.wrapped-rang.is-party small {
+  color: color-mix(in srgb, var(--text), transparent 30%);
+  font-size: 0.75em;
+  font-weight: 700;
 }
 
 /* Bedienung */

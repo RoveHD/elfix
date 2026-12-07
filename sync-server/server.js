@@ -25,6 +25,7 @@ const metadaten = require("./metadaten");
 // Die YouTube-Watchparty. Ein eigenes Modul mit eigenem Zustand - es teilt sich
 // mit der Titelverwaltung nur die Verbindung und den Raumcode.
 const youtubeParty = require("./youtube-party");
+const wrappedParty = require("./wrapped-party");
 const { AbstimmungsWarteschlange } = require("./warteschlange");
 // Der Abgleich zwischen den Geraeten einer Person. Er faehrt auf denselben
 // Verbindungen, kennt aber weder Raeume noch Titel - nur Kennungen und
@@ -2411,6 +2412,19 @@ wss.on("connection", (socket) => {
         sendenAn: (id, antwort) => anMitgliederSenden(socket.raum, antwort, new Set([id])),
         speichern: zustandSpeichernSpaeter,
         verteilen: (antwort, ids) => anMitgliederSenden(socket.raum, antwort, ids)
+      });
+      return;
+    }
+
+    // Die Rueckblick-Party: nur im Speicher, siehe wrapped-party.js.
+    if (nachricht.type.startsWith("wrapped:")) {
+      wrappedParty.behandeln({
+        nachricht,
+        raumcode: socket.raum,
+        geraetId: socket.geraetId,
+        name: socket.name,
+        senden,
+        verteilen: (antwort) => anRaumSenden(socket.raum, antwort)
       });
       return;
     }

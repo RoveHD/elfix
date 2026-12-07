@@ -126,6 +126,16 @@ contextBridge.exposeInMainWorld("streamingBrowser", {
     ipcRenderer.invoke("wrapped:opening", titel, gattung),
   markWrappedSeen: (jahr) => ipcRenderer.invoke("wrapped:gesehen", jahr),
   setWrappedOpen: (offen) => ipcRenderer.invoke("wrapped:set-open", offen),
+  saveWrappedImage: (rechteck, jahr) => ipcRenderer.invoke("wrapped:bild-speichern", rechteck, jahr),
+  wrappedPartyOpen: (room, jahr) => ipcRenderer.invoke("wrapped-party:oeffnen", String(room || ""), Number(jahr) || 0),
+  wrappedPartyShare: (jahr) => ipcRenderer.invoke("wrapped-party:teilen", Number(jahr) || 0),
+  wrappedPartyWithdraw: () => ipcRenderer.invoke("wrapped-party:zurueckziehen"),
+  wrappedPartyGoto: (stelle) => ipcRenderer.invoke("wrapped-party:stelle", Number(stelle) || 0),
+  onWrappedParty: (callback) => {
+    const listener = (_event, stand) => callback(stand);
+    ipcRenderer.on("wrapped-party:stand", listener);
+    return () => ipcRenderer.removeListener("wrapped-party:stand", listener);
+  },
   saveProviders: (providers) => ipcRenderer.invoke("provider:save-all", providers),
   // Der Anbieter hat eine neue Adresse - der Wirt wird in allen Eintraegen
   // ersetzt.

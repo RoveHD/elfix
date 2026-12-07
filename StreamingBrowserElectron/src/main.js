@@ -96,6 +96,7 @@ const empfehlung = require("./empfehlung");
 const empfehlungslauf = require("./empfehlungslauf");
 const metadatenModul = require("./metadaten");
 const statistik = require("./statistik");
+const wrappedParty = require("./wrapped-party");
 const { AdblockEngine } = require("./adblock-engine");
 const kosmetik = require("./adblock-kosmetik");
 const verifizierungstor = require("./verifizierungstor");
@@ -532,6 +533,9 @@ app.whenReady().then(async () => {
   // aussortiert, gilt das sofort - sonst stuende die Reparatur nur im
   // Speicher und die Ablage saehe bis zur naechsten Aenderung weiter falsch
   // aus.
+  // Slug-Titel ("Marvels Cloak Dagger") durch den echten eines anderen
+  // Eintrags zum selben Werk ersetzen - siehe fortschritt.titelVonGeschwistern.
+  titelGeradegezogen += fortschritt.titelVonGeschwistern(favorites);
   if (youtubeGeradegezogen || filmeUmgezogen || titelGeradegezogen) saveFavorites();
   settings = loadSettings();
   saveSettings();
@@ -7864,6 +7868,7 @@ const watchparty = new WatchpartyRaeume({
   // Der Chat aendert nichts am Raumzustand - er wird nur weitergereicht.
   onChat: (nachricht) => watchpartyChatZeigen(nachricht),
   onVoice: (nachricht) => sprachchatFenster?.nachricht(nachricht),
+  onWrapped: (nachricht) => wrappedPartyNachricht(nachricht),
   onConnection: (raum, offen) => {
     youtubeParty.verbindung(raum, offen);
     sprachchatFenster?.aktualisieren();
@@ -15267,7 +15272,10 @@ function sitzungTitelInfo(sitzung, seiten = {}, nachId = null) {
   return {
     genres: eigene,
     bild: favorite?.customThumbnail || favorite?.thumbnail || "",
-    jahr: Number(seite?.meta?.jahr) || 0
+    jahr: Number(seite?.meta?.jahr) || 0,
+    // Gehoert die Sitzung zu einem Raum-Eintrag, zaehlt sie im Rueckblick als
+    // gemeinsam geschaut.
+    raum: String(favorite?.watchpartyRoom || "")
   };
 }
 
@@ -16012,6 +16020,101 @@ function wrappedStatus(jahrWunsch) {
 }
 
 ipcMain.handle("wrapped:status", (_event, jahr) => wrappedStatus(jahr));
+
+// --- Rueckblick-Party ----------------------------------------------------------
+//
+// Den Jahresrueckblick mit der Runde vergleichen. Das Relay haelt nur die
+// Zusammenfassungen (im Speicher, siehe sync-server/wrapped-party.js); die
+// Karten rechnet src/wrapped-party.js - dieselbe Datei wie auf Android.
+// Geteilt wird nur auf ausdruecklichen Klick.
+let wrappedPartyLage = { room: "", jahr: 0, teilnehmer: [], stelle: 0, geteilt: false, fehler: "" };
+
+function wrappedPartyBild() {
+  const ich = watchparty.geraetId;
+  return {
+    room: wrappedPartyLage.room,
+    jahr: wrappedPartyLage.jahr,
+    stelle: wrappedPartyLage.stelle,
+    geteilt: wrappedPartyLage.teilnehmer.some((person) => person.deviceId === ich),
+    namen: wrappedPartyLage.teilnehmer.map((person) => person.name),
+    karten: wrappedParty.partyKarten(wrappedPartyLage.teilnehmer, wrappedPartyLage.jahr),
+    fehler: wrappedPartyLage.fehler
+  };
+}
+
+function wrappedPartyMelden() {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("wrapped-party:stand", wrappedPartyBild());
+}
+
+function wrappedPartyNachricht(nachricht) {
+  if (!nachricht || nachricht.room !== wrappedPartyLage.room) return;
+  if (nachricht.type === "wrapped:stand") {
+    wrappedPartyLage.teilnehmer = Array.isArray(nachricht.teilnehmer) ? nachricht.teilnehmer : [];
+    wrappedPartyLage.stelle = Number(nachricht.stelle) || 0;
+    if (Number(nachricht.jahr)) wrappedPartyLage.jahr = Number(nachricht.jahr);
+    wrappedPartyLage.fehler = "";
+  } else if (nachricht.type === "wrapped:stelle") {
+    wrappedPartyLage.stelle = Number(nachricht.stelle) || 0;
+  } else if (nachricht.type === "wrapped:fehler") {
+    wrappedPartyLage.fehler = nachricht.grund === "voll" ? "Die Party ist voll." : "Der Rückblick ließ sich nicht teilen.";
+  }
+  wrappedPartyMelden();
+}
+
+ipcMain.handle("wrapped-party:oeffnen", (_event, room, jahr) => {
+  const code = String(room || "").trim() || watchparty.codes[0] || "";
+  if (!code) return { ok: false, grund: "kein-raum" };
+  if (code !== wrappedPartyLage.room) {
+    wrappedPartyLage = { room: code, jahr: Number(jahr) || 0, teilnehmer: [], stelle: 0, geteilt: false, fehler: "" };
+  }
+  if (Number(jahr)) wrappedPartyLage.jahr = Number(jahr);
+  const ok = watchparty.wrappedSenden(code, { type: "wrapped:holen" });
+  return { ok, raeume: watchparty.codes, ...wrappedPartyBild() };
+});
+
+ipcMain.handle("wrapped-party:teilen", (_event, jahr) => {
+  const code = wrappedPartyLage.room;
+  const wert = Number(jahr) || wrappedPartyLage.jahr || new Date().getFullYear();
+  if (!code) return false;
+  const karte = wrappedParty.zusammenfassung(watchStatistik(String(wert)), wert);
+  wrappedPartyLage.jahr = wert;
+  return watchparty.wrappedSenden(code, { type: "wrapped:teilen", jahr: wert, karte });
+});
+
+ipcMain.handle("wrapped-party:zurueckziehen", () =>
+  Boolean(wrappedPartyLage.room) && watchparty.wrappedSenden(wrappedPartyLage.room, { type: "wrapped:zurueckziehen" }));
+
+ipcMain.handle("wrapped-party:stelle", (_event, stelle) => {
+  if (!wrappedPartyLage.room) return false;
+  wrappedPartyLage.stelle = Math.max(0, Math.floor(Number(stelle) || 0));
+  return watchparty.wrappedSenden(wrappedPartyLage.room, { type: "wrapped:stelle", stelle: wrappedPartyLage.stelle });
+});
+
+ipcMain.handle("wrapped:bild-speichern", async (_event, rechteck, jahr) => {
+  if (!mainWindow || mainWindow.isDestroyed()) return { ok: false };
+  const zoom = mainWindow.webContents.getZoomFactor() || 1;
+  const [breite, hoehe] = mainWindow.getContentSize();
+  const r = rechteck || {};
+  const x = Math.max(0, Math.floor((Number(r.x) || 0) * zoom));
+  const y = Math.max(0, Math.floor((Number(r.y) || 0) * zoom));
+  const ausschnitt = {
+    x, y,
+    width: Math.max(1, Math.min(breite - x, Math.ceil((Number(r.width) || 0) * zoom))),
+    height: Math.max(1, Math.min(hoehe - y, Math.ceil((Number(r.height) || 0) * zoom)))
+  };
+  try {
+    const bild = await mainWindow.webContents.capturePage(ausschnitt);
+    const ordner = path.join(app.getPath("pictures"), "ELFIX");
+    fs.mkdirSync(ordner, { recursive: true });
+    const datei = path.join(ordner, `ELFIX Rückblick ${Number(jahr) || new Date().getFullYear()}.png`);
+    fs.writeFileSync(datei, bild.toPNG());
+    shell.showItemInFolder(datei);
+    return { ok: true, datei };
+  } catch (fehler) {
+    console.warn("[ELFIX WRAPPED] Bild nicht gespeichert:", fehler?.message || fehler);
+    return { ok: false };
+  }
+});
 
 // Das Archiv: Jahre, fuer die es genug zu erzaehlen gibt. Ein Jahr mit vier
 // Folgen wird nicht als grosser Rueckblick angeboten - es stuende sonst als

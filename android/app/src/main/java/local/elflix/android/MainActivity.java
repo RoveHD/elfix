@@ -779,6 +779,10 @@ public class MainActivity extends Activity {
     private List<Rueckblick.Karte> wrappedSeiten = new ArrayList<>();
     private int wrappedStelle;
     private int wrappedJahr;
+    /** Die Rueckblick-Party: Raum, letzter Stand vom Relay, Abdruck der Teilnehmer. */
+    private String wrappedPartyRaum = "";
+    private JSONObject wrappedPartyStand = new JSONObject();
+    private String wrappedPartyAbdruck = "";
     private LinearLayout wrappedPlatz;
     /** Die feste Leiste unter der Karte: Punkte und Knoepfe - siehe wrappedGeruest(). */
     private LinearLayout wrappedLeiste;
@@ -1133,6 +1137,9 @@ public class MainActivity extends Activity {
             }
             @Override public void watchpartyVoice(JSONObject nachricht) {
                 if (sprachchat != null) sprachchat.empfangen(nachricht);
+            }
+            @Override public void watchpartyWrapped(JSONObject nachricht) {
+                runOnUiThread(() -> wrappedPartyNachricht(nachricht));
             }
         });
         sprachchat = new Sprachchat(this, watchparty, new Sprachchat.Umgebung() {
@@ -4762,12 +4769,17 @@ public class MainActivity extends Activity {
         if (bestand == null) return tabelle;
         for (Favorite eintrag : bestand.alle()) {
             String bild = eintrag.bild();
-            if (bild == null || bild.trim().isEmpty()) continue;
+            String raum = eintrag.watchpartyRaum();
+            // Auch ohne Bild: der Raum macht die Zeit im Rueckblick zu
+            // "gemeinsam geschaut".
+            boolean ohneBild = bild == null || bild.trim().isEmpty();
+            if (ohneBild && raum.isEmpty()) continue;
             try {
                 JSONObject zeile = new JSONObject();
                 zeile.put("id", eintrag.id());
                 zeile.put("titel", eintrag.title());
-                zeile.put("bild", bild);
+                zeile.put("bild", ohneBild ? "" : bild);
+                if (!raum.isEmpty()) zeile.put("raum", raum);
                 tabelle.put(zeile);
             } catch (Exception fehler) {
                 // Ein Titel ohne brauchbaren Eintrag kostet ein Bild, nicht die
@@ -5121,6 +5133,214 @@ public class MainActivity extends Activity {
      * die Karte wechselt. Sonst würde jedes Weiterblättern die Auswertung neu
      * anfordern.
      */
+    private void extraKnopf(LinearLayout reihe, boolean fernseher, String text, Runnable aktion) {
+        LinearLayout.LayoutParams lage = fernseher
+            ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            : new LinearLayout.LayoutParams(0, dp(MobileViews.TOUCH_TARGET), 1);
+        if (reihe.getChildCount() > 0) lage.leftMargin = dp(MobileViews.ITEM_GAP);
+        reihe.addView(fernseher ? TvViews.pillButton(this, text, aktion)
+            : MobileViews.secondaryButton(this, text, aktion), lage);
+    }
+
+    /**
+     * Die Abschlusskarte als Bild teilen - genau die Karte, ohne Leiste.
+     *
+     * <p>Das Bild liegt im eigenen Zwischenspeicher unter rueckblick/ und geht
+     * ueber den FileProvider an die App, die der Nutzer im Teilen-Dialog
+     * waehlt. Keine Berechtigung, kein Speicherort ausserhalb von ELFIX.
+     */
+    private void wrappedBildTeilen(View karte) {
+        if (karte == null || karte.getWidth() <= 0 || karte.getHeight() <= 0) return;
+        try {
+            android.graphics.Bitmap bild = android.graphics.Bitmap.createBitmap(
+                karte.getWidth(), karte.getHeight(), android.graphics.Bitmap.Config.ARGB_8888);
+            android.graphics.Canvas leinwand = new android.graphics.Canvas(bild);
+            leinwand.drawColor(Theme.BACKGROUND);
+            karte.draw(leinwand);
+            java.io.File ordner = new java.io.File(getCacheDir(), "rueckblick");
+            if (!ordner.isDirectory() && !ordner.mkdirs()) throw new java.io.IOException("Ordner fehlt");
+            java.io.File datei = new java.io.File(ordner, "ELFIX-Rueckblick-" + wrappedJahr + ".png");
+            try (java.io.FileOutputStream aus = new java.io.FileOutputStream(datei)) {
+                bild.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, aus);
+            }
+            bild.recycle();
+            android.net.Uri weg = androidx.core.content.FileProvider.getUriForFile(
+                this, getPackageName() + ".dateien", datei);
+            android.content.Intent teilen = new android.content.Intent(android.content.Intent.ACTION_SEND);
+            teilen.setType("image/png");
+            teilen.putExtra(android.content.Intent.EXTRA_STREAM, weg);
+            teilen.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(android.content.Intent.createChooser(teilen, "Rückblick teilen"));
+        } catch (Exception fehler) {
+            Log.e(TAG, "Rueckblick-Bild nicht geteilt", fehler);
+            showToast("Das Bild ließ sich nicht teilen");
+        }
+    }
+
+    /* ------------------------------------------------ Die Rueckblick-Party */
+
+    /**
+     * Den Jahresrueckblick mit der Runde vergleichen. Das Relay haelt nur die
+     * Zusammenfassungen (im Speicher), die Karten rechnet
+     * {@code wrapped-party.partyKarten} im Kern - dieselbe Regel wie am Rechner.
+     */
+    private void zeigeWrappedParty(int jahr, String raum) {
+        List<String> codes = watchparty == null ? new ArrayList<>() : watchparty.raumcodes();
+        if (codes.isEmpty() || kern == null) {
+            showToast("Für die Rückblick-Party braucht es einen Watchparty-Raum");
+            return;
+        }
+        String code = raum != null && codes.contains(raum) ? raum : codes.get(0);
+        if (!code.equals(wrappedPartyRaum)) {
+            wrappedPartyStand = new JSONObject();
+        }
+        wrappedPartyAbdruck = "";
+        wrappedPartyRaum = code;
+        wrappedJahr = jahr > 0 ? jahr : java.util.Calendar.getInstance().get(java.util.Calendar.YEAR);
+        currentScreen = "wrappedparty";
+        abschnitteFuer("wrapped");
+        activeProvider = null;
+        content.removeAllViews();
+        updateBottomNav();
+        wrappedPlatz = wrappedGeruest();
+        wrappedSeiten = new ArrayList<>();
+        wrappedStelle = 0;
+        wrappedPartyZeichnen(true);
+        JSONObject holen = new JSONObject();
+        try {
+            holen.put("type", "wrapped:holen");
+        } catch (Exception ignoriert) {
+            return;
+        }
+        watchparty.wrappedSenden(code, holen, (wert, fehler) -> {
+            if (fehler != null) runOnUiThread(() -> showToast("Die Runde ist gerade nicht erreichbar"));
+        });
+    }
+
+    private void wrappedPartyNachricht(JSONObject nachricht) {
+        if (nachricht == null || !wrappedPartyRaum.equals(nachricht.optString("room", ""))) return;
+        String art = nachricht.optString("type", "");
+        try {
+            if ("wrapped:stand".equals(art)) {
+                wrappedPartyStand = nachricht;
+            } else if ("wrapped:stelle".equals(art)) {
+                wrappedPartyStand.put("stelle", nachricht.optInt("stelle", 0));
+            } else if ("wrapped:fehler".equals(art)) {
+                showToast("voll".equals(nachricht.optString("grund")) ? "Die Party ist voll."
+                    : "Der Rückblick ließ sich nicht teilen.");
+                return;
+            }
+        } catch (Exception fehler) {
+            Log.e(TAG, "Rueckblick-Party nicht uebernommen", fehler);
+            return;
+        }
+        if ("wrappedparty".equals(currentScreen)) wrappedPartyZeichnen(false);
+    }
+
+    private boolean wrappedPartyGeteilt() {
+        JSONArray teilnehmer = wrappedPartyStand.optJSONArray("teilnehmer");
+        String ich = watchparty == null ? "" : watchparty.geraetId();
+        if (teilnehmer == null || ich.isEmpty()) return false;
+        for (int i = 0; i < teilnehmer.length(); i += 1) {
+            JSONObject person = teilnehmer.optJSONObject(i);
+            if (person != null && ich.equals(person.optString("deviceId"))) return true;
+        }
+        return false;
+    }
+
+    private void wrappedPartyZeichnen(boolean neu) {
+        JSONArray teilnehmer = wrappedPartyStand.optJSONArray("teilnehmer");
+        if (teilnehmer == null) teilnehmer = new JSONArray();
+        int stelle = wrappedPartyStand.optInt("stelle", 0);
+        String abdruck = teilnehmer.toString() + "|" + wrappedPartyGeteilt();
+        if (!neu && abdruck.equals(wrappedPartyAbdruck)) {
+            if (stelle != wrappedStelle && stelle < wrappedSeiten.size()) {
+                wrappedStelle = stelle;
+                wrappedZeichnen();
+            }
+            return;
+        }
+        wrappedPartyAbdruck = abdruck;
+        int jahr = wrappedPartyStand.optInt("jahr", 0) > 0 ? wrappedPartyStand.optInt("jahr") : wrappedJahr;
+        final JSONArray personen = teilnehmer;
+        kern.rufe("wrapped-party.partyKarten", Kern.args(personen, jahr), (wert, fehler) -> runOnUiThread(() -> {
+            if (!"wrappedparty".equals(currentScreen)) return;
+            JSONArray karten;
+            try {
+                karten = new JSONArray(wert == null || fehler != null ? "[]" : wert);
+            } catch (Exception kaputt) {
+                karten = new JSONArray();
+            }
+            ArrayList<Rueckblick.Karte> seiten = new ArrayList<>();
+            for (int i = 0; i < karten.length(); i += 1) {
+                JSONObject k = karten.optJSONObject(i);
+                if (k != null) seiten.add(Rueckblick.partyKarte(this, k));
+            }
+            if (seiten.isEmpty()) {
+                ArrayList<String> namen = new ArrayList<>();
+                for (int i = 0; i < personen.length(); i += 1) {
+                    JSONObject person = personen.optJSONObject(i);
+                    if (person != null) namen.add(person.optString("name", ""));
+                }
+                seiten.add(Rueckblick.partyWarten(this, wrappedPartyRaum, namen, ""));
+            }
+            wrappedSeiten = seiten;
+            wrappedStelle = Math.max(0, Math.min(seiten.size() - 1, karten.length() > 0 ? stelle : 0));
+            wrappedZeichnen();
+        }));
+    }
+
+    private void wrappedPartyStelleMelden(int stelle) {
+        if (!wrappedPartyGeteilt() || watchparty == null) return;
+        try {
+            JSONObject nachricht = new JSONObject();
+            nachricht.put("type", "wrapped:stelle");
+            nachricht.put("stelle", stelle);
+            watchparty.wrappedSenden(wrappedPartyRaum, nachricht, null);
+        } catch (Exception ignoriert) {
+            // Blaettern ist eine Hoeflichkeit an die Runde, kein Muss.
+        }
+    }
+
+    /** Teilen nur auf diesen Knopf: eigene Auswertung, Zusammenfassung im Kern, ab in den Raum. */
+    private void wrappedPartyTeilen() {
+        if (statistik == null || kern == null || watchparty == null) return;
+        final int jahr = wrappedJahr;
+        final String raum = wrappedPartyRaum;
+        statistik.auswerten(String.valueOf(jahr), (daten, fehler) -> {
+            if (fehler != null || daten == null) {
+                runOnUiThread(() -> showToast("Dein Rückblick ließ sich nicht berechnen"));
+                return;
+            }
+            kern.rufe("wrapped-party.zusammenfassung", Kern.args(daten, jahr), (karte, fehler2) -> {
+                try {
+                    if (fehler2 != null || karte == null) throw new IllegalStateException(String.valueOf(fehler2));
+                    JSONObject nachricht = new JSONObject();
+                    nachricht.put("type", "wrapped:teilen");
+                    nachricht.put("jahr", jahr);
+                    nachricht.put("karte", new JSONObject(karte));
+                    watchparty.wrappedSenden(raum, nachricht, (w, f) -> {
+                        if (f != null) runOnUiThread(() -> showToast("Die Runde ist gerade nicht erreichbar"));
+                    });
+                } catch (Exception kaputt) {
+                    Log.e(TAG, "Rueckblick nicht geteilt", kaputt);
+                    runOnUiThread(() -> showToast("Dein Rückblick ließ sich nicht teilen"));
+                }
+            });
+        });
+    }
+
+    private void wrappedPartyZurueckziehen() {
+        if (watchparty == null) return;
+        try {
+            JSONObject nachricht = new JSONObject();
+            nachricht.put("type", "wrapped:zurueckziehen");
+            watchparty.wrappedSenden(wrappedPartyRaum, nachricht, null);
+        } catch (Exception ignoriert) {
+            // Nichts zu tun - beim naechsten Stand stimmt die Anzeige wieder.
+        }
+    }
+
     private void wrappedZeichnen() {
         if (wrappedPlatz == null || wrappedLeiste == null || wrappedSeiten.isEmpty()) return;
         boolean fernseher = isTelevision();
@@ -5147,20 +5367,48 @@ public class MainActivity extends Activity {
             MobileViews.ITEM_GAP);
 
         boolean letzte = stelle >= wrappedSeiten.size() - 1;
+        boolean party = "wrappedparty".equals(currentScreen);
         Runnable zurueck = () -> {
             wrappedStelle = stelle - 1;
+            if (party) wrappedPartyStelleMelden(wrappedStelle);
             wrappedZeichnen();
         };
         Runnable weiter = () -> {
             if (letzte) {
                 wrappedStelle = 0;
-                if (isTelevision()) showHome();
+                if (party) zeigeWatchparty();
+                else if (isTelevision()) showHome();
                 else zeigeRueckblick(rueckblickZeitraum);
                 return;
             }
             wrappedStelle = stelle + 1;
+            if (party) wrappedPartyStelleMelden(wrappedStelle);
             wrappedZeichnen();
         };
+
+        // Zusatzknoepfe: am Ende des eigenen Rueckblicks teilen und vergleichen,
+        // in der Party mitmachen oder zurueckziehen.
+        LinearLayout extra = new LinearLayout(this);
+        extra.setOrientation(LinearLayout.HORIZONTAL);
+        extra.setGravity(Gravity.CENTER_HORIZONTAL);
+        if (!party && letzte) {
+            final View fertigeKarte = karte;
+            extraKnopf(extra, fernseher, "Als Bild teilen", () -> wrappedBildTeilen(fertigeKarte));
+            if (watchparty != null && !watchparty.raumcodes().isEmpty()) {
+                extraKnopf(extra, fernseher, "Mit der Runde vergleichen", () -> zeigeWrappedParty(wrappedJahr, ""));
+            }
+        } else if (party && (stelle == 0 || letzte)) {
+            boolean geteilt = wrappedPartyGeteilt();
+            extraKnopf(extra, fernseher, geteilt ? "Zurückziehen" : "Meinen Rückblick teilen",
+                geteilt ? this::wrappedPartyZurueckziehen : this::wrappedPartyTeilen);
+            if (watchparty != null) {
+                for (String code : watchparty.raumcodes()) {
+                    if (code.equals(wrappedPartyRaum)) continue;
+                    extraKnopf(extra, fernseher, "Raum " + code, () -> zeigeWrappedParty(wrappedJahr, code));
+                }
+            }
+        }
+        if (extra.getChildCount() > 0) addSpacing(wrappedLeiste, extra, MobileViews.ITEM_GAP);
 
         LinearLayout knoepfe = new LinearLayout(this);
         knoepfe.setOrientation(LinearLayout.HORIZONTAL);
@@ -8676,6 +8924,12 @@ public class MainActivity extends Activity {
     private String niceFavoriteTitle(String value) {
         String trimmed = value == null ? "" : value.replaceAll("\\s+", " ").trim();
         if (trimmed.isEmpty()) return "";
+        // Ein Titel mit eigener Gross- und Kleinschreibung bleibt, wie er ist.
+        // Vorher bekam jedes Wort einen Grossbuchstaben: "Code Geass: Lelouch
+        // Of The Rebellion" (am Fernseher, 7.12.2026). Umgeschrieben wird nur,
+        // was ganz klein oder ganz gross daherkommt - Slug oder Geschrei.
+        boolean gemischt = !trimmed.equals(trimmed.toLowerCase()) && !trimmed.equals(trimmed.toUpperCase());
+        if (gemischt) return trimmed;
         String source = trimmed.equals(trimmed.toUpperCase()) && trimmed.matches(".*[A-Z].*") ? trimmed.toLowerCase() : trimmed;
         StringBuilder title = new StringBuilder();
         boolean capitalize = true;
@@ -8814,7 +9068,7 @@ public class MainActivity extends Activity {
         // Handy. Auf dem Telefon kommt er ans Ende: oben steht, was laeuft
         // (7.12.2026: "die laufenden Titel oben"), und je Raum eine Karte mit
         // demselben langen Satz verdraengte sie unter den Rand.
-        if (fernseher) sprachchatKarten(page, true);
+        // Der Sprachchat steht auf beiden Geraeten am Ende, siehe sprachchatKarten.
 
         // Ein Platz statt der Karte selbst: er bleibt stehen, waehrend sein
         // Inhalt im Sekundentakt wechselt (siehe mitschauStandGeaendert).
@@ -8828,7 +9082,7 @@ public class MainActivity extends Activity {
                 "Öffne einen Titel und stelle ihn über das Menü in einen Raum. Erst wer beitritt, "
                     + "teilt seinen Fortschritt - von allein wird nichts geteilt.",
                 null, null, null), MobileViews.SECTION_GAP);
-            if (!fernseher) sprachchatKarten(page, false);
+            sprachchatKarten(page, fernseher);
             tvFokusHerstellen(page);
             return;
         }
@@ -8884,7 +9138,11 @@ public class MainActivity extends Activity {
             }
             addSpacing(page, warteschlangenKarte(fernseher, raum), MobileViews.ITEM_GAP);
         }
-        if (!fernseher) sprachchatKarten(page, false);
+        addSpacing(page, hinweisKarte(fernseher, "Rückblick-Party",
+            "Vergleicht euer Jahr: wer am meisten geschaut hat, was ihr alle gesehen habt, eure Schau-Typen. "
+                + "Geteilt wird nur, wenn du selbst auf Teilen tippst.",
+            "Party öffnen", () -> zeigeWrappedParty(0, ""), "tv:wp:wrapped"), MobileViews.SECTION_GAP);
+        sprachchatKarten(page, fernseher);
         tvFokusHerstellen(page);
     }
 
@@ -8899,12 +9157,31 @@ public class MainActivity extends Activity {
         List<String> raeume = watchparty.raumcodes();
         if (raeume.isEmpty()) return;
         if (fernseher) {
+            // Ein Kasten statt einer bildschirmhohen Karte je Raum (7.12.2026:
+            // zwei solche Karten standen vor dem ersten Titel). Der Hinweis
+            // einmal, je Raum ein Knopf in einer Reihe.
+            LinearLayout kasten = new LinearLayout(this);
+            kasten.setOrientation(LinearLayout.VERTICAL);
+            kasten.setPadding(dp(28), dp(22), dp(28), dp(22));
+            kasten.setBackground(MobileViews.shape(this, Theme.SURFACE_ELEVATED, TvViews.CARD_RADIUS, Theme.BORDER, 1));
+            kasten.addView(TvViews.body(this, "Am Fernseher startet kein Video im Sprachchat – zum Mitreden "
+                + "den Raum am Handy öffnen. Mikrofon ist zuerst aus."));
+            LinearLayout knoepfe = new LinearLayout(this);
+            knoepfe.setOrientation(LinearLayout.HORIZONTAL);
             for (String sprachraum : raeume) {
-                addSpacing(page, hinweisKarte(true, "Sprachchat · Raum " + sprachraum,
-                    "Manuell beitreten, Mikrofon zunächst aus. Am TV schauen? Öffne diesen Raum am Handy; "
-                        + "dort startet kein Video.", "Sprachchat öffnen",
-                    () -> sprachchat.oeffnen(sprachraum), "tv:wp:voice:" + sprachraum), MobileViews.ITEM_GAP);
+                TextView knopf = TvViews.pillButton(this, "Raum " + sprachraum, () -> sprachchat.oeffnen(sprachraum));
+                knopf.setTag("tv:wp:voice:" + sprachraum);
+                LinearLayout.LayoutParams lage = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                if (knoepfe.getChildCount() > 0) lage.leftMargin = dp(TvViews.ITEM_GAP);
+                knoepfe.addView(knopf, lage);
             }
+            LinearLayout.LayoutParams reihe = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            reihe.topMargin = dp(16);
+            kasten.addView(knoepfe, reihe);
+            addSpacing(page, TvViews.sectionTitle(this, "Sprachchat"), MobileViews.SECTION_GAP);
+            addSpacing(page, kasten, MobileViews.ITEM_GAP);
             return;
         }
         LinearLayout kasten = new LinearLayout(this);
@@ -13390,6 +13667,11 @@ public class MainActivity extends Activity {
             naechsterAuftritt = Auftritt.ZURUECK;
             if (isTelevision()) showHome();
             else zeigeRueckblick(rueckblickZeitraum);
+            return;
+        }
+        if ("wrappedparty".equals(currentScreen)) {
+            naechsterAuftritt = Auftritt.ZURUECK;
+            zeigeWatchparty();
             return;
         }
         // Aus der Watchparty geoeffnet: dorthin zurueck und nicht auf die
