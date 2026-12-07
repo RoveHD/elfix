@@ -8763,6 +8763,104 @@ async function posterTitelEntfernen(id) {
   await Promise.allSettled(posterZuTitel(id).map(weiterschauenEntfernenEffekt));
 }
 
+/*
+ * Die Folgenliste eines Eintrags in einem eigenen Fenster der Oberflaeche:
+ * Staffeln als Reiter, je Folge Nummer, Titel, gesehen (✓) und "hier stehst
+ * du". Ein Klick startet genau diese Folge. Gelesen wird wie im Player
+ * (favorites:folgen -> folgenlisteLesen), samt Spoiler-Schutz.
+ */
+let folgenlisteFenster = null;
+async function folgenlisteZeigen(favorite, staffelUrl = "") {
+  if (!folgenlisteFenster) {
+    folgenlisteFenster = document.createElement("dialog");
+    folgenlisteFenster.className = "folgenliste";
+    folgenlisteFenster.addEventListener("click", (event) => {
+      if (event.target === folgenlisteFenster) folgenlisteFenster.close();
+    });
+    document.body.append(folgenlisteFenster);
+  }
+  const fenster = folgenlisteFenster;
+  const kopf = document.createElement("header");
+  const titel = document.createElement("h2");
+  titel.textContent = displayFavoriteTitle(favorite);
+  const zu = document.createElement("button");
+  zu.type = "button";
+  zu.className = "folgenliste-zu";
+  zu.textContent = "×";
+  zu.setAttribute("aria-label", "Schließen");
+  zu.addEventListener("click", () => fenster.close());
+  kopf.append(titel, zu);
+  const inhalt = document.createElement("div");
+  inhalt.className = "folgenliste-inhalt";
+  inhalt.textContent = "Folgen werden geladen …";
+  fenster.replaceChildren(kopf, inhalt);
+  if (!fenster.open) fenster.showModal();
+
+  const stand = await api.getFavoriteEpisodes?.(favorite.id, staffelUrl);
+  if (!fenster.open) return;
+  if (!stand || stand.fehler || !stand.folgen?.length) {
+    inhalt.textContent = "Die Folgenliste ließ sich gerade nicht lesen.";
+    return;
+  }
+  inhalt.replaceChildren();
+  const offene = Number(stand.folgen[0]?.staffel);
+  if (stand.staffeln?.length > 1) {
+    const reiter = document.createElement("div");
+    reiter.className = "folgenliste-reiter";
+    for (const s of stand.staffeln) {
+      const knopf = document.createElement("button");
+      knopf.type = "button";
+      knopf.className = s.staffel === offene ? "is-aktiv" : "";
+      knopf.textContent = s.staffel === 0 ? "Filme" : `Staffel ${s.staffel}`;
+      knopf.addEventListener("click", () => folgenlisteZeigen(favorite, s.url).catch(() => {}));
+      reiter.append(knopf);
+    }
+    inhalt.append(reiter);
+  }
+  const gesehen = stand.folgen.filter((f) => f.gesehen).length;
+  const zusammenfassung = document.createElement("p");
+  zusammenfassung.className = "folgenliste-stand";
+  zusammenfassung.textContent = `${gesehen} von ${stand.folgen.length} Folgen gesehen`;
+  inhalt.append(zusammenfassung);
+  const liste = document.createElement("ol");
+  liste.className = "folgenliste-folgen";
+  for (const folge of stand.folgen) {
+    const zeile = document.createElement("li");
+    const knopf = document.createElement("button");
+    knopf.type = "button";
+    knopf.className = `${folge.gesehen ? "is-gesehen" : ""} ${folge.dran ? "is-dran" : ""}`.trim();
+    knopf.disabled = Boolean(folge.gesperrt);
+    const nummer = document.createElement("span");
+    nummer.className = "folgenliste-nr";
+    nummer.textContent = String(folge.folge || "");
+    const name = document.createElement("span");
+    name.className = "folgenliste-name";
+    name.textContent = folge.titel || `Folge ${folge.folge}`;
+    const zeichen = document.createElement("span");
+    zeichen.className = "folgenliste-zeichen";
+    zeichen.textContent = folge.dran ? "▶ hier" : folge.gesehen ? "✓" : "";
+    if (folge.filler?.type === "filler") {
+      const filler = document.createElement("small");
+      filler.className = "folgenliste-filler";
+      filler.textContent = "Filler";
+      name.append(" ", filler);
+    }
+    knopf.append(nummer, name, zeichen);
+    knopf.addEventListener("click", async () => {
+      fenster.close();
+      hideContentViews();
+      const state = await api.openFavoriteEpisode?.(favorite.oeffnenId || favorite.id, folge.url);
+      activeProviderId = state?.activeProviderId || activeProviderId;
+      favorites = state?.favorites || favorites;
+      setCurrentRoute(`provider:${activeProviderId}`);
+    });
+    zeile.append(knopf);
+    liste.append(zeile);
+  }
+  inhalt.append(liste);
+  liste.querySelector(".is-dran")?.scrollIntoView({ block: "center" });
+}
+
 function favoriteCard(favorite, allowRemove, options = {}) {
   const card = document.createElement("div");
   card.className = "favorite-card";
@@ -8826,6 +8924,19 @@ function favoriteCard(favorite, allowRemove, options = {}) {
   // aussieht) und "weg" (was man wegnimmt). Das Wegnehmen steht unten - es
   // ist das Seltenste und das, was man am ehesten aus Versehen trifft.
   const eintraege = [];
+
+  // --- Folgen ---
+  //
+  // Die Folgenliste ohne den Player (7.12.2026: "einfach nur die Folgen sehen,
+  // ohne in den Player reindruecken zu muessen"). Nicht bei Filmen und YouTube.
+  if (favoriteArt(favorite) !== "film" && !istYoutubeEintrag(favorite)) {
+    eintraege.push({
+      gruppe: "vormerken",
+      symbol: "☰",
+      text: "Folgen anzeigen",
+      tun: () => folgenlisteZeigen(favorite).catch(() => showToast("Die Folgen ließen sich nicht laden"))
+    });
+  }
 
   // --- vormerken ---
   //

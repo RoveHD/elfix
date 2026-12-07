@@ -8748,3 +8748,89 @@ button:focus-visible,
   font: 12px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace;
   white-space: pre;
 }
+
+/* Die Folgenliste ohne Player (favorites:folgen). */
+.folgenliste {
+  width: min(620px, 92vw);
+  max-height: 84vh;
+  padding: 0;
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.1));
+  border-radius: 18px;
+  background: var(--bg-card-strong);
+  color: var(--text);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.5);
+}
+
+.folgenliste::backdrop { background: rgba(0, 0, 0, 0.6); }
+
+.folgenliste header {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px;
+  background: inherit;
+  border-bottom: 1px solid var(--line, rgba(255, 255, 255, 0.08));
+}
+
+.folgenliste h2 { margin: 0; font-size: 1.15rem; }
+
+.folgenliste-zu {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  font-size: 1.4rem;
+  cursor: pointer;
+}
+
+.folgenliste-zu:hover { background: rgba(255, 255, 255, 0.08); color: var(--text); }
+.folgenliste-inhalt { padding: 12px 18px 18px; overflow: auto; max-height: calc(84vh - 70px); color: var(--muted); }
+.folgenliste-reiter { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+
+.folgenliste-reiter button {
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-secondary);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.folgenliste-reiter button.is-aktiv { background: rgb(var(--accent-rgb)); color: white; }
+.folgenliste-stand { margin: 4px 2px 10px; font-size: 0.85rem; }
+.folgenliste-folgen { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+
+.folgenliste-folgen button {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 2.4rem 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.folgenliste-folgen button:hover:not(:disabled) { background: rgba(255, 255, 255, 0.06); }
+.folgenliste-folgen button:disabled { opacity: 0.45; cursor: default; }
+.folgenliste-folgen button.is-gesehen .folgenliste-name { color: var(--muted); }
+.folgenliste-folgen button.is-dran { background: rgba(var(--accent-rgb), 0.16); box-shadow: inset 3px 0 0 rgb(var(--accent-rgb)); }
+.folgenliste-nr { color: var(--muted); font-weight: 800; font-variant-numeric: tabular-nums; }
+.folgenliste-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 650; }
+.folgenliste-zeichen { color: rgb(var(--accent-rgb)); font-weight: 800; font-size: 0.85rem; }
+
+.folgenliste-filler {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(250, 166, 26, 0.18);
+  color: rgb(250 166 26);
+  font-size: 0.7rem;
+  font-weight: 800;
+}

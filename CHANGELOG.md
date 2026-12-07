@@ -3,6 +3,22 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.0.89 — 7. Dezember 2026
+
+- **Sprachchat wie bei Discord** (PC und Handy):
+  - Oben stehen der Raum und ein Zahnrad für die Einstellungen (Mikrofon,
+    Geräuschunterdrückung, Gedrückthalten, Film leiser, Lautstärke je Person).
+  - Darunter steht, wer im Sprachchat ist: runde Avatare mit Anfangsbuchstaben,
+    ein grüner Ring, wer spricht, ein durchgestrichenes Mikrofon, wer stumm ist.
+  - Unten ist ein Knopf „Beitreten“. Wer drin ist, hat Mikrofon und Auflegen.
+  - Wer im Sprachchat ist, sieht man jetzt auch vor dem eigenen Beitritt. Das
+    Relay verrät dafür nur Name und Mikrofonzustand.
+- **Folgen ansehen ohne Player:**
+  - Im Kartenmenü steht „Folgen anzeigen“: die Staffeln als Reiter, je Folge
+    der Titel, ✓ für gesehen, „▶ hier“ für die aktuelle Folge, Filler markiert.
+  - Ein Klick startet genau diese Folge.
+  - Der Spoilerschutz gilt wie im Player.
+
 ## 2.0.88 — 7. Dezember 2026
 
 - **Rückblick wie eine Story:** Jede Karte steht acht Sekunden, der Strich oben

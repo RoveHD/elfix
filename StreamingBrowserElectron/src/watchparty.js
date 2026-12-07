@@ -535,7 +535,7 @@ class Watchparty {
     // Die YouTube-Watchparty. Sie kommt vor allem anderen und wird nur
     // weitergereicht: ihr Zustand, ihre Ordnung und ihre Entscheidungen liegen
     // vollstaendig woanders. Nichts unterhalb dieser Zeile sieht sie je.
-    if (this.identitaetBestaetigt && ["voicewelcome", "voicepeers", "voicesignal", "voiceerror", "voiceleft"].includes(nachricht.type)) {
+    if (this.identitaetBestaetigt && ["voicewelcome", "voicepeers", "voicesignal", "voiceerror", "voiceleft", "voicepresence"].includes(nachricht.type)) {
       this.aufVoice(nachricht);
       return;
     }

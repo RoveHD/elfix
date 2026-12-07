@@ -9,13 +9,13 @@
   const object = (value) => value && typeof value === "object" && !Array.isArray(value);
   const peerId = (value) => typeof value === "string" && /^[a-f0-9]{32}$/.test(value);
   const inputDevice = (value) => typeof value === "string" && value.length <= 512;
-  const CLIENT_TYPES = new Set(["voicejoin", "voiceleave", "voicestate", "voicesignal"]);
+  const CLIENT_TYPES = new Set(["voicejoin", "voiceleave", "voicestate", "voicesignal", "voicewho"]);
 
   // Used at the IPC/WS boundary as well. No supplied room/from/device fields
   // cross the boundary: the relay derives those from the authenticated socket.
   function voiceClientMessage(message) {
     if (!object(message) || !CLIENT_TYPES.has(message.type)) return null;
-    if (message.type === "voicejoin" || message.type === "voiceleave") return { type: message.type };
+    if (message.type === "voicejoin" || message.type === "voiceleave" || message.type === "voicewho") return { type: message.type };
     if (message.type === "voicestate") return typeof message.muted === "boolean"
       ? { type: message.type, muted: message.muted } : null;
     if (!peerId(message.to)) return null;

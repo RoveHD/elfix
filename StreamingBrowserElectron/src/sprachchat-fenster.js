@@ -52,7 +52,7 @@ function erstellen({ BrowserWindow, session, ipcMain, watchparty, parent, duck =
     return savePreferences({ inputDeviceId: value.inputDeviceId, noiseSuppression: value.noiseSuppression ?? (preferences().noiseSuppression !== false) });
   });
   ipc.handle("voice:send", (_event, message) => {
-    if (!message || typeof message !== "object" || !["voicejoin", "voiceleave", "voicestate", "voicesignal"].includes(message.type)) return false;
+    if (!message || typeof message !== "object" || !["voicejoin", "voiceleave", "voicestate", "voicesignal", "voicewho"].includes(message.type)) return false;
     if (message.type === "voiceleave") { beenden(); return true; }
     if (!context().connected) return false;
     return watchparty.voiceSenden(raum, message);

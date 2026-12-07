@@ -116,6 +116,8 @@ contextBridge.exposeInMainWorld("streamingBrowser", {
   hideFromContinue: (id) => ipcRenderer.invoke("continue:hide", id),
   clearHistory: () => ipcRenderer.invoke("history:clear"),
   openFavorite: (id, options = {}) => ipcRenderer.invoke("favorites:open", id, options),
+  getFavoriteEpisodes: (id, staffelUrl = "") => ipcRenderer.invoke("favorites:folgen", id, String(staffelUrl || "")),
+  openFavoriteEpisode: (id, adresse) => ipcRenderer.invoke("favorites:open-folge", id, String(adresse || "")),
   repairFavoriteThumbnail: (id, force = false) => ipcRenderer.invoke("favorites:repair-thumbnail", id, force),
   getReview: (jahr) => ipcRenderer.invoke("review:data", jahr),
   getWrapped: (jahr) => ipcRenderer.invoke("wrapped:status", jahr),

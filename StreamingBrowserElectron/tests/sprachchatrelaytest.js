@@ -82,7 +82,19 @@ async function main() {
     const a = await client(address, "Familie", "Fernseher", proof(), account);
     const b = await client(address, "Familie", "Freund");
     const c = await client(address, "Andere", "Anderer Raum");
-    const wa = await a.joinVoice(); const wb = await b.joinVoice(); const wc = await c.joinVoice();
+    // Anwesenheit wie bei Discord: wer nicht im Sprachchat ist, sieht trotzdem, wer drin ist.
+    const zuschauer = await client(address, "Familie", "Zuschauer");
+    const vorher = zuschauer.messages.length;
+    zuschauer.send({ type: "voicewho" });
+    check("voicewho ohne Beitritt: leere Anwesenheit", (await zuschauer.wait("voicepresence", () => true, vorher)).peers.length === 0);
+    const wa = await a.joinVoice();
+    const meldung = await zuschauer.wait("voicepresence", (m) => m.peers.length === 1, vorher + 1);
+    check("Beitritt meldet die Anwesenheit an den ganzen Raum - nur Name und Mikrofon",
+      meldung.peers[0].name === "Fernseher" && meldung.peers[0].muted === true
+      && Object.keys(meldung.peers[0]).sort().join() === "muted,name" && !JSON.stringify(meldung).includes(wa.selfId));
+    const wb = await b.joinVoice(); const wc = await c.joinVoice();
+    check("Ein anderer Raum taucht in der Anwesenheit nicht auf",
+      !zuschauer.messages.some((m) => m.type === "voicepresence" && m.peers.some((p) => p.name === "Anderer Raum")));
     check("Voice-ID ist zufällig, socketgebunden und startet immer gemutet", /^[0-9a-f]{32}$/.test(wa.selfId) && wa.selfId !== wb.selfId && wa.peers[0].muted && wa.selfId !== a.messages.find((message) => message.type === "state").you);
     check("Roster bleibt im jeweiligen Raum", wb.peers.length === 2 && wc.peers.length === 1 && !wc.peers.some((peer) => peer.id === wa.selfId));
     check("TURN-Credentials laufen kurzfristig ab und geben Secret nicht preis", wa.iceServers[0].username.endsWith(`:${wa.selfId}`)

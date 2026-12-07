@@ -2103,6 +2103,77 @@ async function favoritOeffnen(favoriteId, options = {}) {
   return { ...activeState(), autostartPending: Boolean(pendingAutostart) };
 }
 
+// Eine Adresse aus der Folgenliste gehoert nur dann zum Eintrag, wenn sie auf
+// demselben Anbieter zur selben Serie fuehrt - sonst liesse sich ueber diesen
+// Weg jede beliebige Seite oeffnen.
+function folgeDesEintrags(favorite, adresse) {
+  const roh = String(adresse || "").trim();
+  if (!roh || !favorite?.url) return "";
+  const absolut = absoluteHttpUrl(roh, favorite.url);
+  if (!providerModel.isHttpUrl(absolut)) return "";
+  try {
+    if (new URL(absolut).host !== new URL(favorite.url).host) return "";
+  } catch {
+    return "";
+  }
+  const serie = serienKennungAusUrl(favorite.url);
+  return serie && serie === serienKennungAusUrl(absolut) ? absolut : "";
+}
+
+/*
+ * Die Folgen eines Eintrags - ohne den Player zu oeffnen (7.12.2026: "ich will
+ * auch einfach nur die Folgen sehen"). Dieselbe Liste wie im Player
+ * (folgenlisteLesen + direktfolgen.fuerPlayer, samt Spoiler-Schutz), dazu je
+ * Folge, ob sie gesehen ist und welche gerade dran ist.
+ */
+// Eine bestimmte Folge aus der Folgenliste starten. Eigener Weg neben
+// favoritOeffnen: dort geht es um "weiter, wo ich war"; hier um genau diese
+// Folge - ohne Autostart-Vorhang und ohne gemerkte Stelle.
+ipcMain.handle("favorites:open-folge", async (_event, favoriteId, adresse) => {
+  const favorite = favorites.find((item) => item.id === favoriteId);
+  const ziel = folgeDesEintrags(favorite, adresse);
+  if (!favorite || !ziel) return null;
+  const provider = enabledProviders().find((item) => item.id === favorite.providerId)
+    || enabledProviders().find((item) => item.name === favorite.providerName);
+  if (!provider) return null;
+  if (favorite.watchpartyRoom) {
+    const key = watchpartySchluesselFuerFavorit(favorite, favorite.watchpartyRoom);
+    if (key) setWatchpartyLive(key, true, favorite.watchpartyRoom);
+  }
+  activeFavoriteId = favorite.id;
+  moveFavoriteToFront(favorite);
+  await navigateProvider(provider, ziel, {});
+  return activeState();
+});
+
+ipcMain.handle("favorites:folgen", async (_event, favoriteId, staffelUrl = "") => {
+  const favorite = favorites.find((item) => item.id === favoriteId);
+  if (!favorite || youtube.istYoutubeUrl(favorite.url || "")) return null;
+  const provider = enabledProviders().find((item) => item.id === favorite.providerId)
+    || enabledProviders().find((item) => item.name === favorite.providerName);
+  if (!provider) return null;
+  const ziel = folgeDesEintrags(favorite, staffelUrl) || favorite.url;
+  const stand = await folgenlisteLesen(provider, ziel).catch(() => null);
+  const sicht = stand ? spielerFolgenSicht(stand, provider, favorite.url) : null;
+  if (!sicht) return { titel: cleanTitle(favorite.title), staffeln: [], folgen: [], fehler: true };
+  const gesehen = new Set((favorite.completedEpisodes || []).map((eintrag) => eintrag?.key).filter(Boolean));
+  const jetzt = episodeIdentity(favorite.url);
+  return {
+    ...sicht,
+    titel: cleanBaseMediaTitle(favorite.title, favorite.url) || sicht.titel,
+    aktuelleStaffel: jetzt?.season ?? null,
+    folgen: sicht.folgen.map((folge) => {
+      const id = episodeIdentity(folge.url);
+      const schluessel = id ? `${id.key}:s${id.season}:e${id.episode}` : "";
+      return {
+        ...folge,
+        gesehen: Boolean(schluessel && gesehen.has(schluessel)),
+        dran: Boolean(jetzt && id && jetzt.season === id.season && jetzt.episode === id.episode)
+      };
+    })
+  };
+});
+
 ipcMain.handle("favorites:repair-thumbnail", async (_event, favoriteId, force = false) => {
   const favorite = favorites.find((item) => item.id === favoriteId);
   if (!favorite) return { favorites, favorite: null, repaired: false };

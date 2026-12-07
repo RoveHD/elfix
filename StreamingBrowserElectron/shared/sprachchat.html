@@ -11,12 +11,40 @@
   <script src="sprachchat-ui.js" defer></script>
 </head>
 <body>
+  <!-- Aufgebaut wie ein Sprachkanal bei Discord (7.12.2026): oben der Kanal mit
+       Zahnrad, darunter wer drin ist - auch vor dem eigenen Beitritt -, unten
+       ein Knopf zum Beitreten bzw. Mikrofon und Verlassen. -->
   <main>
-    <header><div><p class="eyebrow">WATCHPARTY</p><h1>Sprachchat</h1></div><button id="schliessen" class="quiet" aria-label="Sprachchat beenden und schließen">✕</button></header>
-    <p id="raum" class="room"></p>
+    <header class="kopf">
+      <div class="kanal">
+        <span class="kanal-symbol" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05A4.48 4.48 0 0 0 16.5 12zM14 3.23v2.06a7 7 0 0 1 0 13.42v2.06A9 9 0 0 0 14 3.23z"/></svg></span>
+        <div>
+          <h1 id="raum">Sprachchat</h1>
+          <p class="eyebrow">Sprachchat · Watchparty</p>
+        </div>
+      </div>
+      <div class="kopf-knoepfe">
+        <button id="zahnrad" class="icon" type="button" aria-label="Einstellungen" aria-expanded="false" title="Einstellungen">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.14 12.94a7.07 7.07 0 0 0 0-1.88l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.03 7.03 0 0 0-1.63-.94l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.5.42l-.36 2.54c-.59.24-1.13.56-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.71 8.84a.5.5 0 0 0 .12.64l2.03 1.58a7.07 7.07 0 0 0 0 1.88l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.22.39.3.6.22l2.39-.96c.5.38 1.04.7 1.63.94l.36 2.54c.04.24.25.42.5.42h3.84c.25 0 .46-.18.5-.42l.36-2.54c.59-.24 1.13-.56 1.63-.94l2.39.96c.22.08.47 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z"/></svg>
+        </button>
+        <button id="schliessen" class="icon" type="button" aria-label="Sprachchat beenden und schließen" title="Schließen">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.3 5.71 12 12l6.3 6.29-1.41 1.42L10.59 13.4 4.29 19.7 2.88 18.3 9.17 12 2.88 5.71 4.29 4.3l6.3 6.29 6.29-6.3z"/></svg>
+        </button>
+      </div>
+    </header>
+
     <p id="status" role="status" aria-live="polite">Raum wird geladen …</p>
-    <details id="einstellungen">
-      <summary>Einstellungen</summary>
+
+    <section class="mitglieder" aria-labelledby="teilnehmerTitel">
+      <h2 id="teilnehmerTitel"><span id="anzahl">0</span> im Sprachchat</h2>
+      <div id="teilnehmer"></div>
+      <p id="leer" class="muted">Noch niemand drin.</p>
+    </section>
+
+    <button id="audioStart" hidden>Tonwiedergabe erneut starten</button>
+
+    <section id="einstellungen" class="einstellungen" hidden aria-label="Einstellungen">
+      <h2>Einstellungen</h2>
       <label class="input-label" for="mikrofonGeraet">Mikrofon</label>
       <select id="mikrofonGeraet" disabled><option value="">Systemstandard</option></select>
       <button id="geraeteLaden" class="quiet" type="button" disabled>Mikrofone anzeigen</button>
@@ -25,20 +53,28 @@
         <label class="noise-toggle" for="noiseSuppression"><span>Geräuschunterdrückung</span><input id="noiseSuppression" type="checkbox" role="switch" aria-describedby="noiseHinweis" checked disabled></label>
         <p id="noiseHinweis" class="muted" role="status">Reduziert Hintergrundgeräusche deines Mikrofons. Die Wirkung hängt von Gerät und Umgebung ab.</p>
       </div>
-    </details>
-    <div class="actions">
-      <button id="beitreten" class="primary" disabled>Zum Zuhören beitreten</button>
-      <button id="mikrofon" hidden aria-pressed="false">Mikrofon einschalten</button>
-      <button id="verlassen" hidden class="quiet">Verlassen</button>
+      <div id="optionen">
+        <label class="noise-toggle"><span>Nur beim Gedrückthalten sprechen</span><input id="ptt" type="checkbox" role="switch"></label>
+        <label class="noise-toggle" id="duckOption"><span>Film beim Sprechen leiser machen</span><input id="duck" type="checkbox" role="switch"></label>
+      </div>
+      <div id="lautstaerken"></div>
+      <p class="hint">Am TV schauen? Tritt diesem Raum am Handy nur zum Sprachchat bei. Auf dem Handy startet dabei kein Video.</p>
+    </section>
+
+    <div class="leiste">
+      <button id="beitreten" class="join" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05A4.48 4.48 0 0 0 16.5 12z"/></svg>
+        Beitreten
+      </button>
+      <button id="mikrofon" class="rund" hidden aria-pressed="false" aria-label="Mikrofon einschalten" title="Mikrofon">
+        <svg class="an" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg>
+        <svg class="aus" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 11h-1.7c0 .74-.16 1.43-.43 2.05l1.23 1.23A6.9 6.9 0 0 0 19 11zm-4.02.17c0-.06.02-.11.02-.17V5a3 3 0 0 0-5.98-.33l5.96 5.5zM4.27 3 3 4.27l6.01 6.01V11a3 3 0 0 0 4.07 2.8l1.66 1.66A5 5 0 0 1 7 11H5a7 7 0 0 0 6 6.92V21h2v-3.08a6.9 6.9 0 0 0 2.97-1.07L19.73 21 21 19.73 4.27 3z"/></svg>
+      </button>
+      <button id="sprechen" class="hold" hidden>Gedrückt halten zum Sprechen</button>
+      <button id="verlassen" class="rund rot" hidden aria-label="Sprachchat verlassen" title="Verlassen">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9c-1.6 0-3.15.25-4.6.72v3.1c0 .39-.23.74-.56.9a11.4 11.4 0 0 0-2.66 1.85.99.99 0 0 1-1.4-.02L.29 13.08a1 1 0 0 1 0-1.41C3.34 8.78 7.46 7 12 7s8.66 1.78 11.71 4.67a1 1 0 0 1 0 1.41l-2.48 2.48a.99.99 0 0 1-1.4.02 11.3 11.3 0 0 0-2.67-1.85 1 1 0 0 1-.56-.9v-3.1A15.3 15.3 0 0 0 12 9z"/></svg>
+      </button>
     </div>
-    <div id="optionen" hidden>
-      <label class="option"><input id="ptt" type="checkbox"> Nur beim Gedrückthalten sprechen</label>
-      <button id="sprechen" class="hold" hidden>Zum Sprechen gedrückt halten</button>
-      <label class="option" id="duckOption"><input id="duck" type="checkbox"> Film beim Sprechen leiser machen</label>
-    </div>
-    <section aria-labelledby="teilnehmerTitel"><h2 id="teilnehmerTitel">Im Sprachchat</h2><p id="leer" class="muted">Noch nicht beigetreten.</p><div id="teilnehmer"></div></section>
-    <button id="audioStart" hidden>Tonwiedergabe erneut starten</button>
-    <p class="hint">Am TV schauen? Tritt diesem Raum am Handy nur zum Sprachchat bei. Auf dem Handy startet dabei kein Video.</p>
     <footer><span id="mikrofonHinweis">Dein Mikrofon bleibt zunächst aus.</span><button id="minimieren" class="quiet" hidden>Im Hintergrund weiter</button></footer>
   </main>
 </body>

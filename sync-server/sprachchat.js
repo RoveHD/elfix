@@ -1,7 +1,8 @@
 "use strict";
 
 const crypto = require("crypto");
-const CLIENT_TYPES = new Set(["voicejoin", "voiceleave", "voicestate", "voicesignal"]);
+// "voicewho" fragt, wer gerade im Sprachchat ist - ohne selbst beizutreten.
+const CLIENT_TYPES = new Set(["voicejoin", "voiceleave", "voicestate", "voicesignal", "voicewho"]);
 const MAX_BYTES = 32768;
 const object = (value) => value && typeof value === "object" && !Array.isArray(value);
 
@@ -14,6 +15,21 @@ class SprachchatRelay {
     this.rates = new WeakMap();
     this.env = options.env || process.env;
     this.now = options.now || Date.now;
+    // Alle Sockets eines Raums, auch die nicht im Sprachchat - fuer die Anwesenheit.
+    this.raumSockets = options.raumSockets || null;
+  }
+
+  // Wer im Sprachchat ist, fuer alle im Raum: nur Name und Mikrofon, keine
+  // Kennung, keine Verbindungsdaten. So sieht man wie bei Discord vor dem
+  // Beitreten, wer drin ist (7.12.2026).
+  anwesenheit(room) {
+    return { type: "voicepresence", peers: this.peers(room).map(({ name, muted }) => ({ name, muted })) };
+  }
+
+  presence(room) {
+    if (!this.raumSockets) return;
+    const message = this.anwesenheit(room);
+    for (const socket of this.raumSockets(room) || []) this.send(socket, message);
   }
 
   send(socket, message) {
@@ -31,6 +47,7 @@ class SprachchatRelay {
   broadcast(room) {
     const message = { type: "voicepeers", peers: this.peers(room) };
     for (const member of this.rooms.get(room)?.values() || []) this.send(member.socket, message);
+    this.presence(room);
   }
 
   leave(socket, reason = "left", notify = true) {
@@ -101,6 +118,10 @@ class SprachchatRelay {
     }
     rate.tokens -= cost;
     this.rates.set(socket, rate);
+    if (message.type === "voicewho") {
+      this.send(socket, this.anwesenheit(socket.raum));
+      return true;
+    }
     if (message.type === "voicejoin") {
       const existing = this.members.get(socket);
       if (existing) return true; // Retransmission cannot reset another participant.

@@ -20,7 +20,10 @@ const path = require("path");
 const crypto = require("crypto");
 const { WebSocketServer } = require("ws");
 const { SprachchatRelay } = require("./sprachchat");
-const sprachchat = new SprachchatRelay();
+const sprachchat = new SprachchatRelay({
+  // Fuer die Anwesenheit im Sprachchat: alle offenen Verbindungen des Raums.
+  raumSockets: (raum) => [...wss.clients].filter((client) => client.raum === raum && client.readyState === client.OPEN)
+});
 const metadaten = require("./metadaten");
 // Die YouTube-Watchparty. Ein eigenes Modul mit eigenem Zustand - es teilt sich
 // mit der Titelverwaltung nur die Verbindung und den Raumcode.

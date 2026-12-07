@@ -154,7 +154,8 @@ pruefe("Ohne Eintraege gaebe es keinen Knopf",
   /if \(eintraege\.length\) \{\s*\n\s*const menu = document\.createElement\("button"\);/
     .test(renderer));
 pruefe("Und den Trailer bietet jede Kachel an",
-  menue(OFFEN, { allowImage: false }).namen.join(" | ") === "Trailer ansehen",
+  // Seit 2.0.89 steht davor "Folgen anzeigen" - die Folgenliste ohne Player.
+  menue(OFFEN, { allowImage: false }).namen.join(" | ") === "Folgen anzeigen | Trailer ansehen",
   "ob es wirklich einen gibt, weiss erst der Abruf beim Klick");
 
 // Loeschen ist der einzige Eintrag, der als gefaehrlich zaehlt.

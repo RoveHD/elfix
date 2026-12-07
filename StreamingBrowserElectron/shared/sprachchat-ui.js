@@ -23,6 +23,47 @@
   const noiseSupported = navigator.mediaDevices?.getSupportedConstraints?.().noiseSuppression === true;
   let probing = false;
   const rows = new Map();
+  // Wer laut Relay gerade im Sprachchat ist - auch bevor man selbst drin ist
+  // (voicepresence: nur Name und Mikrofon).
+  let presence = [];
+  const MIC_AUS = '<svg class="stumm" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 11h-1.7c0 .74-.16 1.43-.43 2.05l1.23 1.23A6.9 6.9 0 0 0 19 11zm-4.02.17c0-.06.02-.11.02-.17V5a3 3 0 0 0-5.98-.33l5.96 5.5zM4.27 3 3 4.27l6.01 6.01V11a3 3 0 0 0 4.07 2.8l1.66 1.66A5 5 0 0 1 7 11H5a7 7 0 0 0 6 6.92V21h2v-3.08a6.9 6.9 0 0 0 2.97-1.07L19.73 21 21 19.73 4.27 3z"/></svg>';
+  const FARBEN = ["#5865f2", "#eb459e", "#3ba55d", "#faa61a", "#ed4245", "#9b59b6", "#1abc9c", "#e67e22"];
+  function farbeFuer(name) {
+    let summe = 0;
+    for (const zeichen of String(name || "")) summe = (summe * 31 + zeichen.codePointAt(0)) >>> 0;
+    return FARBEN[summe % FARBEN.length];
+  }
+  // Eine Zeile wie bei Discord: runder Avatar mit Anfangsbuchstabe, Name,
+  // rechts das durchgestrichene Mikrofon. Wer spricht, bekommt einen gruenen Ring.
+  function mitgliedZeile(person) {
+    const zeile = document.createElement("div");
+    zeile.className = "mitglied" + (person.spricht ? " spricht" : "");
+    const avatar = document.createElement("span");
+    avatar.className = "avatar";
+    avatar.style.background = farbeFuer(person.name);
+    avatar.textContent = (Array.from(String(person.name || "?").trim())[0] || "?").toUpperCase();
+    const name = document.createElement("span");
+    name.className = "mitglied-name";
+    name.textContent = person.name || "Teilnehmer";
+    if (person.ich) {
+      const ich = document.createElement("span");
+      ich.className = "mitglied-ich";
+      ich.textContent = " (Du)";
+      name.append(ich);
+    }
+    zeile.append(avatar, name);
+    if (person.status) {
+      const status = document.createElement("span");
+      status.className = "mitglied-status";
+      status.textContent = person.status;
+      zeile.append(status);
+    }
+    const zeichen = document.createElement("span");
+    zeichen.className = "mitglied-zeichen";
+    if (person.muted) zeichen.innerHTML = MIC_AUS;
+    zeile.append(zeichen);
+    return zeile;
+  }
   const engine = new window.ElfixSprachchat({
     send: (message) => host.send(message),
     onState: render,
@@ -48,10 +89,11 @@
     $("sprechen").disabled = probing || preferencesSaving;
     $("verlassen").hidden = !active;
     $("mikrofon").hidden = !value.joined || value.pushToTalk;
-    $("mikrofon").textContent = value.muted ? "Mikrofon einschalten" : "Mikrofon stummschalten";
+    $("mikrofon").setAttribute("aria-label", value.muted ? "Mikrofon einschalten" : "Mikrofon stummschalten");
+    $("mikrofon").title = value.muted ? "Mikrofon einschalten" : "Mikrofon stummschalten";
     $("mikrofon").setAttribute("aria-pressed", String(!value.muted));
     $("mikrofonHinweis").textContent = !value.muted ? "Dein Mikrofon ist eingeschaltet." : "Dein Mikrofon ist aus.";
-    $("optionen").hidden = !value.joined;
+    $("optionen").hidden = false;
     $("ptt").checked = Boolean(value.pushToTalk);
     $("sprechen").hidden = !value.pushToTalk;
     $("sprechen").classList.toggle("active", !value.muted);
@@ -60,32 +102,39 @@
     $("status").classList.toggle("error", Boolean(error));
     $("status").textContent = error || (!context.connected ? "Keine Raumverbindung. Nach dem Wiederverbinden kannst du erneut beitreten."
       : value.connecting ? "Sprachchat wird verbunden …"
-      : value.joined ? (value.muted ? "Du hörst zu. Dein Mikrofon ist aus." : "Du bist im Sprachchat.")
-      : "Tritt zum Zuhören bei. Dein Mikrofon schaltest du anschließend selbst ein.");
+      : value.joined ? (value.muted ? "Du hörst zu – dein Mikrofon ist aus." : "Du bist live – dein Mikrofon ist an.")
+      : "Beitreten – dein Mikrofon bleibt zuerst aus.");
     const peers = (value.peers || []).filter((peer) => peer.id !== value.selfId);
-    $("leer").hidden = peers.length > 0;
-    $("leer").textContent = value.joined ? "Du bist gerade allein im Sprachchat." : "Noch nicht beigetreten.";
+    // Die Liste: drin -> die echten Verbindungen plus man selbst; draussen ->
+    // was das Relay ueber den Sprachchat meldet.
+    const leute = value.joined
+      ? [{ name: context.name || "Du", ich: true, muted: value.muted !== false, spricht: !value.muted && Boolean(value.speaking) },
+        ...peers.map((peer) => ({
+          name: peer.name || "Teilnehmer", muted: Boolean(peer.muted), spricht: Boolean(peer.speaking && !peer.muted),
+          status: peer.error || (peer.playbackError ? "Ton blockiert" : peer.connectionState === "failed" ? "getrennt"
+            : peer.connectionState === "connected" ? "" : "verbindet …")
+        }))]
+      : presence.map((person) => ({ name: person.name || "Teilnehmer", muted: person.muted !== false }));
+    $("teilnehmer").replaceChildren(...leute.map(mitgliedZeile));
+    $("anzahl").textContent = String(leute.length);
+    $("leer").hidden = leute.length > 0;
+    $("leer").textContent = "Noch niemand drin – sei die erste Person.";
+    // Lautstaerke je Person gehoert in die Einstellungen, nicht in die Liste.
     const ids = new Set(peers.map((peer) => peer.id));
     for (const [id, row] of rows) if (!ids.has(id)) { row.element.remove(); rows.delete(id); }
     for (const peer of peers) {
       let row = rows.get(peer.id);
       if (!row) {
-        const element = document.createElement("article");
-        element.className = "peer";
-        const head = document.createElement("div"); head.className = "peer-head";
-        const name = document.createElement("span"); name.className = "peer-name";
-        const status = document.createElement("span"); status.className = "peer-status";
-        head.append(name, status);
-        const label = document.createElement("label"); label.className = "volume";
+        const element = document.createElement("label");
+        element.className = "lautstaerke";
+        const name = document.createElement("span");
         const slider = document.createElement("input"); slider.type = "range"; slider.min = "0"; slider.max = "100"; slider.step = "5";
         const output = document.createElement("output");
         slider.addEventListener("input", () => { output.textContent = slider.value + "%"; engine.setVolume(peer.id, Number(slider.value) / 100); });
-        label.append(slider, output); element.append(head, label); $("teilnehmer").append(element);
-        row = { element, name, status, slider, output }; rows.set(peer.id, row);
+        element.append(name, slider, output); $("lautstaerken").append(element);
+        row = { element, name, slider, output }; rows.set(peer.id, row);
       }
       row.name.textContent = peer.name || "Teilnehmer";
-      row.status.textContent = peer.error || (peer.playbackError ? "Ton blockiert – unten erneut starten" : peer.muted ? "Mikrofon aus" : peer.speaking ? "spricht" : peer.connectionState === "failed" ? "Nicht verbunden" : peer.connectionState === "connected" ? "verbunden" : "verbindet …");
-      row.element.classList.toggle("speaking", Boolean(peer.speaking && !peer.muted));
       row.slider.setAttribute("aria-label", "Lautstärke für " + (peer.name || "Teilnehmer"));
       if (document.activeElement !== row.slider) row.slider.value = String(Math.round((peer.volume ?? 1) * 100));
       row.output.textContent = row.slider.value + "%";
@@ -98,11 +147,18 @@
   function setContext(value) {
     const changed = context.room && context.room !== value?.room;
     context = value || { room: "", connected: false };
-    if (context.settings) $("einstellungen").open = true;
-    $("raum").textContent = context.room ? "Raum · " + context.room : "Kein Raum gewählt";
+    if (context.settings) einstellungenZeigen(true);
+    // Wer ist drin? Einmal fragen; danach meldet das Relay jede Aenderung selbst.
+    if (context.connected && context.room) host.send({ type: "voicewho" });
+    $("raum").textContent = context.room || "Kein Raum gewählt";
     if (changed || (!context.connected && (current.joined || current.connecting))) leave();
     render(current);
   }
+  function einstellungenZeigen(offen) {
+    $("einstellungen").hidden = !offen;
+    $("zahnrad").setAttribute("aria-expanded", String(offen));
+  }
+  $("zahnrad").addEventListener("click", () => einstellungenZeigen($("einstellungen").hidden));
   function leave() {
     captureGeneration++; holding = false; uiError = "";
     cancelDeviceProbe();
@@ -233,7 +289,16 @@
   $("schliessen").addEventListener("click", () => { if (!host.closeKeepsSession) leave(); host.close(); });
   $("minimieren").addEventListener("click", () => host.hide?.());
   window.addEventListener("pagehide", () => { captureGeneration++; cancelDeviceProbe(); engine.close(); host.duck?.(false); });
-  host.onMessage((message) => { if (!message.room || message.room === context.room) engine.receive(message); });
+  host.onMessage((message) => {
+    if (message.room && message.room !== context.room) return;
+    if (message.type === "voicepresence") {
+      presence = Array.isArray(message.peers) ? message.peers.slice(0, 8)
+        .filter((person) => person && typeof person.name === "string").map((person) => ({ name: person.name.slice(0, 40), muted: person.muted !== false })) : [];
+      render(current);
+      return;
+    }
+    engine.receive(message);
+  });
   host.onContext(setContext);
   host.onAction?.((action) => {
     if (action === "mute") { captureGeneration++; holding = false; engine.setMuted(true); }

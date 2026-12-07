@@ -202,7 +202,7 @@ final class Sprachchat {
             case "send":
                 JSONObject nachricht = befehl.optJSONObject("value");
                 String type = nachricht == null ? "" : nachricht.optString("type");
-                if (!java.util.Arrays.asList("voicejoin", "voiceleave", "voicestate", "voicesignal").contains(type)) {
+                if (!java.util.Arrays.asList("voicejoin", "voiceleave", "voicestate", "voicesignal", "voicewho").contains(type)) {
                     antwort(id, false, "Ungültiges Sprachchat-Signalling"); break;
                 }
                 if ("voiceleave".equals(type)) sitzungStoppen();
