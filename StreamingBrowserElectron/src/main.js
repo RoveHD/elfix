@@ -519,6 +519,9 @@ app.setName("ELFIX");
 // nicht an oder schreibt "electron.app.Elfix" darueber. Sie muss zu der aus
 // electron-builder passen, sonst findet Windows die App nicht wieder.
 if (process.platform === "win32") app.setAppUserModelId("com.rovehd.elfix");
+// Weiches Scrollen mit dem Mausrad statt Sprung je Raste (7.12.2026: "das
+// scrollen auf der startseite ist echt nervig").
+app.commandLine.appendSwitch("enable-smooth-scrolling");
 
 app.whenReady().then(async () => {
   adblock = new AdblockEngine();
@@ -6546,6 +6549,7 @@ async function pruefeNeueFolgen() {
   // Danach, nicht davor: der Nachschub fragt nur Titel mit bekannter Grenze,
   // und was hier dazukommt, ist beim naechsten Durchgang dabei.
   await serienlaengenNachtragen().catch(() => {});
+  await serienUmzuegePruefen().catch(() => {});
   if (!ergebnis.geaendert) return;
 
   for (const favorite of ergebnis.gefunden) {
@@ -6609,6 +6613,56 @@ async function serienlaengenNachtragen() {
   if (!geaendert) return;
   saveFavorites();
   sendActiveState();
+}
+
+/*
+ * Umbenannte AniWorld-Serien nachziehen (src/serienumzug.js).
+ *
+ * Geprueft werden nur Eintraege ohne funktionierendes Bild - genau daran fiel
+ * der Fall auf ("My Hero Academia" ohne Bild, Serienseite 404). Ein Abruf der
+ * Serienseite je Eintrag und Sitzung; nur bei einem echten 404 wird die
+ * A-Z-Liste geholt (einmal am Tag) und der Eintrag umgestellt. Raum-Eintraege
+ * bleiben aussen vor: ihre Adresse gehoert der Runde.
+ */
+const serienumzug = require("./serienumzug");
+const serienumzugVersucht = new Set();
+let aniworldListe = { zeit: 0, liste: [] };
+
+async function aniworldListeHolen(basis) {
+  if (aniworldListe.liste.length && Date.now() - aniworldListe.zeit < 24 * 60 * 60 * 1000) return aniworldListe.liste;
+  const seite = await fetchProviderHtml(new URL("/animes", basis).href).catch(() => null);
+  const liste = seite ? serienumzug.listeLesen(seite.html) : [];
+  if (liste.length > 100) aniworldListe = { zeit: Date.now(), liste };
+  return liste;
+}
+
+async function serienUmzuegePruefen() {
+  const kandidaten = favorites.filter((favorite) => !favorite.watchpartyRoom
+    && !serienumzugVersucht.has(favorite.id)
+    && serienumzug.slugAusAdresse(favorite.url)
+    && (!favorite.thumbnail || fortschritt.titelbildTot(favorite.thumbnail))).slice(0, 5);
+  let geaendert = false;
+  for (const favorite of kandidaten) {
+    serienumzugVersucht.add(favorite.id);
+    const alt = serienumzug.slugAusAdresse(favorite.url);
+    const serienseite = new URL(`/anime/stream/${alt}`, favorite.url).href;
+    const antwort = await net.fetch(serienseite, {
+      headers: { "user-agent": "Mozilla/5.0 ELFIX/0.2" }, redirect: "follow", signal: AbortSignal.timeout(9000)
+    }).catch(() => null);
+    if (!antwort || antwort.status !== 404) continue;
+    const neu = serienumzug.neuerSlug(await aniworldListeHolen(favorite.url), cleanBaseMediaTitle(favorite.title, favorite.url) || favorite.title, alt);
+    const adresse = neu && serienumzug.adresseUmziehen(favorite.url, alt, neu);
+    if (!adresse) continue;
+    console.log(`[ELFIX] Serie umgezogen: ${favorite.title} ${alt} -> ${neu}`);
+    favorite.url = adresse;
+    favorite.normalizedUrl = normalizeFavoriteUrl(adresse);
+    favorite.thumbnail = "";
+    geaendert = true;
+  }
+  if (!geaendert) return;
+  saveFavorites();
+  sendActiveState();
+  refreshMissingThumbnails().catch(() => {});
 }
 
 // Eine Windows-Benachrichtigung je neu gefundener Folge.

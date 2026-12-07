@@ -3,6 +3,42 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.0.91 — 7. Dezember 2026
+
+- **Scrollen auf der Startseite:**
+  - Das Mausrad scrollt immer die Seite. Bisher blieb man an jeder
+    Kartenreihe hängen, weil die Reihe stattdessen seitwärts sprang.
+  - Seitwärts geht es über Pfeile am Rand der Reihe, wie bei Streamingdiensten,
+    mit dem Touchpad oder mit Umschalt+Rad.
+  - Die Karten rasten ein, und das Mausrad scrollt weich.
+- **Karten besser lesbar:**
+  - Ein Verlauf über dem Titelbild macht Titel und Fortschritt auch auf
+    hellen Postern lesbar.
+  - Der „⋯“-Knopf liegt nicht mehr auf dem Titel.
+  - Richtig geschriebene Titel werden nicht mehr in Großbuchstaben umgesetzt:
+    „Gebrüll des Erwachens“ statt „Gebrüll Des Erwachens“.
+- **Umbenannte AniWorld-Serien werden nachgezogen.** Endet die Serienseite in
+  404, sucht ELFIX den Titel in der A–Z-Liste und stellt den Eintrag um. Die
+  Folge bleibt erhalten. Beispiel: „My Hero Academia“ liegt jetzt unter
+  my-hero-academia-anime.
+- **Rückblick:**
+  - **Übergänge:** Die alte Karte geht mit hinaus, und jeder Wechsel ist ein
+    anderer: durchzoomen, Kreis, Wischen, Kippen. Am Handy und Fernseher gibt
+    es Zoom, Kippen und Gleiten.
+  - **Minuten:** Die Wiedergabezeit steht als große Minutenzahl.
+  - **Deine ELFIX-Karte:** eine holografische Sammelkarte mit Seltenheit nach
+    Stunden. Sie kippt mit der Maus und lässt sich als Bild speichern.
+  - **Fehlende Poster:** Ohne Poster stehen die Anfangsbuchstaben auf
+    farbiger Fläche statt einer Lücke.
+  - **Schau-Typ:** Der Titel ist wieder lesbar. Die Wörter lagen übereinander.
+- **Rückblick-Party:**
+  - **Leichter zu finden:** am Anfang des Rückblicks, auf der Rückblick-Seite
+    und am Dezember-Hinweis. Der Knopf fehlte, wenn man den Rückblick früh
+    öffnete.
+  - **Neue Karten:** Minuten aller zusammen, die meisten Welten, der
+    Rewatch-König, wer wann schaut, die meisten Schautage und die
+    meistgesehene Folge der Runde.
+
 ## 2.0.90 — 7. Dezember 2026
 
 2.0.89 wurde nicht ausgeliefert (eine neue Prüfung scheiterte am Build-Server

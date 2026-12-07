@@ -917,7 +917,13 @@ function bindEvents() {
     }
     pruefen();
   }
-  for (const rail of document.querySelectorAll(".favorite-rail, .home-provider-grid, .provider-rail, .omnibox-wrap")) {
+  // Nur die schmalen Leisten oben nehmen das Rad seitwaerts. Die grossen
+  // Kartenreihen der Startseite nicht mehr: sie fuellen fast die ganze Seite,
+  // und wer nach unten scrollen wollte, blieb an jeder Reihe haengen, die
+  // stattdessen seitwaerts sprang ("das scrollen ist echt nervig", 7.12.2026).
+  // Seitwaerts geht es dort ueber die Pfeile am Rand, das Touchpad oder
+  // Umschalt+Rad - siehe reihenPfeile.
+  for (const rail of document.querySelectorAll(".provider-rail, .omnibox-wrap")) {
     rail.addEventListener("wheel", (event) => {
       if (event.shiftKey || event.deltaY === 0) return;
       if (rail.scrollWidth <= rail.clientWidth + 1) return;
@@ -926,6 +932,8 @@ function bindEvents() {
       if (rail.scrollLeft !== vorher) event.preventDefault();
     }, { passive: false });
   }
+
+  reihenPfeileEinrichten();
 
   // Das Logo fuehrt von ueberall zurueck zur Startseite - auch per Tastatur.
   for (const logo of ["#brandHome", "#sidebarHome", "#homeMiniLogo"]) {
@@ -4160,6 +4168,12 @@ async function showReview() {
   setCurrentRoute("review");
   hideContentViews();
   reviewView?.classList.remove("is-hidden");
+  // Die Party auch hier - auf der Seite, auf der man nach dem Rueckblick landet.
+  const partyKnopf = document.querySelector("#reviewPartyButton");
+  if (partyKnopf) {
+    partyKnopf.classList.toggle("is-hidden", !watchpartyRaumcodes().length);
+    partyKnopf.onclick = () => wrappedPartyOeffnen(new Date().getFullYear()).catch(() => {});
+  }
   await renderReview();
   window.setTimeout(syncBrowserBounds, 0);
 }
@@ -4579,8 +4593,28 @@ function wrappedSchliessen() {
 let wrappedPartyModus = false;
 let wrappedPartyAbdruck = "";
 
+// Direkt aus den Einstellungen: watchpartyRaeume fuellt erst renderSettings
+// im Nachzug - wer den Rueckblick vorher oeffnete, sah keinen Party-Knopf
+// ("wo ist die Wrapped-Party", 7.12.2026).
 function watchpartyRaumcodes() {
-  return Array.isArray(watchpartyRaeume) ? watchpartyRaeume.filter(Boolean) : [];
+  const party = settings?.watchparty || {};
+  if (party.enabled !== true || !party.serverUrl) return [];
+  return raumcodes(party.rooms?.length ? party.rooms : [party.room]).filter(Boolean);
+}
+
+// Ein Knopf zur Party - fuer Auftakt, Rueckblick-Seite und Dezember-Hinweis.
+function wrappedPartyEinstieg(jahr, klasse = "wrapped-ende-knopf") {
+  if (!watchpartyRaumcodes().length) return null;
+  const knopf = document.createElement("button");
+  knopf.type = "button";
+  knopf.className = klasse;
+  knopf.textContent = "🎉 Rückblick-Party mit der Runde";
+  knopf.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (wrappedModal?.open) wrappedSchliessen();
+    wrappedPartyOeffnen(jahr).catch(() => {});
+  });
+  return knopf;
 }
 
 async function wrappedPartyOeffnen(jahr, raum = "") {
@@ -4869,7 +4903,8 @@ function wrappedZeigen(stelle, optionen = {}) {
     api.wrappedPartyGoto?.(wrappedStelle).catch(() => {});
   }
   const seite = wrappedSeiten[wrappedStelle];
-  buehne.replaceChildren(seite.knoten);
+  const alte = [...buehne.children].filter((kind) => kind.classList?.contains("wrapped-card") && kind !== seite.knoten);
+  wrappedUebergang(buehne, alte, seite.knoten, wrappedStelle < vorher ? -1 : 1, wrappedStelle);
   buehne.className = `wrapped-stage ${seite.art || ""}${wrappedStelle < vorher ? " geht-zurueck" : ""}`;
   // Hoehepunkte bekommen Konfetti - kurz nachdem die Karte steht.
   if (["typ", "finale", "lieblingsfolge", "durchlauf", "party-finale", "party-auftakt"].includes(seite.schluessel)) {
@@ -4889,6 +4924,49 @@ function wrappedZeigen(stelle, optionen = {}) {
   renderWrappedPunkte();
   wrappedAutoWeiter();
   wrappedTonStarten(seite).catch(() => {});
+}
+
+/*
+ * Uebergaenge zwischen den Karten. Die alte Karte geht nicht einfach weg,
+ * sondern geht mit - und jeder Wechsel nimmt einen anderen Weg: durchzoomen,
+ * Kreis, Wischen, Kippen. Nur transform/opacity/clip-path, also Sache der
+ * Grafikkarte. Wer Bewegung abgestellt hat, bekommt den harten Schnitt.
+ */
+const WRAPPED_UEBERGAENGE = ["zoom", "kreis", "wisch", "kippen"];
+
+function wrappedUebergang(buehne, alte, neu, richtung, stelle) {
+  for (const alt of alte) alt.getAnimations?.().forEach((a) => a.cancel());
+  if (wrappedRuhig() || !neu.animate || !alte.length) {
+    buehne.replaceChildren(neu);
+    return;
+  }
+  // Hoechstens eine Karte geht hinaus; Reste eines schnellen Doppelklicks weg.
+  alte.slice(0, -1).forEach((alt) => alt.remove());
+  const alt = alte[alte.length - 1];
+  buehne.append(neu);
+  const art = WRAPPED_UEBERGAENGE[Math.abs(stelle) % WRAPPED_UEBERGAENGE.length];
+  const dauer = 720;
+  const weich = "cubic-bezier(0.65, 0, 0.25, 1)";
+  let raus;
+  let rein;
+  if (art === "zoom") {
+    raus = [{ opacity: 1, transform: "scale(1)", filter: "blur(0)" }, { opacity: 0, transform: `scale(${richtung > 0 ? 1.25 : 0.8})`, filter: "blur(14px)" }];
+    rein = [{ opacity: 0, transform: `scale(${richtung > 0 ? 0.8 : 1.25})`, filter: "blur(14px)" }, { opacity: 1, transform: "scale(1)", filter: "blur(0)" }];
+  } else if (art === "kreis") {
+    raus = [{ opacity: 1, transform: "scale(1)" }, { opacity: 0.2, transform: "scale(0.94)" }];
+    rein = [{ clipPath: "circle(0% at 50% 50%)" }, { clipPath: "circle(75% at 50% 50%)" }];
+  } else if (art === "wisch") {
+    const von = richtung > 0 ? "inset(0 0 0 100%)" : "inset(0 100% 0 0)";
+    raus = [{ opacity: 1, transform: "translateX(0)" }, { opacity: 0, transform: `translateX(${-richtung * 12}%)` }];
+    rein = [{ clipPath: von, transform: `translateX(${richtung * 6}%)` }, { clipPath: "inset(0 0 0 0)", transform: "translateX(0)" }];
+  } else {
+    raus = [{ opacity: 1, transform: "perspective(1400px) rotateY(0)" }, { opacity: 0, transform: `perspective(1400px) rotateY(${-richtung * 35}deg) translateX(${-richtung * 10}%)` }];
+    rein = [{ opacity: 0, transform: `perspective(1400px) rotateY(${richtung * 35}deg) translateX(${richtung * 10}%)` }, { opacity: 1, transform: "perspective(1400px) rotateY(0) translateX(0)" }];
+  }
+  alt.style.pointerEvents = "none";
+  const weg = alt.animate(raus, { duration: dauer, easing: weich, fill: "forwards" });
+  neu.animate(rein, { duration: dauer, easing: weich });
+  weg.finished.then(() => alt.remove()).catch(() => alt.remove());
 }
 
 // Zahlen laufen hoch. Kurz und ohne Bibliothek: eine Schleife ueber
@@ -4952,7 +5030,7 @@ function wrappedSeite(schluessel, art, teile, musik = null) {
   knoten.className = "wrapped-card";
   const inhalt = document.createElement("div");
   inhalt.className = "wrapped-content";
-  inhalt.append(...teile.filter(Boolean));
+  inhalt.append(...(Array.isArray(teile) ? teile : [teile]).filter((teil) => teil && typeof teil === "object"));
   knoten.append(inhalt);
   return { schluessel, art, knoten, musik };
 }
@@ -4979,12 +5057,7 @@ function wrappedKapitel(kapitel) {
   kapitel.slice(-6).forEach((k, i) => {
     const eintrag = document.createElement("li");
     eintrag.style.setProperty("--i", String(i));
-    if (k.bild) {
-      const bild = document.createElement("img");
-      bild.src = k.bild;
-      bild.alt = "";
-      eintrag.append(bild);
-    }
+    eintrag.append(wrappedPosterBild(k));
     const nummer = document.createElement("small");
     nummer.textContent = `Kapitel ${i + 1} · ${wrappedMonatKurz(k.von)}${k.bis !== k.von ? `–${wrappedMonatKurz(k.bis)}` : ""}`;
     const name = document.createElement("strong");
@@ -5009,9 +5082,7 @@ function wrappedCountdown(serien, zeitBekannt) {
     const nummer = document.createElement("span");
     nummer.className = "wrapped-countdown-nr";
     nummer.textContent = String(i + 1);
-    const bild = document.createElement("img");
-    if (serie.bild) bild.src = serie.bild;
-    bild.alt = "";
+    const bild = wrappedPosterBild(serie);
     const text = document.createElement("div");
     const name = document.createElement("strong");
     name.textContent = serie.titel;
@@ -5069,6 +5140,80 @@ function wrappedKassenbon(daten, jahr, zeitBekannt) {
   return bon;
 }
 
+// Seltenheit nach geschauter Zeit - feste Schwellen, keine Wertung.
+function wrappedSeltenheit(sekunden) {
+  const stunden = Number(sekunden || 0) / 3600;
+  if (stunden >= 500) return { name: "Legendär", art: "legendaer" };
+  if (stunden >= 200) return { name: "Episch", art: "episch" };
+  if (stunden >= 80) return { name: "Selten", art: "selten" };
+  return { name: "Gewöhnlich", art: "gewoehnlich" };
+}
+
+function wrappedSammelkarte(daten, jahr, zeitBekannt, topSerie) {
+  const name = String(settings?.watchparty?.name || "").trim() || "Du";
+  const stufe = wrappedSeltenheit(zeitBekannt ? daten.sekunden : 0);
+  const karte = document.createElement("div");
+  karte.className = `wrapped-sammelkarte is-${stufe.art}`;
+  const kopf = document.createElement("div");
+  kopf.className = "wrapped-sk-kopf";
+  const wer = document.createElement("strong");
+  wer.textContent = name;
+  const seltenheit = document.createElement("span");
+  seltenheit.textContent = stufe.name;
+  kopf.append(wer, seltenheit);
+  const bild = document.createElement("div");
+  bild.className = "wrapped-sk-bild";
+  bild.append(wrappedPosterBild(topSerie));
+  const typ = document.createElement("div");
+  typ.className = "wrapped-sk-typ";
+  typ.textContent = daten.typ?.name || `ELFIX ${jahr}`;
+  const werte = document.createElement("div");
+  werte.className = "wrapped-sk-werte";
+  const wert = (zahl, label) => {
+    const b = document.createElement("div");
+    const z = document.createElement("strong");
+    z.textContent = zahl;
+    const l = document.createElement("span");
+    l.textContent = label;
+    b.append(z, l);
+    werte.append(b);
+  };
+  if (zeitBekannt) wert(String(Math.round(daten.sekunden / 3600)), "Stunden");
+  wert(wrappedZahl(daten.folgen), "Folgen");
+  wert(String(daten.strecke?.tage || 0), "Tage am Stück");
+  const fuss = document.createElement("div");
+  fuss.className = "wrapped-sk-fuss";
+  fuss.textContent = `★ ${topSerie.titel}${daten.genres?.[0] ? ` · ${daten.genres[0].label}` : ""}`;
+  const glanz = document.createElement("div");
+  glanz.className = "wrapped-sk-glanz";
+  karte.append(glanz, kopf, bild, typ, werte, fuss);
+  // Kippen mit der Maus: nur Transform-Variablen, die GPU macht den Rest.
+  karte.addEventListener("pointermove", (event) => {
+    const r = karte.getBoundingClientRect();
+    const x = (event.clientX - r.left) / r.width;
+    const y = (event.clientY - r.top) / r.height;
+    karte.style.setProperty("--rx", `${(0.5 - y) * 18}deg`);
+    karte.style.setProperty("--ry", `${(x - 0.5) * 22}deg`);
+    karte.style.setProperty("--mx", `${x * 100}%`);
+    karte.style.setProperty("--my", `${y * 100}%`);
+  });
+  karte.addEventListener("pointerleave", () => {
+    karte.style.setProperty("--rx", "0deg");
+    karte.style.setProperty("--ry", "0deg");
+  });
+  const speichern = document.createElement("button");
+  speichern.type = "button";
+  speichern.className = "wrapped-ende-knopf";
+  speichern.textContent = "Karte als Bild speichern";
+  speichern.addEventListener("click", async (event) => {
+    event.stopPropagation();
+    const r = karte.getBoundingClientRect();
+    const antwort = await api.saveWrappedImage?.({ x: r.left - 30, y: r.top - 30, width: r.width + 60, height: r.height + 60 }, `${jahr}-Karte`);
+    showToast(antwort?.ok ? "Gespeichert in Bilder › ELFIX" : "Das Bild ließ sich nicht speichern");
+  });
+  return [wrappedText("wrapped-eyebrow", "Deine ELFIX-Karte"), karte, speichern];
+}
+
 // Ein Ratespiel vor der Aufloesung. Drei Knoepfe: der richtige Titel und zwei
 // aus dem eigenen Jahr, gemischt. Ein Klick loest auf - richtig oder falsch,
 // die Antwort steht danach da. Ohne zwei weitere Titel gibt es kein Quiz.
@@ -5102,18 +5247,31 @@ function wrappedQuiz(frage, richtig, andere, aufloesung) {
   return [kasten];
 }
 
+// Ein Poster - oder, ohne Bild, eine gestaltete Flaeche mit den Anfangs-
+// buchstaben. Vorher fiel die Kachel einfach weg und die Reihe hatte Loecher
+// ("Deine Filme", 7.12.2026).
+function wrappedPosterBild(eintrag) {
+  if (eintrag?.bild) {
+    const bild = document.createElement("img");
+    bild.src = eintrag.bild;
+    bild.alt = "";
+    bild.addEventListener("error", () => bild.replaceWith(wrappedPosterBild({ titel: eintrag.titel })), { once: true });
+    return bild;
+  }
+  const ersatz = document.createElement("div");
+  ersatz.className = "wrapped-poster-ersatz";
+  const woerter = String(eintrag?.titel || "?").replace(/[^\p{L}\p{N} ]/gu, " ").split(/\s+/).filter(Boolean);
+  ersatz.textContent = (woerter.slice(0, 2).map((w) => w[0]).join("") || "?").toUpperCase();
+  return ersatz;
+}
+
 function wrappedPosterReihe(eintraege) {
   const reihe = document.createElement("div");
   reihe.className = "wrapped-posterreihe";
   eintraege.forEach((eintrag, i) => {
     const kachel = document.createElement("figure");
     kachel.style.setProperty("--i", String(i));
-    if (eintrag.bild) {
-      const bild = document.createElement("img");
-      bild.src = eintrag.bild;
-      bild.alt = "";
-      kachel.append(bild);
-    }
+    kachel.append(wrappedPosterBild(eintrag));
     const name = document.createElement("figcaption");
     name.textContent = eintrag.titel;
     kachel.append(name);
@@ -5316,20 +5474,23 @@ function wrappedBauen(daten, jahr) {
     wrappedText("wrapped-eyebrow", "ELFIX Wrapped"),
     wrappedText("wrapped-title", String(jahr)),
     wrappedText("wrapped-lead", wrappedAuftakt(daten, jahr)),
-    wrappedZeitraumHinweis(daten, jahr)
+    wrappedZeitraumHinweis(daten, jahr),
+    wrappedPartyEinstieg(jahr)
   ]));
 
   // 2 - Watchtime. Faellt aus, solange nichts gemessen wurde.
   if (zeitBekannt) {
     const stunden = Math.round(daten.sekunden / 3600);
     const tage = Math.round(daten.sekunden / 86400 * 10) / 10;
+    // Minuten als grosse Zahl - die Zahl, die man von Spotify kennt und die
+    // beim Hochzaehlen etwas hermacht. Stunden und Tage stehen darunter.
+    const minuten = Math.round(daten.sekunden / 60);
     seiten.push(wrappedSeite("zeit", "is-zeit", [
-      wrappedGrosseZahl(stunden, "Stunden"),
+      wrappedGrosseZahl(minuten, "Minuten"),
       wrappedText("wrapped-lead", "hast du dieses Jahr mit ELFIX geschaut."),
-      tage >= 1
-        ? wrappedText("wrapped-sub",
-          `Das sind ${String(tage).replace(".", ",")} ${tage === 1 ? "Tag" : "Tage"} am Stück.`)
-        : null
+      wrappedText("wrapped-sub", tage >= 1
+        ? `Das sind ${wrappedZahl(stunden)} Stunden – ${String(tage).replace(".", ",")} ${tage === 1 ? "Tag" : "Tage"} am Stück.`
+        : `Das sind ${wrappedZahl(stunden)} Stunden.`)
     ]));
   }
 
@@ -5571,6 +5732,12 @@ function wrappedBauen(daten, jahr) {
       wrappedText("wrapped-eyebrow", "Deine Top 5"),
       wrappedCountdown(daten.serien.slice(0, 5), zeitBekannt)
     ]));
+  }
+
+  // Die Sammelkarte: das Jahr als Karte zum Teilen (wie die Trading Cards in
+  // Spotify Wrapped 2026), holografisch, kippt mit der Maus.
+  if (topSerie) {
+    seiten.push(wrappedSeite("sammelkarte", "is-sammelkarte", wrappedSammelkarte(daten, jahr, zeitBekannt, topSerie)));
   }
 
   // Der Kassenbon: das Jahr zum Mitnehmen.
@@ -6061,7 +6228,8 @@ async function renderWrappedHinweis(lage) {
   knopf.textContent = "Dein Jahr ansehen";
   knopf.addEventListener("click", () => { wrappedOeffnen(antwort.jahr).catch(() => {}); });
 
-  kasten.append(text, knopf);
+  const party = wrappedPartyEinstieg(antwort.jahr, "secondary-action");
+  kasten.append(text, knopf, ...(party ? [party] : []));
 }
 
 // Ein Satz mit einer Zahl darin statt "Sieh dir dein Jahr an".
@@ -8859,6 +9027,55 @@ async function folgenlisteZeigen(favorite, staffelUrl = "") {
   }
   inhalt.append(liste);
   liste.querySelector(".is-dran")?.scrollIntoView({ block: "center" });
+}
+
+/*
+ * Pfeile am Rand jeder Kartenreihe, wie man es von Streamingdiensten kennt:
+ * erscheinen, wenn die Maus ueber der Reihe ist und es in diese Richtung
+ * weitergeht, und schieben weich um gut eine Reihenbreite. Eingehaengt per
+ * Delegation, damit auch spaeter gebaute Reihen (Kategorien) sie bekommen.
+ */
+const REIHEN = ".favorite-rail, .home-provider-grid";
+
+function reihenPfeileAktualisieren(reihe) {
+  const huelle = reihe.parentElement;
+  if (!huelle) return;
+  const links = huelle.querySelector(":scope > .reihen-pfeil.is-links");
+  const rechts = huelle.querySelector(":scope > .reihen-pfeil.is-rechts");
+  const mehr = reihe.scrollWidth > reihe.clientWidth + 4;
+  links?.classList.toggle("is-da", mehr && reihe.scrollLeft > 4);
+  rechts?.classList.toggle("is-da", mehr && reihe.scrollLeft + reihe.clientWidth < reihe.scrollWidth - 4);
+}
+
+function reihenPfeileFuer(reihe) {
+  if (!reihe || reihe.dataset.pfeile === "1" || !reihe.parentElement) return;
+  reihe.dataset.pfeile = "1";
+  const huelle = reihe.parentElement;
+  huelle.classList.add("reihen-huelle");
+  for (const seite of ["links", "rechts"]) {
+    const pfeil = document.createElement("button");
+    pfeil.type = "button";
+    pfeil.className = `reihen-pfeil is-${seite}`;
+    pfeil.setAttribute("aria-label", seite === "links" ? "Zurück blättern" : "Weiter blättern");
+    pfeil.textContent = seite === "links" ? "‹" : "›";
+    pfeil.addEventListener("click", (event) => {
+      event.stopPropagation();
+      reihe.scrollBy({ left: (seite === "links" ? -1 : 1) * reihe.clientWidth * 0.85, behavior: wrappedRuhig() ? "auto" : "smooth" });
+    });
+    huelle.append(pfeil);
+  }
+  reihe.addEventListener("scroll", () => reihenPfeileAktualisieren(reihe), { passive: true });
+  reihenPfeileAktualisieren(reihe);
+}
+
+function reihenPfeileEinrichten() {
+  document.addEventListener("pointerover", (event) => {
+    const reihe = event.target?.closest?.(REIHEN)
+      || event.target?.closest?.(".reihen-huelle")?.querySelector(`:scope > :is(${REIHEN})`);
+    if (!reihe) return;
+    reihenPfeileFuer(reihe);
+    reihenPfeileAktualisieren(reihe);
+  }, { passive: true });
 }
 
 function favoriteCard(favorite, allowRemove, options = {}) {
@@ -11669,6 +11886,10 @@ function slugToTitle(slug) {
 function niceFavoriteTitle(value) {
   const trimmed = String(value || "").replace(/\s+/g, " ").trim();
   if (!trimmed) return "";
+  // Ein Titel mit eigener Schreibung bleibt, wie er ist - vorher wurde jedes
+  // Wort gross: "Gebrüll Des Erwachens", "Lelouch Of The Rebellion"
+  // (7.12.2026). Umgeschrieben wird nur ganz Kleines (Slug) oder ganz Grosses.
+  if (trimmed !== trimmed.toLowerCase() && trimmed !== trimmed.toUpperCase()) return trimmed;
   const base = trimmed === trimmed.toUpperCase() && /[A-Z]/.test(trimmed) ? trimmed.toLowerCase() : trimmed;
   return base.replace(/(^|[^\p{L}\p{N}'’])(\p{Ll})/gu, (_match, prefix, char) => `${prefix}${char.toUpperCase()}`);
 }

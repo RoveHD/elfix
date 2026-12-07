@@ -2241,6 +2241,52 @@ h1 {
   padding-bottom: 10px;
 }
 
+/* Reihen rasten auf einer Karte ein, statt irgendwo halb stehen zu bleiben.
+   "proximity", nicht "mandatory": wer langsam schiebt, wird nicht gezerrt. */
+.favorite-rail,
+.home-provider-grid {
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: 2px;
+  overscroll-behavior-x: contain;
+}
+
+.favorite-rail > *,
+.home-provider-grid > * {
+  scroll-snap-align: start;
+}
+
+/* Pfeile am Rand der Reihen */
+.reihen-huelle { position: relative; }
+
+.review-party.is-hidden { display: none; }
+
+.reihen-pfeil {
+  position: absolute;
+  top: 50%;
+  z-index: 5;
+  width: 46px;
+  height: 46px;
+  margin-top: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--bg-app), transparent 15%);
+  color: var(--text);
+  font-size: 28px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-50%) scale(0.85);
+  transition: opacity 160ms ease, transform 160ms ease, background-color 120ms ease;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(8px);
+}
+
+.reihen-pfeil.is-links { left: -8px; }
+.reihen-pfeil.is-rechts { right: -8px; }
+.reihen-huelle:hover .reihen-pfeil.is-da { opacity: 1; pointer-events: auto; transform: translateY(-50%) scale(1); }
+.reihen-pfeil:hover { background: rgb(var(--accent-rgb)); }
+
 .favorite-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(var(--favorite-card-min), 1fr));
@@ -2273,6 +2319,26 @@ h1 {
   flex: 0 0 var(--favorite-card-min);
 }
 
+/* Lesbarkeit auf hellen Postern: ein Verlauf UEBER dem Bild (das Bild liegt
+   bei z-index -1, der Text bei 1). Oben dunkel fuer den Titel, unten fuer
+   Anbieter und Fortschritt, in der Mitte frei fuers Motiv. Vorher lag die
+   Abdunklung nur unter dem Bild und wirkte gar nicht ("Watchlist",
+   7.12.2026). */
+.favorite-card:has(.karten-bild)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  /* -1 wie das Bild, aber als letztes Kind danach gemalt: ueber dem Bild,
+     unter jedem Inhalt - auch dem ohne eigene Position (siehe
+     kartenbild-als-ebene). */
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(180deg,
+    rgba(5, 7, 12, 0.72) 0%, rgba(5, 7, 12, 0.28) 24%, transparent 42%,
+    transparent 58%, rgba(5, 7, 12, 0.45) 74%, rgba(5, 7, 12, 0.86) 100%);
+}
+
 /* Cover liegen auch im hellen Design unter einer dunklen Bildblende. */
 .favorite-card:has(.karten-bild) {
   --text: #f7f8fb;
@@ -2299,6 +2365,8 @@ h1 {
   z-index: 1;
   display: block;
   margin-bottom: 6px;
+  /* Platz fuer den Knopf oben rechts - vorher lag er auf dem Titel. */
+  padding-right: 34px;
   font-size: var(--favorite-title-size);
   line-height: 1.18;
   overflow: hidden;
@@ -7796,6 +7864,9 @@ input[type="color"] {
   border-radius: 10px;
 }
 
+.wrapped-countdown .wrapped-poster-ersatz,
+.wrapped-kapitel .wrapped-poster-ersatz { font-size: 1rem; border-radius: 10px; }
+
 .wrapped-countdown-nr {
   font-size: 1.8rem;
   font-weight: 900;
@@ -7868,6 +7939,97 @@ input[type="color"] {
 .wrapped-bon-strich { border-top: 2px dashed #1c1b19; margin: 10px 0; opacity: 0.6; }
 .wrapped-bon-code { text-align: center; font-size: 1.8rem; letter-spacing: -1px; margin-top: 8px; }
 .wrapped-bon-dank { text-align: center; font-weight: 700; margin-top: 6px; }
+
+/* Titel mit Farbverlauf (Schau-Typ, Auftakt): Woerter nicht einzeln
+   einfliegen lassen. Mit background-clip:text auf dem Titel und
+   transformierten inline-block-Woertern malte Chromium alle Woerter
+   uebereinander ("Jeden Abend dabei" als Knaeuel, 7.12.2026). Stattdessen
+   kommt der ganze Titel. */
+.wrapped-stage.is-typ .wrapped-wort,
+.wrapped-stage.is-auftakt .wrapped-wort {
+  display: inline;
+  animation: none !important;
+}
+
+.wrapped-card.is-da .wrapped-stage-titel-ganz,
+.wrapped-stage.is-typ .wrapped-card.is-da .wrapped-title {
+  animation: wrapped-wort 800ms cubic-bezier(0.22, 1.4, 0.36, 1) both;
+  animation-delay: 150ms;
+}
+
+/* Poster ohne Bild: Anfangsbuchstaben auf dem Kartenlicht. */
+.wrapped-poster-ersatz {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  border-radius: 14px;
+  background: linear-gradient(145deg, rgba(var(--wrapped-rgb), 0.55), rgba(var(--wrapped-zweit-rgb), 0.35));
+  color: white;
+  font-size: 2rem;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+}
+
+/* Die Sammelkarte */
+.wrapped-stage.is-sammelkarte { --wrapped-rgb: 120, 220, 255; --wrapped-zweit-rgb: 255, 110, 200; }
+
+.wrapped-sammelkarte {
+  --rx: 0deg;
+  --ry: 0deg;
+  --mx: 50%;
+  --my: 30%;
+  --rand: rgba(var(--wrapped-rgb), 0.9);
+  position: relative;
+  width: min(300px, 70vw);
+  padding: 16px;
+  border-radius: 22px;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--bg-app), white 6%), var(--bg-app));
+  box-shadow: 0 0 0 3px var(--rand), 0 30px 70px rgba(0, 0, 0, 0.55), 0 0 60px rgba(var(--wrapped-rgb), 0.35);
+  transform: perspective(900px) rotateX(var(--rx)) rotateY(var(--ry));
+  transition: transform 120ms ease-out;
+  overflow: hidden;
+  text-align: left;
+  will-change: transform;
+}
+
+.wrapped-sammelkarte.is-legendaer { --rand: rgb(255, 205, 80); }
+.wrapped-sammelkarte.is-episch { --rand: rgb(190, 110, 255); }
+.wrapped-sammelkarte.is-selten { --rand: rgb(90, 180, 255); }
+.wrapped-sammelkarte.is-gewoehnlich { --rand: rgba(255, 255, 255, 0.5); }
+
+.wrapped-card.is-da .wrapped-sammelkarte { animation: wrapped-karte-ein 900ms cubic-bezier(0.22, 1.2, 0.36, 1) both; }
+
+@keyframes wrapped-karte-ein {
+  from { opacity: 0; transform: perspective(900px) rotateY(-90deg) scale(0.8); }
+  to { opacity: 1; transform: perspective(900px) rotateY(0) scale(1); }
+}
+
+.wrapped-sk-glanz {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  mix-blend-mode: color-dodge;
+  opacity: 0.55;
+  background:
+    radial-gradient(circle at var(--mx) var(--my), rgba(255, 255, 255, 0.55), transparent 40%),
+    linear-gradient(115deg, transparent 20%, rgba(255, 90, 200, 0.35) 35%, rgba(90, 220, 255, 0.35) 50%, rgba(255, 230, 90, 0.35) 65%, transparent 80%);
+  background-size: 100% 100%, 200% 200%;
+  background-position: center, var(--mx) var(--my);
+}
+
+.wrapped-sk-kopf { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; }
+.wrapped-sk-kopf strong { font-size: 1.25rem; }
+.wrapped-sk-kopf span { color: var(--rand); font-size: 0.75rem; font-weight: 900; letter-spacing: 0.12em; text-transform: uppercase; }
+.wrapped-sk-bild img, .wrapped-sk-bild .wrapped-poster-ersatz { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 14px; display: block; }
+.wrapped-sk-typ { margin: 12px 0 8px; font-size: 1.15rem; font-weight: 850; color: var(--rand); }
+.wrapped-sk-werte { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.wrapped-sk-werte div { padding: 8px 6px; border-radius: 10px; background: rgba(255, 255, 255, 0.06); text-align: center; }
+.wrapped-sk-werte strong { display: block; font-size: 1.2rem; }
+.wrapped-sk-werte span { font-size: 0.68rem; color: var(--muted); font-weight: 700; }
+.wrapped-sk-fuss { margin-top: 10px; font-size: 0.8rem; color: var(--text-secondary); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
 /* Die Posterwand: hinter dem Text, schraeg, in Bewegung. */
 .wrapped-stage.is-posterwand { --wrapped-rgb: 255, 120, 70; --wrapped-zweit-rgb: 120, 90, 255; }

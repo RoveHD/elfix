@@ -1096,7 +1096,7 @@ const WRAPPED_KARTEN = [
   "genre", "mix", "streak", "wochentag", "rekordtag", "session",
   "tageszeit", "rewatch", "monat", "erster", "letzter", "fakten",
   "gemeinsam", "binge", "typ", "lieblingsfolge", "durchlauf", "stunde",
-  "posterwand", "kapitel", "countdown", "kassenbon",
+  "posterwand", "kapitel", "countdown", "kassenbon", "sammelkarte",
   "finale"
 ];
 
@@ -1112,7 +1112,7 @@ const WRAPPED_KARTEN = [
 const WRAPPED_KOPF = ["auftakt", "zeit", "folgen"];
 // Der Schau-Typ steht direkt vor dem Finale: er ist die Pointe, die aus allen
 // Zahlen davor folgt, und gehoert deshalb nicht in die Mischung.
-const WRAPPED_SCHLUSS = ["typ", "kassenbon", "finale"];
+const WRAPPED_SCHLUSS = ["typ", "sammelkarte", "kassenbon", "finale"];
 
 /**
  * Die zwei Karten, die nie wegfallen duerfen.

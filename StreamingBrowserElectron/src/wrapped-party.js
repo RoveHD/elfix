@@ -79,7 +79,13 @@ function zusammenfassung(daten, jahr) {
     })),
     typ: d.typ ? { typ: text(d.typ.typ, 20), name: text(d.typ.name, 40) } : null,
     binge: d.bingeRekord ? { titel: text(d.bingeRekord.titel), folgen: zahl(d.bingeRekord.folgen) } : null,
-    gemeinsam: zeitBekannt ? Math.round(zahl(d.gemeinsam?.sekunden)) : 0
+    gemeinsam: zeitBekannt ? Math.round(zahl(d.gemeinsam?.sekunden)) : 0,
+    wiederholungen: zahl(d.wiederholungen),
+    lieblingsfolge: d.lieblingsfolge ? { titel: text(d.lieblingsfolge.titel), season: zahl(d.lieblingsfolge.season),
+      episode: zahl(d.lieblingsfolge.episode), ansichten: zahl(d.lieblingsfolge.ansichten) } : null,
+    // Die Stunde mit der meisten Zeit - fuer "Wer schaut wann".
+    spitzenstunde: zeitBekannt && Array.isArray(d.stunden) && d.stunden.some((s) => zahl(s.sekunden) > 0)
+      ? d.stunden.reduce((beste, s) => (zahl(s.sekunden) > zahl(beste.sekunden) ? s : beste), d.stunden[0]).stunde : null
   };
 }
 
@@ -124,6 +130,13 @@ function partyKarten(teilnehmer, jahr) {
   const zeit = rangliste(leute, (k) => zahl(k.sekunden), stundenText);
   if (zeit.length >= 2) {
     const summe = leute.reduce((a, p) => a + zahl(p.karte.sekunden), 0);
+    // Erst die Minuten aller zusammen - die grosse Zahl, wie bei Spotify.
+    karten.push({
+      schluessel: "minuten", art: "is-zeit",
+      eyebrow: "Zusammen geschaut",
+      zahl: Math.round(summe / 60), einheit: "Minuten",
+      satz: `Das sind ${stunden(summe)} Stunden – ${Math.round((summe / 86400) * 10) / 10} Tage am Stück.`
+    });
     karten.push({
       schluessel: "zeit", art: "is-zeit",
       eyebrow: "Wer hat am meisten geschaut?",
@@ -233,6 +246,65 @@ function partyKarten(teilnehmer, jahr) {
     });
   }
 
+  const welten = rangliste(leute, (k) => zahl(k.welten), (w) => `${w} Titel`);
+  if (welten.length >= 2) {
+    karten.push({
+      schluessel: "welten", art: "is-posterwand",
+      eyebrow: "Die meisten Welten",
+      titel: welten[0].name,
+      satz: "So viele verschiedene Serien und Filme.",
+      zeilen: welten
+    });
+  }
+
+  const rewatch = rangliste(leute, (k) => zahl(k.wiederholungen), (w) => `${w} Folgen nochmal`);
+  if (rewatch.length >= 2) {
+    karten.push({
+      schluessel: "rewatch", art: "is-rewatch",
+      eyebrow: "Rewatch-König der Runde",
+      titel: rewatch[0].name,
+      zeilen: rewatch
+    });
+  }
+
+  // Wer schaut wann: die Spitzenstunde je Person, frueh bis spaet sortiert
+  // (der Tag beginnt hier um 5 Uhr - 1 Uhr nachts ist spaet, nicht frueh).
+  const wann = leute.filter((p) => Number.isInteger(p.karte.spitzenstunde))
+    .map((p) => ({ name: p.name, stunde: p.karte.spitzenstunde, rang: (p.karte.spitzenstunde + 19) % 24 }))
+    .sort((a, b) => a.rang - b.rang);
+  if (wann.length >= 2) {
+    karten.push({
+      schluessel: "wann", art: "is-nacht",
+      eyebrow: "Wer schaut wann?",
+      titel: `${wann[0].name} früh, ${wann[wann.length - 1].name} spät`,
+      zeilen: wann.map((p, i) => ({ name: p.name, wert: `meist um ${p.stunde} Uhr`, erster: i === wann.length - 1 }))
+    });
+  }
+
+  const tage = rangliste(leute, (k) => zahl(k.tage), (w) => `${w} Tage`);
+  if (tage.length >= 2) {
+    karten.push({
+      schluessel: "tage", art: "is-tag",
+      eyebrow: "Die meisten Schautage",
+      titel: tage[0].name,
+      zeilen: tage
+    });
+  }
+
+  const lieblinge = leute.filter((p) => p.karte.lieblingsfolge && zahl(p.karte.lieblingsfolge.ansichten) >= 3)
+    .sort((a, b) => zahl(b.karte.lieblingsfolge.ansichten) - zahl(a.karte.lieblingsfolge.ansichten));
+  if (lieblinge.length >= 1 && leute.length >= 2) {
+    const f = lieblinge[0].karte.lieblingsfolge;
+    karten.push({
+      schluessel: "lieblingsfolge", art: "is-rewatch",
+      eyebrow: "Die meistgesehene Folge der Runde",
+      titel: `${text(f.titel)} · S${f.season} F${f.episode}`,
+      zahl: zahl(f.ansichten), einheit: `× bei ${lieblinge[0].name}`,
+      zeilen: lieblinge.slice(1, 4).map((p) => ({ name: p.name,
+        wert: `${text(p.karte.lieblingsfolge.titel)} · ${zahl(p.karte.lieblingsfolge.ansichten)}×` }))
+    });
+  }
+
   const typen = leute.filter((p) => p.karte.typ && p.karte.typ.name);
   if (typen.length >= 2) {
     karten.push({
@@ -247,8 +319,8 @@ function partyKarten(teilnehmer, jahr) {
   karten.push({
     schluessel: "finale", art: "is-finale",
     eyebrow: `Eure Runde ${jahr}`,
-    zahl: summeSekunden > 0 ? stunden(summeSekunden) : summeFolgen,
-    einheit: summeSekunden > 0 ? "Stunden zusammen" : "Folgen zusammen",
+    zahl: summeSekunden > 0 ? Math.round(summeSekunden / 60) : summeFolgen,
+    einheit: summeSekunden > 0 ? "Minuten zusammen" : "Folgen zusammen",
     satz: summeSekunden > 0 ? `${summeFolgen} Folgen · ${leute.length} Leute` : `${leute.length} Leute`
   });
   return karten;

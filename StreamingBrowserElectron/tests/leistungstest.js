@@ -33,6 +33,21 @@ pruefe("Ohne Reparatur: zurueck vor dem Neuzeichnen, mit Pause statt sofortigem 
 const pochen = /@keyframes wrapped-pochen \{([\s\S]*?)\n\}/.exec(css)[1];
 pruefe("Dezember-Pochen animiert Deckkraft statt box-shadow", /opacity/.test(pochen) && !/box-shadow/.test(pochen));
 
+// Scrollen (7.12.2026): die grossen Reihen nehmen das Mausrad nicht mehr.
+pruefe("Mausrad bleibt auf der Startseite senkrecht",
+  /for \(const rail of document\.querySelectorAll\("\.provider-rail, \.omnibox-wrap"\)\)/.test(renderer)
+  && !/querySelectorAll\("\.favorite-rail, \.home-provider-grid, \.provider-rail/.test(renderer));
+pruefe("Reihen haben Pfeile und rasten ein", /function reihenPfeileFuer\(/.test(renderer) && /scroll-snap-type: x proximity/.test(css));
+
+// Umbenannte AniWorld-Serien (My Hero Academia -> my-hero-academia-anime).
+const umzug = require("../src/serienumzug");
+const liste = umzug.listeLesen('<a href="/anime/my-hero-academia-anime">My Hero Academia</a><a href="/anime/attack-on-titan">Attack on Titan</a><a href="/anime/my-hero-academia-vigilantes">My Hero Academia: Vigilantes</a>');
+pruefe("Umbenannte Serie wird ueber den gleichen Titel gefunden",
+  umzug.neuerSlug(liste, "My Hero Academia", "my-hero-academia") === "my-hero-academia-anime");
+pruefe("Staffel und Folge ziehen mit", umzug.adresseUmziehen("https://aniworld.to/anime/stream/my-hero-academia/staffel-2/episode-4",
+  "my-hero-academia", "my-hero-academia-anime") === "https://aniworld.to/anime/my-hero-academia-anime/staffel-2/episode-4");
+pruefe("Ohne eindeutigen Treffer kein Umzug", umzug.neuerSlug(liste, "Naruto", "naruto") === "");
+
 const fehler = pruefungen.filter((ok) => !ok).length;
 console.log(`\n${pruefungen.length - fehler}/${pruefungen.length} bestanden`);
 process.exit(fehler ? 1 : 0);

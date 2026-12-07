@@ -5371,12 +5371,28 @@ public class MainActivity extends Activity {
         // Balken, Poster, Bon) laufen erst jetzt an.
         int richtung = stelle >= wrappedZuletztGezeigt ? 1 : -1;
         if (stelle != wrappedZuletztGezeigt) {
+            // Jeder Wechsel ein anderer Weg - wie am Rechner: durchzoomen,
+            // kippen, gleiten. Nur Eigenschaften, die die GPU ohne Neuzeichnen
+            // bewegt.
             karte.setAlpha(0f);
-            karte.setTranslationX(dp(48) * richtung);
-            karte.setScaleX(0.96f);
-            karte.setScaleY(0.96f);
-            karte.animate().alpha(1f).translationX(0).scaleX(1f).scaleY(1f).setDuration(420)
-                .setInterpolator(new android.view.animation.DecelerateInterpolator(2f)).start();
+            karte.setCameraDistance(dp(1200));
+            switch (Math.abs(stelle) % 3) {
+                case 0:
+                    karte.setScaleX(richtung > 0 ? 0.82f : 1.18f);
+                    karte.setScaleY(richtung > 0 ? 0.82f : 1.18f);
+                    break;
+                case 1:
+                    karte.setRotationY(32f * richtung);
+                    karte.setTranslationX(dp(40) * richtung);
+                    break;
+                default:
+                    karte.setTranslationX(dp(90) * richtung);
+                    karte.setScaleX(0.94f);
+                    karte.setScaleY(0.94f);
+                    break;
+            }
+            karte.animate().alpha(1f).translationX(0).rotationY(0f).scaleX(1f).scaleY(1f).setDuration(520)
+                .setInterpolator(new android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)).start();
             Rueckblick.abspielen(karte);
         }
         wrappedZuletztGezeigt = stelle;
