@@ -7520,6 +7520,409 @@ input[type="color"] {
 
 .wrapped-dot.is-active { background: rgb(var(--accent-rgb)); }
 
+/* Story-Modus: aus Punkten werden Striche, der aktive fuellt sich ueber die
+   Standzeit der Karte. Angehalten bleibt die Fuellung stehen. */
+.wrapped-dots.is-story .wrapped-dot {
+  position: relative;
+  overflow: hidden;
+  width: clamp(18px, 4vw, 46px);
+}
+
+.wrapped-dots.is-story .wrapped-dot.is-gesehen { background: color-mix(in srgb, var(--text), transparent 15%); }
+
+.wrapped-dots.is-story .wrapped-dot.is-active {
+  background: color-mix(in srgb, var(--text), transparent 80%);
+}
+
+.wrapped-dots.is-story .wrapped-dot.is-active::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--text);
+  transform-origin: left center;
+  animation: wrapped-fuellen var(--wrapped-dauer, 8000ms) linear both;
+}
+
+.wrapped-dots.is-pause .wrapped-dot.is-active::after { animation-play-state: paused; }
+
+@keyframes wrapped-fuellen {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+/* Kartenwechsel: die neue Karte kommt aus der Richtung, in die geblaettert
+   wurde, und wird dabei scharf. */
+.wrapped-stage {
+  --konfetti-1: rgb(var(--wrapped-rgb));
+  --konfetti-2: rgb(var(--wrapped-zweit-rgb));
+}
+
+.wrapped-card.is-da {
+  animation: wrapped-rein-vor 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.wrapped-stage.geht-zurueck .wrapped-card.is-da {
+  animation-name: wrapped-rein-zurueck;
+}
+
+@keyframes wrapped-rein-vor {
+  from { opacity: 0; transform: translateX(6%) scale(0.96); filter: blur(10px); }
+  to { opacity: 1; transform: none; filter: none; }
+}
+
+@keyframes wrapped-rein-zurueck {
+  from { opacity: 0; transform: translateX(-6%) scale(0.96); filter: blur(10px); }
+  to { opacity: 1; transform: none; filter: none; }
+}
+
+/* Woerter, die nacheinander hereinfallen. */
+.wrapped-card.is-da .wrapped-wort {
+  display: inline-block;
+  animation: wrapped-wort 700ms cubic-bezier(0.22, 1.4, 0.36, 1) both;
+  animation-delay: calc(180ms + var(--w, 0) * 90ms);
+}
+
+@keyframes wrapped-wort {
+  from { opacity: 0; transform: translateY(0.6em) rotate(4deg) scale(0.9); filter: blur(6px); }
+  to { opacity: 1; transform: none; filter: none; }
+}
+
+/* Konfetti */
+.wrapped-konfetti {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.wrapped-konfetti i {
+  position: absolute;
+  top: -4%;
+  width: 10px;
+  height: 16px;
+  border-radius: 3px;
+  opacity: 0;
+  animation: wrapped-konfetti 2400ms cubic-bezier(0.25, 0.6, 0.4, 1) both;
+}
+
+@keyframes wrapped-konfetti {
+  0% { opacity: 1; transform: translate(0, 0) rotate(0); }
+  100% { opacity: 0; transform: translate(var(--dx, 0), 105vh) rotate(var(--dreh, 360deg)); }
+}
+
+/* Quiz */
+.wrapped-quiz {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.wrapped-quiz-knoepfe {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.wrapped-quiz-knopf {
+  min-width: 200px;
+  max-width: 320px;
+  padding: 16px 22px;
+  border: 1px solid rgba(var(--wrapped-rgb), 0.6);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--bg-app), transparent 35%);
+  color: var(--text);
+  font-size: 1.05rem;
+  font-weight: 750;
+  cursor: pointer;
+  transition: transform var(--motion-fast) ease, background-color var(--motion-fast) ease;
+}
+
+.wrapped-quiz-knopf:hover {
+  transform: translateY(-3px) scale(1.03);
+  background: rgba(var(--wrapped-rgb), 0.25);
+}
+
+.wrapped-quiz-urteil {
+  margin: 0;
+  font-size: clamp(1.2rem, 2.6vw, 1.8rem);
+  font-weight: 800;
+  color: rgb(var(--wrapped-rgb));
+  animation: wrapped-wort 600ms cubic-bezier(0.22, 1.4, 0.36, 1) both;
+}
+
+/* Filme nebeneinander */
+.wrapped-posterreihe {
+  display: flex;
+  gap: 14px;
+  justify-content: center;
+  flex-wrap: wrap;
+  margin: 8px 0;
+}
+
+.wrapped-posterreihe figure {
+  width: clamp(96px, 12vw, 150px);
+  margin: 0;
+  animation: wrapped-wort 700ms cubic-bezier(0.22, 1.4, 0.36, 1) both;
+  animation-delay: calc(150ms + var(--i, 0) * 110ms);
+}
+
+.wrapped-posterreihe img {
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  object-fit: cover;
+  border-radius: 14px;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+}
+
+.wrapped-posterreihe figcaption {
+  margin-top: 8px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+/* Die Uhr */
+.wrapped-uhr {
+  width: min(300px, 46vh);
+  height: auto;
+}
+
+.wrapped-uhr line {
+  stroke: color-mix(in srgb, var(--text), transparent 55%);
+  stroke-width: 7;
+  stroke-linecap: round;
+}
+
+.wrapped-uhr line.is-spitze {
+  stroke: rgb(var(--wrapped-zweit-rgb));
+  filter: drop-shadow(0 0 8px rgb(var(--wrapped-zweit-rgb)));
+}
+
+.wrapped-card.is-da .wrapped-uhr line {
+  animation: wrapped-strahl 700ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--i, 0) * 35ms);
+}
+
+.wrapped-uhr text {
+  fill: color-mix(in srgb, var(--text), transparent 40%);
+  font-size: 13px;
+  font-weight: 700;
+  text-anchor: middle;
+}
+
+@keyframes wrapped-strahl {
+  from { opacity: 0; stroke-dasharray: 0 200; }
+  to { opacity: 1; stroke-dasharray: 200 0; }
+}
+
+/* Kapitel: Zeitleiste von links nach rechts. */
+.wrapped-kapitel {
+  display: flex;
+  gap: 16px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+.wrapped-kapitel li {
+  width: clamp(110px, 13vw, 160px);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: left;
+  animation: wrapped-wort 700ms cubic-bezier(0.22, 1.4, 0.36, 1) both;
+  animation-delay: calc(200ms + var(--i, 0) * 260ms);
+}
+
+.wrapped-kapitel img {
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  object-fit: cover;
+  border-radius: 14px;
+  box-shadow: 0 16px 34px rgba(0, 0, 0, 0.45);
+}
+
+.wrapped-kapitel small {
+  color: rgb(var(--wrapped-rgb));
+  font-weight: 800;
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.wrapped-kapitel strong { font-size: 0.95rem; line-height: 1.2; }
+
+/* Countdown: Platz 5 zuerst, Platz 1 zuletzt und groesser. */
+.wrapped-countdown {
+  width: min(620px, 86vw);
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wrapped-countdown li {
+  display: grid;
+  grid-template-columns: 2.6rem 52px 1fr;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 14px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--bg-app), transparent 50%);
+  text-align: left;
+  animation: wrapped-countdown 650ms cubic-bezier(0.22, 1.4, 0.36, 1) both;
+  animation-delay: calc(250ms + var(--i, 0) * 520ms);
+}
+
+.wrapped-countdown li.is-erster {
+  grid-template-columns: 3rem 72px 1fr;
+  padding: 12px 16px;
+  background: rgba(var(--wrapped-rgb), 0.24);
+  box-shadow: 0 0 0 1px rgba(var(--wrapped-rgb), 0.6), 0 0 40px rgba(var(--wrapped-rgb), 0.35);
+}
+
+.wrapped-countdown img {
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  object-fit: cover;
+  border-radius: 10px;
+}
+
+.wrapped-countdown-nr {
+  font-size: 1.8rem;
+  font-weight: 900;
+  color: rgb(var(--wrapped-rgb));
+}
+
+.wrapped-countdown strong { display: block; font-size: 1.05rem; }
+.wrapped-countdown li.is-erster strong { font-size: 1.35rem; }
+.wrapped-countdown small { color: color-mix(in srgb, var(--text), transparent 35%); font-weight: 700; }
+
+@keyframes wrapped-countdown {
+  from { opacity: 0; transform: translateX(-40px) scale(0.92); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Der Kassenbon */
+.wrapped-stage.is-kassenbon { --wrapped-rgb: 255, 210, 80; --wrapped-zweit-rgb: 255, 120, 70; }
+
+.wrapped-bon {
+  width: min(380px, 84vw);
+  padding: 26px 24px 30px;
+  background: #f6f1e6;
+  color: #1c1b19;
+  font-family: "Consolas", "Courier New", monospace;
+  font-size: 0.92rem;
+  text-align: left;
+  box-shadow: 0 30px 60px rgba(0, 0, 0, 0.5);
+  transform: rotate(-2deg);
+  /* Gezackte Kante oben und unten */
+  -webkit-mask: conic-gradient(from 135deg at top, transparent, black 1deg 89deg, transparent 90deg) top / 14px 51% repeat-x,
+    conic-gradient(from -45deg at bottom, transparent, black 1deg 89deg, transparent 90deg) bottom / 14px 51% repeat-x;
+  mask: conic-gradient(from 135deg at top, transparent, black 1deg 89deg, transparent 90deg) top / 14px 51% repeat-x,
+    conic-gradient(from -45deg at bottom, transparent, black 1deg 89deg, transparent 90deg) bottom / 14px 51% repeat-x;
+}
+
+.wrapped-card.is-da .wrapped-bon { animation: wrapped-bon 900ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+@keyframes wrapped-bon {
+  from { transform: translateY(-60%) rotate(-2deg); clip-path: inset(0 0 100% 0); }
+  to { transform: rotate(-2deg); clip-path: inset(0 0 0 0); }
+}
+
+.wrapped-bon-kopf {
+  text-align: center;
+  font-size: 1.3rem;
+  font-weight: 800;
+  letter-spacing: 0.2em;
+  margin-bottom: 10px;
+}
+
+.wrapped-bon-zeile {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 0;
+}
+
+.wrapped-bon-zeile span:last-child {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.wrapped-bon-zeile span:first-child {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.wrapped-bon-zeile.is-summe { font-size: 1.15rem; font-weight: 800; }
+.wrapped-bon-strich { border-top: 2px dashed #1c1b19; margin: 10px 0; opacity: 0.6; }
+.wrapped-bon-code { text-align: center; font-size: 1.8rem; letter-spacing: -1px; margin-top: 8px; }
+.wrapped-bon-dank { text-align: center; font-weight: 700; margin-top: 6px; }
+
+/* Die Posterwand: hinter dem Text, schraeg, in Bewegung. */
+.wrapped-stage.is-posterwand { --wrapped-rgb: 255, 120, 70; --wrapped-zweit-rgb: 120, 90, 255; }
+
+.wrapped-posterwand {
+  position: fixed;
+  inset: -20% -10%;
+  z-index: -1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 18px;
+  transform: rotate(-8deg);
+  opacity: 0.32;
+  pointer-events: none;
+}
+
+.wrapped-stage.is-posterwand .wrapped-huge,
+.wrapped-stage.is-posterwand .wrapped-lead {
+  text-shadow: 0 4px 30px rgba(0, 0, 0, 0.9);
+}
+
+/* Die gemeinsame Einblendung der Karte setzt opacity und transform jedes
+   Kindes auf 1 und none - fuer die Wand waere das voll deckend und gerade.
+   Sie bekommt deshalb eine eigene, die bei ihrem Zielzustand endet. */
+.wrapped-card.is-da .wrapped-content > .wrapped-posterwand {
+  animation: wrapped-wand 1400ms ease both;
+}
+
+@keyframes wrapped-wand {
+  from { opacity: 0; transform: rotate(-8deg) scale(1.15); }
+  to { opacity: 0.32; transform: rotate(-8deg); }
+}
+
+.wrapped-posterband {
+  display: flex;
+  gap: 18px;
+  width: max-content;
+  animation: wrapped-band 60s linear infinite;
+}
+
+.wrapped-posterband.is-rueckwaerts { animation-direction: reverse; }
+
+.wrapped-posterband img {
+  width: 150px;
+  height: 225px;
+  object-fit: cover;
+  border-radius: 14px;
+}
+
+@keyframes wrapped-band {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+
 /* Die Einblendung.
    Der Inhalt kommt gestaffelt - das ist der Unterschied zwischen "erscheint"
    und "wird aufgebaut". Vorgehalten wird nichts: der Anfangszustand kommt aus
@@ -7553,6 +7956,11 @@ input[type="color"] {
 /* Wer keine Bewegung will, bekommt keine - aus der ELFIX-Einstellung wie aus
    der Systemvorgabe. Der Inhalt steht dann sofort und vollstaendig da; das
    Weglassen der Animation genuegt dafuer, weil nichts vorgehalten wird. */
+.app-shell.animations-off .wrapped-modal .wrapped-card.is-da,
+.app-shell.animations-off .wrapped-modal .wrapped-wort,
+.app-shell.animations-off .wrapped-modal .wrapped-uhr line,
+.app-shell.animations-off .wrapped-modal .wrapped-posterband,
+.app-shell.animations-off .wrapped-modal .wrapped-posterreihe figure,
 .app-shell.animations-off .wrapped-modal .wrapped-card.is-da .wrapped-content > *,
 .app-shell.animations-off .wrapped-modal .wrapped-mix-fill,
 .app-shell.animations-off .wrapped-modal .wrapped-monat-balken,
@@ -7564,6 +7972,11 @@ input[type="color"] {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .wrapped-card.is-da,
+  .wrapped-card.is-da .wrapped-wort,
+  .wrapped-card.is-da .wrapped-uhr line,
+  .wrapped-posterband,
+  .wrapped-posterreihe figure,
   .wrapped-card.is-da .wrapped-content > *,
   .wrapped-mix-fill,
   .wrapped-monat-balken,

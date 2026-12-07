@@ -585,6 +585,16 @@ function auswerten(sitzungen, optionen = {}) {
   const gemeinsamTitel = new Map();
   const raeume = new Set();
   const bingeJeTag = new Map();
+  // Ansichten je Folge: ein Ansehen zaehlt ab der halben Laufzeit, dieselbe
+  // Folge binnen zwoelf Stunden einmal (dieselbe Regel wie bei den
+  // Wiederholungen). Daraus kommen die Lieblingsfolge, die Durchlaeufe einer
+  // Staffel und der Film des Jahres.
+  const zuletztGesehen = new Map();
+  const ansichtenJeFolge = new Map();
+  // Gemessene Zeit je Stunde des Tages, 0 bis 23.
+  // Je Monat und Titel - fuer "Dein Jahr in Kapiteln".
+  const monatTitel = new Map();
+  const jeStunde = Array.from({ length: 24 }, (_, stunde) => ({ stunde, sekunden: 0, sitzungen: 0 }));
 
   // Welche Folgen schon gezaehlt wurden. Eine Folge zaehlt einmal - egal, ob sie
   // ueber zwei Sitzungen lief, ueber zwei Abende oder ueber zwei Geraete. Fuer
@@ -621,6 +631,8 @@ function auswerten(sitzungen, optionen = {}) {
     // ausdruecklich im Code, damit "Nachteule" eine Definition hat und keine
     // Stimmung ist: 22 bis 4 Uhr.
     const stunde = new Date(zeit).getHours();
+    jeStunde[stunde].sekunden += eigene;
+    jeStunde[stunde].sitzungen += 1;
     const fach = stunde >= 22 || stunde < 4 ? "nacht"
       : stunde < 12 ? "morgen"
         : stunde < 18 ? "nachmittag" : "abend";
@@ -674,6 +686,25 @@ function auswerten(sitzungen, optionen = {}) {
     titelStand.folgen += neueFolge ? 1 : 0;
     titelStand.wiederholungen += wiederholtGezaehlt ? 1 : 0;
     if (!titelStand.bild && info.bild) titelStand.bild = info.bild;
+    const imMonat = monatTitel.get(monat) || new Map();
+    const mt = imMonat.get(name) || { titel: name, gattung: sitzung.gattung, bild: info.bild || "", sekunden: 0, folgen: 0 };
+    mt.sekunden += eigene;
+    mt.folgen += neueFolge ? 1 : 0;
+    if (!mt.bild && info.bild) mt.bild = info.bild;
+    imMonat.set(name, mt);
+    monatTitel.set(monat, imMonat);
+    const angesehen = wiederholungZaehlt(sitzung, zeit, zuletztGesehen.get(kennung));
+    if (angesehen) {
+      zuletztGesehen.set(kennung, zeit);
+      titelStand.ansichten = zahl(titelStand.ansichten) + 1;
+      const folge = ansichtenJeFolge.get(kennung) || {
+        titel: name, gattung: sitzung.gattung, bild: info.bild || "",
+        season: zahl(sitzung.season), episode: zahl(sitzung.episode), ansichten: 0
+      };
+      folge.ansichten += 1;
+      if (!folge.bild && info.bild) folge.bild = info.bild;
+      ansichtenJeFolge.set(kennung, folge);
+    }
     titel.set(name, titelStand);
 
     // Gemeinsam: Sitzungen an einem Eintrag, der zu einem Watchparty-Raum
@@ -798,6 +829,15 @@ function auswerten(sitzungen, optionen = {}) {
         .map((eintrag) => ({ ...eintrag, sekunden: Math.round(eintrag.sekunden) }))
     },
     bingeRekord: bingeRekordAus(bingeJeTag),
+    lieblingsfolge: lieblingsfolgeAus(ansichtenJeFolge),
+    durchlauf: durchlaufAus(ansichtenJeFolge),
+    stunden: jeStunde.map((eintrag) => ({ ...eintrag, sekunden: Math.round(eintrag.sekunden) })),
+    // Alle Titel mit Bild, nach Zeit - fuer die Posterwand.
+    posterwand: [...titel.values()].filter((eintrag) => eintrag.bild)
+      .sort((links, rechts) => rechts.sekunden - links.sekunden || zahl(rechts.folgen) - zahl(links.folgen))
+      .slice(0, 40).map((eintrag) => ({ titel: eintrag.titel, bild: eintrag.bild })),
+    filmDesJahres: filmDesJahresAus(titel),
+    kapitel: kapitelAus(monatTitel),
     // Wie viele verschiedene Titel ueberhaupt liefen.
     welten: titel.size,
 
@@ -819,6 +859,77 @@ function auswerten(sitzungen, optionen = {}) {
   };
   ergebnis.typ = zuschauerTyp(ergebnis);
   return ergebnis;
+}
+
+// Dein Jahr in Kapiteln: je Monat der Titel mit der meisten Zeit (ohne Zeit:
+// die meisten Folgen), aufeinanderfolgende Monate mit demselben Titel zu einem
+// Kapitel zusammengezogen. Erst ab zwei Kapiteln - ein Kapitel ist kein Buch.
+function kapitelAus(monatTitel) {
+  const kapitel = [];
+  for (const monat of [...monatTitel.keys()].sort()) {
+    const sieger = [...monatTitel.get(monat).values()]
+      .sort((a, b) => b.sekunden - a.sekunden || b.folgen - a.folgen)[0];
+    if (!sieger || (!sieger.sekunden && !sieger.folgen)) continue;
+    const letztes = kapitel[kapitel.length - 1];
+    if (letztes && letztes.titel === sieger.titel) {
+      letztes.bis = monat;
+      letztes.sekunden += Math.round(sieger.sekunden);
+      continue;
+    }
+    kapitel.push({ titel: sieger.titel, bild: sieger.bild, gattung: sieger.gattung, von: monat, bis: monat, sekunden: Math.round(sieger.sekunden) });
+  }
+  return kapitel.length >= 2 ? kapitel : [];
+}
+
+// Die Folge, die am oeftesten lief - erst ab drei Ansichten: zweimal ist
+// noch keine Lieblingsfolge. Filme zaehlen hier nicht, sie haben keine Folge.
+function lieblingsfolgeAus(jeFolge) {
+  let beste = null;
+  for (const folge of jeFolge.values()) {
+    if (!folge.episode || folge.gattung === "film") continue;
+    if (!beste || folge.ansichten > beste.ansichten) beste = folge;
+  }
+  return beste && beste.ansichten >= 3 ? { ...beste } : null;
+}
+
+// Eine Staffel komplett mehrfach gesehen: jede Folge von 1 bis zur hoechsten
+// gesehenen wenigstens so oft. Erst ab sechs Folgen und zwei Durchlaeufen -
+// "Staffel 1 einmal gesehen" ist kein Rekord, und wer eine Folge ausliess, hat
+// die Staffel nicht zweimal gesehen.
+function durchlaufAus(jeFolge) {
+  const staffeln = new Map();
+  for (const folge of jeFolge.values()) {
+    if (!folge.episode || folge.gattung === "film") continue;
+    const schluessel = `${folge.titel}|${folge.season}`;
+    const stand = staffeln.get(schluessel) || { titel: folge.titel, season: folge.season, bild: folge.bild, folgen: new Map() };
+    stand.folgen.set(folge.episode, folge.ansichten);
+    if (!stand.bild && folge.bild) stand.bild = folge.bild;
+    staffeln.set(schluessel, stand);
+  }
+  let beste = null;
+  for (const stand of staffeln.values()) {
+    const hoechste = Math.max(...stand.folgen.keys());
+    if (hoechste < 6) continue;
+    let mal = Infinity;
+    for (let folge = 1; folge <= hoechste; folge += 1) mal = Math.min(mal, stand.folgen.get(folge) || 0);
+    if (mal >= 2 && (!beste || mal > beste.mal || (mal === beste.mal && hoechste > beste.folgen))) {
+      beste = { titel: stand.titel, season: stand.season, bild: stand.bild, folgen: hoechste, mal };
+    }
+  }
+  return beste;
+}
+
+// Der Film des Jahres ist der, der am oeftesten lief. Bis 2.0.87 war es der mit
+// den meisten Minuten - und weil 2026 jeder Film genau einmal lief, gewann
+// schlicht der laengste ("random", gemeldet am 7.12.2026). Liegen mehrere
+// gleichauf, gibt es keinen Sieger: dann null, und der Rueckblick zeigt die
+// Filme als Liste statt einen auszuwuerfeln.
+function filmDesJahresAus(titel) {
+  const filme = [...titel.values()].filter((eintrag) => eintrag.gattung === "film" && zahl(eintrag.ansichten) > 0)
+    .sort((links, rechts) => zahl(rechts.ansichten) - zahl(links.ansichten));
+  if (!filme.length) return null;
+  if (filme.length > 1 && zahl(filme[0].ansichten) === zahl(filme[1].ansichten)) return null;
+  return { ...filme[0] };
 }
 
 // Der Rekordtag je Titel, aus den gesammelten Folgen je Tag und Titel. Erst ab
@@ -984,7 +1095,8 @@ const WRAPPED_KARTEN = [
   "serien", "filme", "anime", "top-serie", "top-film",
   "genre", "mix", "streak", "wochentag", "rekordtag", "session",
   "tageszeit", "rewatch", "monat", "erster", "letzter", "fakten",
-  "gemeinsam", "binge", "typ",
+  "gemeinsam", "binge", "typ", "lieblingsfolge", "durchlauf", "stunde",
+  "posterwand", "kapitel", "countdown", "kassenbon",
   "finale"
 ];
 
@@ -1000,7 +1112,7 @@ const WRAPPED_KARTEN = [
 const WRAPPED_KOPF = ["auftakt", "zeit", "folgen"];
 // Der Schau-Typ steht direkt vor dem Finale: er ist die Pointe, die aus allen
 // Zahlen davor folgt, und gehoert deshalb nicht in die Mischung.
-const WRAPPED_SCHLUSS = ["typ", "finale"];
+const WRAPPED_SCHLUSS = ["typ", "kassenbon", "finale"];
 
 /**
  * Die zwei Karten, die nie wegfallen duerfen.
@@ -1022,7 +1134,7 @@ const WRAPPED_GESETZT = ["top-serie", "top-film"];
  * Kandidaten da sind als Plaetze. Und nichts geht verloren: die vollstaendigen
  * Zahlen stehen weiterhin auf der Statistikseite, die genau dafuer da ist.
  */
-const WRAPPED_KUER_MAX = 10;
+const WRAPPED_KUER_MAX = 13;
 
 /**
  * Ein Zufall, der jedes Jahr ein anderer und innerhalb eines Jahres immer

@@ -1098,9 +1098,18 @@ function bindEvents() {
   // Ein Klick auf die Flaeche blaettert weiter - wie man es von solchen
   // Geschichten kennt.
   document.querySelector("#wrappedStage")?.addEventListener("click", () => {
+    // War das ein Halten zum Anhalten, blaettert das Loslassen nicht.
+    if (wrappedGehalten && performance.now() - wrappedGehalten > 350) {
+      wrappedGehalten = 0;
+      return;
+    }
+    wrappedGehalten = 0;
     if (wrappedStelle >= wrappedSeiten.length - 1) return;
     wrappedZeigen(wrappedStelle + 1);
   });
+  document.querySelector("#wrappedStage")?.addEventListener("pointerdown", () => wrappedAnhalten());
+  document.querySelector("#wrappedStage")?.addEventListener("pointerup", () => wrappedWeiterlaufen());
+  document.querySelector("#wrappedStage")?.addEventListener("pointerleave", () => wrappedWeiterlaufen());
   wrappedModal?.addEventListener("keydown", (event) => {
     if (event.key === "ArrowRight" || event.key === " ") { event.preventDefault(); wrappedZeigen(wrappedStelle + 1); }
     if (event.key === "ArrowLeft") { event.preventDefault(); wrappedZeigen(wrappedStelle - 1); }
@@ -1111,6 +1120,7 @@ function bindEvents() {
   // weiter, ohne noch einen Knopf zu haben, der es abstellt.
   wrappedModal?.addEventListener("close", () => {
     wrappedTonBeenden();
+    wrappedAutoStopp();
     wrappedPartyModus = false;
     wrappedModal.classList.remove("is-party");
     api.setWrappedOpen?.(false);
@@ -4860,7 +4870,13 @@ function wrappedZeigen(stelle, optionen = {}) {
   }
   const seite = wrappedSeiten[wrappedStelle];
   buehne.replaceChildren(seite.knoten);
-  buehne.className = `wrapped-stage ${seite.art || ""}`;
+  buehne.className = `wrapped-stage ${seite.art || ""}${wrappedStelle < vorher ? " geht-zurueck" : ""}`;
+  // Hoehepunkte bekommen Konfetti - kurz nachdem die Karte steht.
+  if (["typ", "finale", "lieblingsfolge", "durchlauf", "party-finale", "party-auftakt"].includes(seite.schluessel)) {
+    setTimeout(() => {
+      if (wrappedSeiten[wrappedStelle] === seite) wrappedKonfetti();
+    }, 450);
+  }
   // Neu angehaengt heisst: die Einblendung laeuft von vorn. Ohne das saehe man
   // beim Zurueckblaettern eine Seite, die schon fertig eingeblendet ist.
   if (!wrappedRuhig()) {
@@ -4871,6 +4887,7 @@ function wrappedZeigen(stelle, optionen = {}) {
     seite.knoten.classList.add("is-da");
   }
   renderWrappedPunkte();
+  wrappedAutoWeiter();
   wrappedTonStarten(seite).catch(() => {});
 }
 
@@ -4899,7 +4916,7 @@ function renderWrappedPunkte() {
   leiste.replaceChildren(...wrappedSeiten.map((_, i) => {
     const punkt = document.createElement("button");
     punkt.type = "button";
-    punkt.className = `wrapped-dot${i === wrappedStelle ? " is-active" : ""}`;
+    punkt.className = `wrapped-dot${i === wrappedStelle ? " is-active" : i < wrappedStelle ? " is-gesehen" : ""}`;
     punkt.setAttribute("aria-label", `Seite ${i + 1}`);
     punkt.addEventListener("click", (event) => { event.stopPropagation(); wrappedZeigen(i); });
     return punkt;
@@ -4950,11 +4967,308 @@ function wrappedMusikQuelle(eintrag) {
   return { titel: eintrag.titel, gattung: eintrag.gattung || "" };
 }
 
+function wrappedMonatKurz(monat) {
+  const zahl = Number(String(monat || "").slice(5, 7));
+  return (MONATE[zahl - 1] || "").slice(0, 3);
+}
+
+// Kapitel als Zeitleiste: Poster, Monat(e), Titel - eines nach dem anderen.
+function wrappedKapitel(kapitel) {
+  const leiste = document.createElement("ol");
+  leiste.className = "wrapped-kapitel";
+  kapitel.slice(-6).forEach((k, i) => {
+    const eintrag = document.createElement("li");
+    eintrag.style.setProperty("--i", String(i));
+    if (k.bild) {
+      const bild = document.createElement("img");
+      bild.src = k.bild;
+      bild.alt = "";
+      eintrag.append(bild);
+    }
+    const nummer = document.createElement("small");
+    nummer.textContent = `Kapitel ${i + 1} · ${wrappedMonatKurz(k.von)}${k.bis !== k.von ? `–${wrappedMonatKurz(k.bis)}` : ""}`;
+    const name = document.createElement("strong");
+    name.textContent = k.titel;
+    eintrag.append(nummer, name);
+    leiste.append(eintrag);
+  });
+  return leiste;
+}
+
+// Top 5 rueckwaerts: Platz 5 erscheint zuerst, Platz 1 zuletzt und groesser.
+function wrappedCountdown(serien, zeitBekannt) {
+  const liste = document.createElement("ol");
+  liste.className = "wrapped-countdown";
+  const anzahl = serien.length;
+  serien.forEach((serie, i) => {
+    const platz = document.createElement("li");
+    platz.className = i === 0 ? "is-erster" : "";
+    // Platz 1 kommt zuletzt: die Verzoegerung waechst mit dem Abstand zum Ende.
+    platz.style.setProperty("--i", String(anzahl - 1 - i));
+    platz.style.order = String(i);
+    const nummer = document.createElement("span");
+    nummer.className = "wrapped-countdown-nr";
+    nummer.textContent = String(i + 1);
+    const bild = document.createElement("img");
+    if (serie.bild) bild.src = serie.bild;
+    bild.alt = "";
+    const text = document.createElement("div");
+    const name = document.createElement("strong");
+    name.textContent = serie.titel;
+    const zahl = document.createElement("small");
+    zahl.textContent = wrappedTitelZahlen(serie, zeitBekannt);
+    text.append(name, zahl);
+    platz.append(nummer, bild, text);
+    liste.append(platz);
+  });
+  return liste;
+}
+
+// Der Kassenbon: Posten, Summe, Barcode - in Schreibmaschinenschrift.
+function wrappedKassenbon(daten, jahr, zeitBekannt) {
+  const bon = document.createElement("div");
+  bon.className = "wrapped-bon";
+  const zeile = (links, rechts, klasse = "") => {
+    const z = document.createElement("div");
+    z.className = `wrapped-bon-zeile ${klasse}`;
+    const l = document.createElement("span");
+    l.textContent = links;
+    const r = document.createElement("span");
+    r.textContent = rechts;
+    z.append(l, r);
+    return z;
+  };
+  const kopf = document.createElement("div");
+  kopf.className = "wrapped-bon-kopf";
+  kopf.textContent = `ELFIX · ${jahr}`;
+  bon.append(kopf, zeile("BON NR.", String(daten.sitzungen || 0).padStart(6, "0")), zeile("SCHAUTAGE", String(daten.tage)));
+  const strich = () => {
+    const s = document.createElement("div");
+    s.className = "wrapped-bon-strich";
+    return s;
+  };
+  bon.append(strich());
+  daten.titel.slice(0, 6).forEach((eintrag, i) => {
+    const z = zeile(`${i + 1}. ${eintrag.titel}`, zeitBekannt && eintrag.sekunden > 0
+      ? reviewDauer(eintrag.sekunden) : `${eintrag.folgen} F.`);
+    z.style.setProperty("--i", String(i));
+    bon.append(z);
+  });
+  bon.append(strich());
+  bon.append(zeile("FOLGEN", wrappedZahl(daten.folgen)));
+  if (zeitBekannt) bon.append(zeile("SUMME", reviewDauer(daten.sekunden), "is-summe"));
+  if (daten.typ) bon.append(zeile("TYP", daten.typ.name));
+  bon.append(strich());
+  const code = document.createElement("div");
+  code.className = "wrapped-bon-code";
+  code.textContent = "▌│█║▌║▌║█│▌║▌│║█▌│║▌║";
+  const dank = document.createElement("div");
+  dank.className = "wrapped-bon-dank";
+  dank.textContent = "Danke fürs Schauen!";
+  bon.append(code, dank);
+  return bon;
+}
+
+// Ein Ratespiel vor der Aufloesung. Drei Knoepfe: der richtige Titel und zwei
+// aus dem eigenen Jahr, gemischt. Ein Klick loest auf - richtig oder falsch,
+// die Antwort steht danach da. Ohne zwei weitere Titel gibt es kein Quiz.
+function wrappedQuiz(frage, richtig, andere, aufloesung) {
+  const falsche = (andere || []).filter((eintrag) => eintrag?.titel && eintrag.titel !== richtig.titel);
+  if (falsche.length < 2) return null;
+  const kasten = document.createElement("div");
+  kasten.className = "wrapped-quiz";
+  const optionen = [richtig, ...falsche.slice(0, 2)].sort((a, b) => a.titel.localeCompare(b.titel));
+  const knoepfe = document.createElement("div");
+  knoepfe.className = "wrapped-quiz-knoepfe";
+  for (const option of optionen) {
+    const knopf = document.createElement("button");
+    knopf.type = "button";
+    knopf.className = "wrapped-quiz-knopf";
+    knopf.textContent = option.titel;
+    knopf.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const treffer = option.titel === richtig.titel;
+      const urteil = wrappedText("wrapped-quiz-urteil", treffer ? "Richtig! 🎉" : `Knapp daneben – es war …`);
+      const inhalt = kasten.closest(".wrapped-content");
+      kasten.replaceWith(urteil, ...aufloesung.filter(Boolean));
+      inhalt?.closest(".wrapped-card")?.classList.add("is-aufgeloest");
+      if (treffer) wrappedKonfetti();
+      wrappedAutoWeiter();
+    });
+    knoepfe.append(knopf);
+  }
+  kasten.append(wrappedText("wrapped-eyebrow", "Quiz"), wrappedText("wrapped-title", frage), knoepfe);
+  kasten.dataset.wartet = "1";
+  return [kasten];
+}
+
+function wrappedPosterReihe(eintraege) {
+  const reihe = document.createElement("div");
+  reihe.className = "wrapped-posterreihe";
+  eintraege.forEach((eintrag, i) => {
+    const kachel = document.createElement("figure");
+    kachel.style.setProperty("--i", String(i));
+    if (eintrag.bild) {
+      const bild = document.createElement("img");
+      bild.src = eintrag.bild;
+      bild.alt = "";
+      kachel.append(bild);
+    }
+    const name = document.createElement("figcaption");
+    name.textContent = eintrag.titel;
+    kachel.append(name);
+    reihe.append(kachel);
+  });
+  return reihe;
+}
+
+// Die Uhr: 24 Balken im Kreis, so lang wie die Zeit, die in dieser Stunde
+// anfing. Die Spitze leuchtet. Gezeichnet als SVG, die Balken wachsen beim
+// Erscheinen nacheinander (CSS, --i).
+function wrappedUhr(stunden, spitze) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "-120 -120 240 240");
+  svg.setAttribute("class", "wrapped-uhr");
+  const groesste = Math.max(1, ...stunden.map((s) => Number(s.sekunden) || 0));
+  for (const s of stunden) {
+    const winkel = (s.stunde / 24) * Math.PI * 2 - Math.PI / 2;
+    const laenge = 12 + (Number(s.sekunden) / groesste) * 70;
+    const linie = document.createElementNS(ns, "line");
+    linie.setAttribute("x1", String(Math.cos(winkel) * 30));
+    linie.setAttribute("y1", String(Math.sin(winkel) * 30));
+    linie.setAttribute("x2", String(Math.cos(winkel) * (30 + laenge)));
+    linie.setAttribute("y2", String(Math.sin(winkel) * (30 + laenge)));
+    linie.setAttribute("class", s.stunde === spitze ? "is-spitze" : "");
+    linie.style.setProperty("--i", String(s.stunde));
+    svg.append(linie);
+    if (s.stunde % 6 === 0) {
+      const zahl = document.createElementNS(ns, "text");
+      zahl.setAttribute("x", String(Math.cos(winkel) * 112));
+      zahl.setAttribute("y", String(Math.sin(winkel) * 112 + 4));
+      zahl.textContent = String(s.stunde);
+      svg.append(zahl);
+    }
+  }
+  return svg;
+}
+
+// Die Posterwand: drei Reihen, die gegeneinander ziehen. Jede Reihe doppelt,
+// damit die Bewegung ohne Sprung weiterlaeuft.
+function wrappedPosterwand(poster) {
+  const wand = document.createElement("div");
+  wand.className = "wrapped-posterwand";
+  wand.setAttribute("aria-hidden", "true");
+  for (let reihe = 0; reihe < 3; reihe += 1) {
+    const band = document.createElement("div");
+    band.className = `wrapped-posterband${reihe % 2 ? " is-rueckwaerts" : ""}`;
+    const auswahl = poster.filter((_, i) => i % 3 === reihe);
+    for (const eintrag of [...auswahl, ...auswahl]) {
+      const bild = document.createElement("img");
+      bild.src = eintrag.bild;
+      bild.alt = "";
+      bild.loading = "lazy";
+      band.append(bild);
+    }
+    wand.append(band);
+  }
+  return wand;
+}
+
+// Konfetti an den Hoehepunkten. Ein paar Dutzend Schnipsel aus CSS, die nach
+// zweieinhalb Sekunden wieder weg sind - und gar keine, wer Bewegung abstellt.
+function wrappedKonfetti() {
+  if (wrappedRuhig()) return;
+  const buehne = document.querySelector("#wrappedStage");
+  if (!buehne) return;
+  const regen = document.createElement("div");
+  regen.className = "wrapped-konfetti";
+  const farben = ["var(--konfetti-1)", "var(--konfetti-2)", "#ffffff", "#ffd250", "#5adcff"];
+  for (let i = 0; i < 70; i += 1) {
+    const schnipsel = document.createElement("i");
+    schnipsel.style.left = `${Math.random() * 100}%`;
+    schnipsel.style.background = farben[i % farben.length];
+    schnipsel.style.setProperty("--dx", `${(Math.random() - 0.5) * 220}px`);
+    schnipsel.style.setProperty("--dreh", `${Math.round(Math.random() * 720 - 360)}deg`);
+    schnipsel.style.animationDelay = `${Math.random() * 400}ms`;
+    schnipsel.style.animationDuration = `${1800 + Math.random() * 1200}ms`;
+    regen.append(schnipsel);
+  }
+  buehne.append(regen);
+  setTimeout(() => regen.remove(), 3600);
+}
+
 function wrappedText(klasse, inhalt) {
   const knoten = document.createElement(klasse === "wrapped-huge" ? "strong" : "p");
   knoten.className = klasse;
+  // Grosse Titel kommen Wort fuer Wort herein. Der Text bleibt derselbe
+  // (textContent), nur in Spannen verpackt - Vorlesen und Kopieren merken
+  // davon nichts.
+  if (klasse === "wrapped-title" && String(inhalt || "").trim().includes(" ")) {
+    String(inhalt).split(/(\s+)/).forEach((teil, i) => {
+      if (/^\s+$/.test(teil)) {
+        knoten.append(teil);
+        return;
+      }
+      const wort = document.createElement("span");
+      wort.className = "wrapped-wort";
+      wort.style.setProperty("--w", String(i / 2));
+      wort.textContent = teil;
+      knoten.append(wort);
+    });
+    return knoten;
+  }
   knoten.textContent = inhalt;
   return knoten;
+}
+
+// --- Story-Modus -----------------------------------------------------------
+//
+// Wie bei Geschichten auf dem Telefon: jede Karte steht acht Sekunden, der
+// Strich oben fuellt sich, dann geht es weiter. Gedrueckt halten haelt an,
+// ein Klick blaettert sofort. Nicht in der Party (dort blaettert, wer
+// blaettert), nicht auf der letzten Karte, nicht waehrend ein Quiz wartet -
+// und gar nicht, wer Bewegung abgestellt hat.
+const WRAPPED_KARTE_MS = 8000;
+let wrappedAutoTimer = 0;
+let wrappedAutoRest = 0;
+let wrappedAutoStart = 0;
+let wrappedGehalten = 0;
+
+function wrappedAutoStopp() {
+  clearTimeout(wrappedAutoTimer);
+  wrappedAutoTimer = 0;
+}
+
+function wrappedAutoWeiter(dauer = WRAPPED_KARTE_MS) {
+  wrappedAutoStopp();
+  const leiste = document.querySelector("#wrappedDots");
+  const seite = wrappedSeiten[wrappedStelle];
+  const darf = wrappedModal?.open && !wrappedPartyModus && !wrappedRuhig()
+    && wrappedStelle < wrappedSeiten.length - 1
+    && !seite?.knoten?.querySelector("[data-wartet]");
+  leiste?.classList.toggle("is-story", Boolean(darf));
+  leiste?.style.setProperty("--wrapped-dauer", `${dauer}ms`);
+  if (!darf) return;
+  wrappedAutoRest = dauer;
+  wrappedAutoStart = performance.now();
+  wrappedAutoTimer = setTimeout(() => wrappedZeigen(wrappedStelle + 1), dauer);
+}
+
+function wrappedAnhalten() {
+  if (!wrappedAutoTimer) return;
+  wrappedAutoStopp();
+  wrappedAutoRest = Math.max(800, wrappedAutoRest - (performance.now() - wrappedAutoStart));
+  document.querySelector("#wrappedDots")?.classList.add("is-pause");
+  wrappedGehalten = performance.now();
+}
+
+function wrappedWeiterlaufen() {
+  const leiste = document.querySelector("#wrappedDots");
+  if (!leiste?.classList.contains("is-pause")) return;
+  leiste.classList.remove("is-pause");
+  wrappedAutoStart = performance.now();
+  wrappedAutoTimer = setTimeout(() => wrappedZeigen(wrappedStelle + 1), wrappedAutoRest);
 }
 
 // Eine grosse Zahl, die hochlaeuft. Der Wert steht im Datenfeld, damit die
@@ -4992,7 +5306,9 @@ function wrappedBauen(daten, jahr) {
   const seiten = [];
   const zeitBekannt = daten.sekundenBekannt > 0 && daten.sekunden > 0;
   const topSerie = daten.serien[0] || null;
-  const topFilm = daten.filme[0] || null;
+  // Der Film des Jahres ist der meistgesehene - und es gibt ihn nur, wenn
+  // einer vorn liegt (statistik.filmDesJahresAus). Sonst die Liste.
+  const topFilm = daten.filmDesJahres || null;
 
   // 1 - Auftakt. Der Zeitraum steht hier und nirgends sonst: er ist die
   // Einschraenkung, unter der alles Folgende gilt.
@@ -5051,19 +5367,81 @@ function wrappedBauen(daten, jahr) {
   // 7 - Serie des Jahres. Ausgewaehlt nach geschauter Zeit, und wo die fehlt,
   // nach Folgen - nicht nach einer erfundenen Punktzahl.
   if (topSerie) {
-    seiten.push(wrappedSeite("top-serie", "is-top", [
+    const aufloesung = [
       wrappedText("wrapped-eyebrow", "Deine Serie des Jahres"),
       wrappedPoster(topSerie.bild),
       wrappedText("wrapped-title", topSerie.titel),
       wrappedText("wrapped-sub", wrappedTitelZahlen(topSerie, zeitBekannt))
-    ], wrappedMusikQuelle(topSerie)));
+    ];
+    // Erst raten, dann aufloesen - mit drei Titeln aus dem eigenen Jahr.
+    const quiz = wrappedQuiz("Rate mal: Was war deine Serie des Jahres?", topSerie,
+      daten.serien.slice(1, 3), aufloesung);
+    seiten.push(wrappedSeite("top-serie", "is-top", quiz || aufloesung, wrappedMusikQuelle(topSerie)));
   }
   if (topFilm) {
     seiten.push(wrappedSeite("top-film", "is-top", [
       wrappedText("wrapped-eyebrow", "Dein Film des Jahres"),
       wrappedPoster(topFilm.bild),
       wrappedText("wrapped-title", topFilm.titel),
-      wrappedText("wrapped-sub", wrappedTitelZahlen(topFilm, zeitBekannt))
+      wrappedText("wrapped-sub", `${topFilm.ansichten}× gesehen`)
+    ]));
+  } else if (daten.filme.length >= 2) {
+    // Kein Sieger: jeder Film lief gleich oft. Dann alle, statt einen
+    // auszuwuerfeln.
+    seiten.push(wrappedSeite("top-film", "is-top", [
+      wrappedText("wrapped-eyebrow", `Deine Filme ${jahr}`),
+      wrappedPosterReihe(daten.filme.slice(0, 5)),
+      wrappedText("wrapped-lead", daten.filme.every((film) => Number(film.ansichten) <= 1)
+        ? "Jeder genau einmal – kein Film hat dich ein zweites Mal gepackt."
+        : "Gleichauf – keiner lag vorn.")
+    ]));
+  }
+
+  // Lieblingsfolge: die Folge, die am oeftesten lief.
+  if (daten.lieblingsfolge) {
+    const f = daten.lieblingsfolge;
+    seiten.push(wrappedSeite("lieblingsfolge", "is-rewatch", [
+      wrappedText("wrapped-eyebrow", "Deine Lieblingsfolge"),
+      wrappedPoster(f.bild),
+      wrappedText("wrapped-title", f.titel),
+      wrappedText("wrapped-lead", `Staffel ${f.season} · Folge ${f.episode}`),
+      wrappedGrosseZahl(f.ansichten, "× gesehen")
+    ], wrappedMusikQuelle(f)));
+  }
+
+  // Eine Staffel komplett mehrfach - nur, wenn jede Folge so oft lief.
+  if (daten.durchlauf) {
+    const d = daten.durchlauf;
+    seiten.push(wrappedSeite("durchlauf", "is-streak", [
+      wrappedText("wrapped-eyebrow", "Immer wieder von vorn"),
+      wrappedPoster(d.bild),
+      wrappedGrosseZahl(d.mal, "× komplett"),
+      wrappedText("wrapped-lead", `${d.titel} · Staffel ${d.season} – alle ${d.folgen} Folgen, jede ${d.mal}-mal.`)
+    ], wrappedMusikQuelle(d)));
+  }
+
+  // Deine Stunde: wann am meisten lief, als Uhr ueber 24 Stunden.
+  const stunden = Array.isArray(daten.stunden) ? daten.stunden : [];
+  const stundenSumme = stunden.reduce((a, s) => a + Number(s.sekunden || 0), 0);
+  if (zeitBekannt && stundenSumme >= 36000) {
+    const spitze = stunden.reduce((beste, s) => (s.sekunden > beste.sekunden ? s : beste), stunden[0]);
+    const anteil = Math.round((spitze.sekunden / stundenSumme) * 100);
+    seiten.push(wrappedSeite("stunde", "is-nacht", [
+      wrappedText("wrapped-eyebrow", "Deine Stunde"),
+      wrappedUhr(stunden, spitze.stunde),
+      wrappedText("wrapped-title", `${spitze.stunde} Uhr`),
+      wrappedText("wrapped-lead", `${reviewDauer(spitze.sekunden)} deiner Zeit fingen um diese Uhrzeit an – ${anteil} % des Jahres.`)
+    ]));
+  }
+
+  // Die Posterwand: jeder Titel des Jahres, der ein Bild hat.
+  const poster = Array.isArray(daten.posterwand) ? daten.posterwand : [];
+  if (poster.length >= 8) {
+    seiten.push(wrappedSeite("posterwand", "is-posterwand", [
+      wrappedPosterwand(poster),
+      wrappedText("wrapped-eyebrow", "Dein Jahr in Postern"),
+      wrappedGrosseZahl(daten.welten, daten.welten === 1 ? "Titel" : "Titel"),
+      wrappedText("wrapped-lead", "So viele Welten hast du besucht.")
     ]));
   }
 
@@ -5177,6 +5555,38 @@ function wrappedBauen(daten, jahr) {
       wrappedText("wrapped-title", daten.letzter.titel),
       wrappedText("wrapped-sub", reviewDatum(String(daten.letzter.wann).slice(0, 10)))
     ], wrappedMusikQuelle(daten.letzter)));
+  }
+
+  // Dein Jahr in Kapiteln - welche Serie welche Zeit gepraegt hat.
+  if (Array.isArray(daten.kapitel) && daten.kapitel.length >= 2) {
+    seiten.push(wrappedSeite("kapitel", "is-monat", [
+      wrappedText("wrapped-eyebrow", `Dein ${jahr} in Kapiteln`),
+      wrappedKapitel(daten.kapitel)
+    ]));
+  }
+
+  // Top 5 als Countdown: von Platz 5 nach oben, Platz 1 zuletzt und gross.
+  if (daten.serien.length >= 3) {
+    seiten.push(wrappedSeite("countdown", "is-top", [
+      wrappedText("wrapped-eyebrow", "Deine Top 5"),
+      wrappedCountdown(daten.serien.slice(0, 5), zeitBekannt)
+    ]));
+  }
+
+  // Der Kassenbon: das Jahr zum Mitnehmen.
+  if (daten.titel.length >= 3) {
+    const bon = wrappedKassenbon(daten, jahr, zeitBekannt);
+    const speichern = document.createElement("button");
+    speichern.type = "button";
+    speichern.className = "wrapped-ende-knopf";
+    speichern.textContent = "Bon als Bild speichern";
+    speichern.addEventListener("click", async (event) => {
+      event.stopPropagation();
+      const r = bon.getBoundingClientRect();
+      const antwort = await api.saveWrappedImage?.({ x: r.left - 30, y: r.top - 30, width: r.width + 60, height: r.height + 60 }, `${jahr}-Bon`);
+      showToast(antwort?.ok ? "Gespeichert in Bilder › ELFIX" : "Das Bild ließ sich nicht speichern");
+    });
+    seiten.push(wrappedSeite("kassenbon", "is-kassenbon", [bon, speichern]));
   }
 
   // Gemeinsam geschaut. Erst ab fuenf Stunden und nur mit gemessener Zeit:

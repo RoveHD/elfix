@@ -8850,13 +8850,18 @@ function watchpartyItems() {
     // gewann das Bild aus dem Raum, und in der Watchparty stand weiter das des
     // Anbieters, obwohl in "Weiterschauen" laengst ein eigenes hing.
     const eigenes = lokal?.customThumbnail || bekanntesEigenesBild(eintrag.url);
-    const geteilt = eintrag.thumbnail || lokal?.thumbnail || "";
+    // Ein totes AniWorld-Cover im Raum (die alte /public/img/cover/-Form, seit
+    // dem Umzug 404) zaehlt wie keines: sonst stand es bei Bleach, Black Clover,
+    // One Piece & Co. auf jedem Geraet der Runde ohne Bild (7.12.2026).
+    const raumBild = fortschritt.titelbildTot(eintrag.thumbnail) ? "" : String(eintrag.thumbnail || "");
+    const lokalesBild = fortschritt.titelbildTot(lokal?.thumbnail) ? "" : String(lokal?.thumbnail || "");
+    const geteilt = raumBild || lokalesBild;
     const bild = eigenes || geteilt;
     // Nur nachreichen, wo dieses Geraet ohnehin Mitglied ist: "share" traegt
     // den Absender sonst als Mitglied ein, und ein Bild ist kein Beitritt.
     // Nachgereicht wird nur ein echtes Anbieterbild - ein eigenes liegt als
     // Data-URL vor und gehoert niemandem sonst.
-    if (!eintrag.thumbnail && geteilt && eintrag.joined && watchparty.verbunden) {
+    if (!raumBild && geteilt && eintrag.joined && watchparty.verbunden) {
       nachreichenWatchpartyBild(eintrag, geteilt);
     }
     return {
@@ -16106,7 +16111,8 @@ ipcMain.handle("wrapped:bild-speichern", async (_event, rechteck, jahr) => {
     const bild = await mainWindow.webContents.capturePage(ausschnitt);
     const ordner = path.join(app.getPath("pictures"), "ELFIX");
     fs.mkdirSync(ordner, { recursive: true });
-    const datei = path.join(ordner, `ELFIX Rückblick ${Number(jahr) || new Date().getFullYear()}.png`);
+    const name = String(jahr || new Date().getFullYear()).replace(/[^0-9A-Za-z-]/g, "").slice(0, 20) || String(new Date().getFullYear());
+    const datei = path.join(ordner, `ELFIX Rückblick ${name}.png`);
     fs.writeFileSync(datei, bild.toPNG());
     shell.showItemInFolder(datei);
     return { ok: true, datei };

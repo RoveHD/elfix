@@ -419,7 +419,9 @@ final class Rueckblick {
         ArrayList<Karte> seiten = new ArrayList<>();
         boolean zeit = zeitBekannt(daten);
         JSONObject topSerie = erstes(daten.optJSONArray("serien"));
-        JSONObject topFilm = erstes(daten.optJSONArray("filme"));
+        // Der Film des Jahres ist der meistgesehene - nur wenn einer vorn liegt
+        // (statistik.filmDesJahresAus). Sonst kommt die Liste.
+        JSONObject topFilm = daten.optJSONObject("filmDesJahres");
         JSONObject ersterTitel = daten.optJSONObject("erster");
         // 1 - Auftakt. Der Zeitraum steht hier und nirgends sonst: er ist die
         // Einschränkung, unter der alles Folgende gilt.
@@ -467,18 +469,139 @@ final class Rueckblick {
         // 7 - Serie und Film des Jahres. Ausgewählt nach geschauter Zeit, und
         // wo die fehlt, nach Folgen - nicht nach einer erfundenen Punktzahl.
         if (topSerie != null) {
-            seiten.add(new Karte("top-serie", karte(context,
+            View[] aufloesung = {
                 augenbraue(context, "Deine Serie des Jahres"),
                 poster(context, topSerie.optString("titel", ""), bild(topSerie)),
                 zeile(context, topSerie.optString("titel", "—"), 26, Theme.TEXT_PRIMARY, true),
-                zeile(context, titelZahlen(topSerie, zeit), 14, Theme.TEXT_SECONDARY, false))));
+                zeile(context, titelZahlen(topSerie, zeit), 14, Theme.TEXT_SECONDARY, false)};
+            View quiz = quiz(context, topSerie, daten.optJSONArray("serien"), aufloesung);
+            seiten.add(new Karte("top-serie", quiz != null ? karte(context, quiz) : karte(context, aufloesung)));
         }
+        JSONArray filme = daten.optJSONArray("filme");
         if (topFilm != null) {
             seiten.add(new Karte("top-film", karte(context,
                 augenbraue(context, "Dein Film des Jahres"),
                 poster(context, topFilm.optString("titel", ""), bild(topFilm)),
                 zeile(context, topFilm.optString("titel", "—"), 26, Theme.TEXT_PRIMARY, true),
-                zeile(context, titelZahlen(topFilm, zeit), 14, Theme.TEXT_SECONDARY, false))));
+                zeile(context, topFilm.optInt("ansichten", 1) + "× gesehen", 14, Theme.TEXT_SECONDARY, false))));
+        } else if (filme != null && filme.length() >= 2) {
+            boolean alleEinmal = true;
+            for (int i = 0; i < filme.length(); i += 1) {
+                JSONObject film = filme.optJSONObject(i);
+                if (film != null && film.optInt("ansichten", 0) > 1) alleEinmal = false;
+            }
+            seiten.add(new Karte("top-film", karte(context,
+                augenbraue(context, "Deine Filme " + jahr),
+                posterReihe(context, filme, 5),
+                zeile(context, alleEinmal ? "Jeder genau einmal – kein Film hat dich ein zweites Mal gepackt."
+                    : "Gleichauf – keiner lag vorn.", 15, Theme.TEXT_SECONDARY, false))));
+        }
+
+        // Lieblingsfolge.
+        JSONObject lieblingsfolge = daten.optJSONObject("lieblingsfolge");
+        if (lieblingsfolge != null) {
+            seiten.add(new Karte("lieblingsfolge", karte(context,
+                augenbraue(context, "Deine Lieblingsfolge"),
+                poster(context, lieblingsfolge.optString("titel", ""), bild(lieblingsfolge)),
+                zeile(context, lieblingsfolge.optString("titel", ""), 24, Theme.TEXT_PRIMARY, true),
+                zeile(context, "Staffel " + lieblingsfolge.optInt("season") + " · Folge "
+                    + lieblingsfolge.optInt("episode"), 15, Theme.TEXT_SECONDARY, false),
+                grosseZahl(context, String.valueOf(lieblingsfolge.optInt("ansichten")), "× gesehen"))));
+        }
+
+        // Eine Staffel komplett mehrfach.
+        JSONObject durchlauf = daten.optJSONObject("durchlauf");
+        if (durchlauf != null) {
+            int mal = durchlauf.optInt("mal");
+            seiten.add(new Karte("durchlauf", karte(context,
+                augenbraue(context, "Immer wieder von vorn"),
+                poster(context, durchlauf.optString("titel", ""), bild(durchlauf)),
+                grosseZahl(context, String.valueOf(mal), "× komplett"),
+                zeile(context, durchlauf.optString("titel", "") + " · Staffel " + durchlauf.optInt("season")
+                    + " – alle " + durchlauf.optInt("folgen") + " Folgen, jede " + mal + "-mal.",
+                    15, Theme.TEXT_SECONDARY, false))));
+        }
+
+        // Deine Stunde.
+        JSONArray stunden = daten.optJSONArray("stunden");
+        double stundenSumme = 0;
+        int spitze = 0;
+        double spitzenWert = -1;
+        if (stunden != null) {
+            for (int i = 0; i < stunden.length(); i += 1) {
+                JSONObject s = stunden.optJSONObject(i);
+                if (s == null) continue;
+                double wert = s.optDouble("sekunden", 0);
+                stundenSumme += wert;
+                if (wert > spitzenWert) {
+                    spitzenWert = wert;
+                    spitze = s.optInt("stunde", i);
+                }
+            }
+        }
+        if (zeit && stunden != null && stundenSumme >= 36000) {
+            seiten.add(new Karte("stunde", karte(context,
+                augenbraue(context, "Deine Stunde"),
+                stundenBalken(context, stunden, spitze),
+                zeile(context, spitze + " Uhr", 40, Theme.TEXT_PRIMARY, true),
+                zeile(context, dauer(spitzenWert) + " deiner Zeit fingen um diese Uhrzeit an – "
+                    + Math.round(spitzenWert / stundenSumme * 100) + " % des Jahres.", 15, Theme.TEXT_SECONDARY, false))));
+        }
+
+        // Posterwand.
+        JSONArray wand = daten.optJSONArray("posterwand");
+        if (wand != null && wand.length() >= 8) {
+            seiten.add(new Karte("posterwand", karte(context,
+                augenbraue(context, "Dein Jahr in Postern"),
+                posterGitter(context, wand, 12),
+                grosseZahl(context, String.valueOf(daten.optInt("welten")), "Titel"),
+                zeile(context, "So viele Welten hast du besucht.", 15, Theme.TEXT_SECONDARY, false))));
+        }
+
+        // Dein Jahr in Kapiteln.
+        JSONArray kapitel = daten.optJSONArray("kapitel");
+        if (kapitel != null && kapitel.length() >= 2) {
+            LinearLayout liste = new LinearLayout(context);
+            liste.setOrientation(LinearLayout.VERTICAL);
+            int ab = Math.max(0, kapitel.length() - 6);
+            for (int i = ab; i < kapitel.length(); i += 1) {
+                JSONObject k = kapitel.optJSONObject(i);
+                if (k == null) continue;
+                String von = monatKurz(k.optString("von")), bis = monatKurz(k.optString("bis"));
+                liste.addView(titelZeile(context, k.optString("bild", ""), "KAPITEL " + (i - ab + 1) + " · "
+                    + von + (von.equals(bis) ? "" : "–" + bis), k.optString("titel", ""), false));
+            }
+            seiten.add(new Karte("kapitel", karte(context,
+                augenbraue(context, "Dein " + jahr + " in Kapiteln"), liste)));
+        }
+
+        // Top 5 als Countdown.
+        JSONArray serienListe = daten.optJSONArray("serien");
+        if (serienListe != null && serienListe.length() >= 3) {
+            LinearLayout liste = new LinearLayout(context);
+            liste.setOrientation(LinearLayout.VERTICAL);
+            int anzahl = Math.min(5, serienListe.length());
+            for (int i = 0; i < anzahl; i += 1) {
+                JSONObject s = serienListe.optJSONObject(i);
+                if (s == null) continue;
+                View z = titelZeile(context, bild(s), "#" + (i + 1) + " · " + titelZahlen(s, zeit),
+                    s.optString("titel", ""), i == 0);
+                // Platz 5 zuerst, Platz 1 zuletzt.
+                final long verzug = 250L + (anzahl - 1 - i) * 450L;
+                spaeter(z, () -> {
+                    z.setAlpha(0f);
+                    z.setTranslationX(-MobileViews.dp(context, 40));
+                    z.animate().alpha(1f).translationX(0).setStartDelay(verzug).setDuration(450).start();
+                });
+                liste.addView(z);
+            }
+            seiten.add(new Karte("countdown", karte(context, augenbraue(context, "Deine Top 5"), liste)));
+        }
+
+        // Der Kassenbon.
+        JSONArray alleTitel = daten.optJSONArray("titel");
+        if (alleTitel != null && alleTitel.length() >= 3) {
+            seiten.add(new Karte("kassenbon", karte(context, kassenbon(context, daten, jahr, zeit, alleTitel))));
         }
 
         // 8 - Genre des Jahres samt Verfolgerfeld.
@@ -924,6 +1047,272 @@ final class Rueckblick {
 
     private static JSONObject erstes(JSONArray liste) {
         return liste == null || liste.length() == 0 ? null : liste.optJSONObject(0);
+    }
+
+    /* ------------------------------------------------- Neue Karten, Helfer */
+
+    /**
+     * Bewegungen, die erst laufen, wenn die Karte zu sehen ist. Gebaut werden
+     * alle Karten auf einmal; eine Animation, die beim Bauen startet, waere
+     * vorbei, bevor man die Karte erreicht. {@link #abspielen} sucht im Baum
+     * der gezeigten Karte nach eingetragenen Ansichten und startet sie.
+     */
+    private static final java.util.WeakHashMap<View, Runnable> BEWEGUNGEN = new java.util.WeakHashMap<>();
+
+    private static void spaeter(View ansicht, Runnable bewegung) {
+        BEWEGUNGEN.put(ansicht, bewegung);
+    }
+
+    /** Startet die Bewegungen einer gezeigten Karte - von MainActivity.wrappedZeichnen. */
+    static void abspielen(View wurzel) {
+        if (wurzel == null) return;
+        Runnable eigene = BEWEGUNGEN.get(wurzel);
+        if (eigene != null) eigene.run();
+        if (wurzel instanceof ViewGroup) {
+            ViewGroup gruppe = (ViewGroup) wurzel;
+            for (int i = 0; i < gruppe.getChildCount(); i += 1) abspielen(gruppe.getChildAt(i));
+        }
+    }
+
+    private static String monatKurz(String monat) {
+        try {
+            String name = MONATE[Math.max(0, Math.min(11, Integer.parseInt(monat.substring(5, 7)) - 1))];
+            return name.substring(0, Math.min(3, name.length()));
+        } catch (Exception fehler) {
+            return "";
+        }
+    }
+
+    /** Ein Ratespiel vor der Aufloesung - drei Titel aus dem eigenen Jahr. */
+    private static View quiz(Context context, JSONObject richtig, JSONArray serien, View[] aufloesung) {
+        if (serien == null || serien.length() < 3) return null;
+        ArrayList<String> optionen = new ArrayList<>();
+        for (int i = 0; i < 3; i += 1) optionen.add(serien.optJSONObject(i).optString("titel", ""));
+        java.util.Collections.sort(optionen);
+        String loesung = richtig.optString("titel", "");
+        LinearLayout kasten = new LinearLayout(context);
+        kasten.setOrientation(LinearLayout.VERTICAL);
+        kasten.addView(augenbraue(context, "Quiz"));
+        kasten.addView(zeile(context, "Rate mal: Was war deine Serie des Jahres?", 24, Theme.TEXT_PRIMARY, true));
+        for (String option : optionen) {
+            TextView knopf = new TextView(context);
+            knopf.setText(option);
+            knopf.setTextColor(Theme.TEXT_PRIMARY);
+            knopf.setTextSize(16);
+            knopf.setTypeface(Typeface.DEFAULT_BOLD);
+            knopf.setGravity(Gravity.CENTER);
+            int rand = MobileViews.dp(context, 14);
+            knopf.setPadding(rand, rand, rand, rand);
+            knopf.setFocusable(true);
+            knopf.setClickable(true);
+            android.graphics.drawable.StateListDrawable grund = new android.graphics.drawable.StateListDrawable();
+            grund.addState(new int[]{android.R.attr.state_focused},
+                MobileViews.shape(context, Theme.PRIMARY_MUTED, 16, Theme.TEXT_PRIMARY, 2));
+            grund.addState(new int[]{android.R.attr.state_pressed},
+                MobileViews.shape(context, Theme.SURFACE_PRESSED, 16, Theme.PRIMARY, 1));
+            grund.addState(new int[]{}, MobileViews.shape(context, Theme.SURFACE, 16, Theme.BORDER, 1));
+            knopf.setBackground(grund);
+            knopf.setOnClickListener(v -> {
+                boolean treffer = option.equals(loesung);
+                kasten.removeAllViews();
+                TextView urteil = zeile(context, treffer ? "Richtig! 🎉" : "Knapp daneben – es war …", 20, Theme.PRIMARY, true);
+                urteil.setGravity(Gravity.CENTER_HORIZONTAL);
+                kasten.addView(urteil);
+                for (View teil : aufloesung) {
+                    if (teil == null) continue;
+                    if (teil.getParent() instanceof ViewGroup) ((ViewGroup) teil.getParent()).removeView(teil);
+                    mittig(teil);
+                    teil.setAlpha(0f);
+                    teil.setScaleX(0.9f);
+                    teil.setScaleY(0.9f);
+                    kasten.addView(teil);
+                    teil.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(420).start();
+                }
+            });
+            LinearLayout.LayoutParams lage = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lage.topMargin = MobileViews.dp(context, 10);
+            kasten.addView(knopf, lage);
+        }
+        return kasten;
+    }
+
+    /** Mehrere Poster nebeneinander - die Filme ohne Sieger. */
+    private static View posterReihe(Context context, JSONArray eintraege, int hoechstens) {
+        LinearLayout reihe = new LinearLayout(context);
+        reihe.setOrientation(LinearLayout.HORIZONTAL);
+        reihe.setGravity(Gravity.CENTER_HORIZONTAL);
+        int anzahl = Math.min(hoechstens, eintraege.length());
+        for (int i = 0; i < anzahl; i += 1) {
+            JSONObject e = eintraege.optJSONObject(i);
+            if (e == null) continue;
+            FrameLayout bild = MobileViews.poster(context, null, e.optString("titel", ""), bild(e), 0, 56, 84, 14f, 0);
+            LinearLayout.LayoutParams lage = new LinearLayout.LayoutParams(MobileViews.dp(context, 56), MobileViews.dp(context, 84));
+            lage.leftMargin = lage.rightMargin = MobileViews.dp(context, 4);
+            final long verzug = 150L + i * 110L;
+            spaeter(bild, () -> {
+                bild.setAlpha(0f);
+                bild.setTranslationY(MobileViews.dp(context, 20));
+                bild.animate().alpha(1f).translationY(0).setStartDelay(verzug).setDuration(400).start();
+            });
+            reihe.addView(bild, lage);
+        }
+        return reihe;
+    }
+
+    /** Die Posterwand als Gitter, vier je Reihe. */
+    private static View posterGitter(Context context, JSONArray poster, int hoechstens) {
+        LinearLayout gitter = new LinearLayout(context);
+        gitter.setOrientation(LinearLayout.VERTICAL);
+        gitter.setGravity(Gravity.CENTER_HORIZONTAL);
+        LinearLayout reihe = null;
+        int anzahl = Math.min(hoechstens, poster.length());
+        for (int i = 0; i < anzahl; i += 1) {
+            if (i % 4 == 0) {
+                reihe = new LinearLayout(context);
+                reihe.setOrientation(LinearLayout.HORIZONTAL);
+                reihe.setGravity(Gravity.CENTER_HORIZONTAL);
+                gitter.addView(reihe);
+            }
+            JSONObject e = poster.optJSONObject(i);
+            FrameLayout bild = MobileViews.poster(context, null, e == null ? "" : e.optString("titel", ""),
+                e == null ? "" : e.optString("bild", ""), 0, 52, 78, 12f, 0);
+            LinearLayout.LayoutParams lage = new LinearLayout.LayoutParams(MobileViews.dp(context, 52), MobileViews.dp(context, 78));
+            int r = MobileViews.dp(context, 3);
+            lage.setMargins(r, r, r, r);
+            final long verzug = 60L * i;
+            final float drehung = i % 2 == 0 ? -4f : 4f;
+            spaeter(bild, () -> {
+                bild.setAlpha(0f);
+                bild.setRotation(drehung);
+                bild.animate().alpha(0.85f).rotation(0f).setStartDelay(verzug).setDuration(380).start();
+            });
+            reihe.addView(bild, lage);
+        }
+        return gitter;
+    }
+
+    /** 24 Balken, die nacheinander wachsen; die Spitze in der Kartenfarbe. */
+    private static View stundenBalken(Context context, JSONArray stunden, int spitze) {
+        LinearLayout reihe = new LinearLayout(context);
+        reihe.setOrientation(LinearLayout.HORIZONTAL);
+        reihe.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        double groesste = 1;
+        for (int i = 0; i < stunden.length(); i += 1) {
+            JSONObject s = stunden.optJSONObject(i);
+            if (s != null) groesste = Math.max(groesste, s.optDouble("sekunden", 0));
+        }
+        int hoehe = MobileViews.dp(context, 110);
+        int[] farben = kartenFarben("stunde");
+        for (int i = 0; i < stunden.length(); i += 1) {
+            JSONObject s = stunden.optJSONObject(i);
+            double wert = s == null ? 0 : s.optDouble("sekunden", 0);
+            View balken = new View(context);
+            balken.setBackground(MobileViews.shape(context, i == spitze ? farben[1]
+                : MobileViews.blend(Theme.TEXT_DISABLED, Theme.SURFACE, 0.2f), 3, Color.TRANSPARENT, 0));
+            int h = Math.max(MobileViews.dp(context, 4), (int) Math.round(hoehe * wert / groesste));
+            LinearLayout.LayoutParams lage = new LinearLayout.LayoutParams(MobileViews.dp(context, 8), h);
+            lage.leftMargin = lage.rightMargin = MobileViews.dp(context, 2);
+            balken.setPivotY(h);
+            final long verzug = 30L * i;
+            spaeter(balken, () -> {
+                balken.setScaleY(0f);
+                balken.animate().scaleY(1f).setStartDelay(verzug).setDuration(450).start();
+            });
+            reihe.addView(balken, lage);
+        }
+        reihe.setMinimumHeight(hoehe);
+        return reihe;
+    }
+
+    /** Eine Zeile mit kleinem Poster, Kopf und Titel - fuer Kapitel und Countdown. */
+    private static View titelZeile(Context context, String bildUrl, String kopf, String titel, boolean hervor) {
+        LinearLayout zeile = new LinearLayout(context);
+        zeile.setOrientation(LinearLayout.HORIZONTAL);
+        zeile.setGravity(Gravity.CENTER_VERTICAL);
+        int rand = MobileViews.dp(context, 10);
+        zeile.setPadding(rand, rand / 2, rand, rand / 2);
+        if (hervor) {
+            zeile.setBackground(MobileViews.shape(context, MobileViews.blend(Theme.SURFACE, kartenFarben("top-serie")[0], 0.28f),
+                14, kartenFarben("top-serie")[0], 1));
+        }
+        FrameLayout bild = MobileViews.poster(context, null, titel, bildUrl, 0, hervor ? 48 : 38, hervor ? 72 : 57, 12f, 0);
+        zeile.addView(bild, new LinearLayout.LayoutParams(MobileViews.dp(context, hervor ? 48 : 38),
+            MobileViews.dp(context, hervor ? 72 : 57)));
+        LinearLayout text = new LinearLayout(context);
+        text.setOrientation(LinearLayout.VERTICAL);
+        text.setPadding(MobileViews.dp(context, 12), 0, 0, 0);
+        TextView oben = new TextView(context);
+        oben.setText(kopf);
+        oben.setTextColor(Theme.PRIMARY);
+        oben.setTextSize(11);
+        oben.setTypeface(Typeface.DEFAULT_BOLD);
+        TextView name = new TextView(context);
+        name.setText(titel);
+        name.setTextColor(Theme.TEXT_PRIMARY);
+        name.setTextSize(hervor ? 18 : 15);
+        name.setTypeface(Typeface.DEFAULT_BOLD);
+        name.setMaxLines(2);
+        name.setEllipsize(TextUtils.TruncateAt.END);
+        text.addView(oben);
+        text.addView(name);
+        zeile.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        LinearLayout.LayoutParams lage = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lage.topMargin = MobileViews.dp(context, 6);
+        zeile.setLayoutParams(lage);
+        return zeile;
+    }
+
+    /** Der Kassenbon in Schreibmaschinenschrift auf hellem Papier. */
+    private static View kassenbon(Context context, JSONObject daten, int jahr, boolean zeit, JSONArray titel) {
+        LinearLayout bon = new LinearLayout(context);
+        bon.setOrientation(LinearLayout.VERTICAL);
+        int rand = MobileViews.dp(context, 18);
+        bon.setPadding(rand, rand, rand, rand);
+        bon.setBackground(MobileViews.shape(context, 0xFFF6F1E6, 6, Color.TRANSPARENT, 0));
+        bon.setRotation(-2f);
+        int tinte = 0xFF1C1B19;
+        TextView kopf = bonZeile(context, "ELFIX · " + jahr, "", tinte, 18, true);
+        kopf.setGravity(Gravity.CENTER_HORIZONTAL);
+        bon.addView(kopf);
+        bon.addView(bonZeile(context, "SCHAUTAGE", String.valueOf(daten.optInt("tage")), tinte, 13, false));
+        bon.addView(bonZeile(context, "--------------------------------", "", tinte, 13, false));
+        for (int i = 0; i < Math.min(6, titel.length()); i += 1) {
+            JSONObject e = titel.optJSONObject(i);
+            if (e == null) continue;
+            String rechts = zeit && e.optDouble("sekunden", 0) > 0 ? dauer(e.optDouble("sekunden"))
+                : e.optInt("folgen") + " F.";
+            bon.addView(bonZeile(context, (i + 1) + ". " + e.optString("titel", ""), rechts, tinte, 13, false));
+        }
+        bon.addView(bonZeile(context, "--------------------------------", "", tinte, 13, false));
+        bon.addView(bonZeile(context, "FOLGEN", String.valueOf(daten.optInt("folgen")), tinte, 13, false));
+        if (zeit) bon.addView(bonZeile(context, "SUMME", dauer(daten.optDouble("sekunden")), tinte, 16, true));
+        JSONObject typ = daten.optJSONObject("typ");
+        if (typ != null) bon.addView(bonZeile(context, "TYP", typ.optString("name", ""), tinte, 13, false));
+        TextView dank = bonZeile(context, "▌│█║▌║▌║█│▌║▌│║█▌\nDanke fürs Schauen!", "", tinte, 14, true);
+        dank.setGravity(Gravity.CENTER_HORIZONTAL);
+        bon.addView(dank);
+        spaeter(bon, () -> {
+            bon.setTranslationY(-MobileViews.dp(context, 60));
+            bon.setAlpha(0f);
+            bon.animate().translationY(0).alpha(1f).setDuration(700).start();
+        });
+        // In einen Rahmen, damit karte() die Zeilen nicht mittig stellt.
+        FrameLayout huelle = new FrameLayout(context);
+        huelle.addView(bon, new FrameLayout.LayoutParams(MobileViews.dp(context, 300),
+            ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL));
+        return huelle;
+    }
+
+    private static TextView bonZeile(Context context, String links, String rechts, int farbe, float groesse, boolean fett) {
+        TextView zeile = new TextView(context);
+        zeile.setText(rechts.isEmpty() ? links : links + "  " + rechts);
+        zeile.setTextColor(farbe);
+        zeile.setTextSize(groesse);
+        zeile.setTypeface(Typeface.create(Typeface.MONOSPACE, fett ? Typeface.BOLD : Typeface.NORMAL));
+        zeile.setPadding(0, MobileViews.dp(context, 2), 0, 0);
+        return zeile;
     }
 
     /* --------------------------------------------------- Die Rueckblick-Party */

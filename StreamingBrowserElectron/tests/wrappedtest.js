@@ -135,10 +135,11 @@ const satz = (zusatz = {}) => ({
 
 function element(tag) {
   const knoten = {
-    tag, textContent: "", dataset: {}, style: {}, kinder: [], klassen: new Set(),
+    tag, textContent: "", dataset: {}, style: { setProperty() {} }, kinder: [], klassen: new Set(),
+    setAttribute() {},
     classList: { add: (...c) => c.forEach((x) => knoten.klassen.add(x)), remove: () => {}, contains: () => false, toggle: () => false },
     addEventListener() {},
-    append(...k) { knoten.kinder.push(...k.filter(Boolean)); },
+    append(...k) { knoten.kinder.push(...k.filter((x) => x && typeof x === "object")); },
     querySelectorAll: () => [],
     text() {
       return [knoten.textContent, ...knoten.kinder.map((k) => k.text())].join(" ").trim();
@@ -153,7 +154,7 @@ function element(tag) {
 
 function seitenBauen(daten, jahr) {
   const kontext = {
-    document: { createElement: element },
+    document: { createElement: element, createElementNS: (_ns, tag) => element(tag) },
     reviewDauer: (s) => `${Math.round(s / 3600)} h`,
     reviewDatum: (t) => String(t),
     Math, Date, Number, String, Boolean, Array, Object, JSON, console
@@ -199,7 +200,8 @@ function bilanz(zusatz = {}) {
     laengsteSitzung: 24120, sitzungsschnitt: 5640, folgenJeTag: 4.2,
     genres: GENRES.map((g, i) => ({ ...g, sekunden: 200000 - i * 80000, titel: 8 - i })),
     titel: [], serien: [{ titel: "Demon Slayer", folgen: 38, sekunden: 52000, bild: "p.jpg", wiederholungen: 0 }],
-    filme: [{ titel: "Dune", folgen: 1, sekunden: 9000, bild: "d.jpg", wiederholungen: 0 }],
+    filme: [{ titel: "Dune", folgen: 1, sekunden: 9000, bild: "d.jpg", wiederholungen: 0, ansichten: 2 }],
+    filmDesJahres: { titel: "Dune", folgen: 1, sekunden: 9000, bild: "d.jpg", ansichten: 2 },
     wiederholteste: [], verlauf: [],
     erster: { titel: "Loki", wann: "2027-01-04", bild: "l.jpg" },
     letzter: { titel: "Arcane", wann: "2027-12-20", bild: "a.jpg" },
@@ -393,8 +395,12 @@ pruefe("Der Inhalt wird nicht vorgehalten",
 pruefe("Die Abschlusskarte ist ein geschlossener Block mit eigener Kennung",
   /karte\.id = "wrappedSummary";/.test(RENDERER),
   "daraus laesst sich spaeter ein Bild erzeugen, ohne umzubauen");
+// Ausgenommen ist der Kassenbon: er ist Papier und soll in jedem Theme wie
+// Papier aussehen - das ist seine Aussage, keine vergessene Farbe.
+const WRAPPED_CSS = CSS.slice(CSS.indexOf("--- ELFIX Wrapped"));
+const OHNE_BON = WRAPPED_CSS.replace(/\/\* Der Kassenbon \*\/[\s\S]*?\/\* Die Posterwand/, "");
 pruefe("Das Theme wird durchgehend benutzt",
-  !/#[0-9a-f]{6}/i.test(CSS.slice(CSS.indexOf("--- ELFIX Wrapped"))),
+  !/#[0-9a-f]{6}/i.test(OHNE_BON),
   "keine festen Farben - Hell, Dunkel und eigene Akzente muessen weiter gelten");
 
 /* ------------------------------------------------- Und dasselbe auf dem Telefon */

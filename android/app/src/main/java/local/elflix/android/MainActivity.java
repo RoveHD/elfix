@@ -783,6 +783,8 @@ public class MainActivity extends Activity {
     private String wrappedPartyRaum = "";
     private JSONObject wrappedPartyStand = new JSONObject();
     private String wrappedPartyAbdruck = "";
+    /** Welche Karte zuletzt gezeigt wurde - fuer die Richtung des Wechsels. */
+    private int wrappedZuletztGezeigt = -1;
     private LinearLayout wrappedPlatz;
     /** Die feste Leiste unter der Karte: Punkte und Knoepfe - siehe wrappedGeruest(). */
     private LinearLayout wrappedLeiste;
@@ -4983,6 +4985,7 @@ public class MainActivity extends Activity {
         abschnitteFuer("wrapped");
         activeProvider = null;
         wrappedJahr = jahr;
+        wrappedZuletztGezeigt = -1;
         content.removeAllViews();
         updateBottomNav();
 
@@ -5198,6 +5201,7 @@ public class MainActivity extends Activity {
         wrappedPartyRaum = code;
         wrappedJahr = jahr > 0 ? jahr : java.util.Calendar.getInstance().get(java.util.Calendar.YEAR);
         currentScreen = "wrappedparty";
+        wrappedZuletztGezeigt = -1;
         abschnitteFuer("wrapped");
         activeProvider = null;
         content.removeAllViews();
@@ -5362,6 +5366,20 @@ public class MainActivity extends Activity {
             fernseher ? dp(WRAPPED_TV_BREITE_DP) : ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT);
         wrappedPlatz.addView(karte, kartenParams);
+        // Kartenwechsel als Bewegung: die neue Karte kommt aus der Richtung,
+        // in die geblaettert wurde, und die Inhalte der Karte (Countdown,
+        // Balken, Poster, Bon) laufen erst jetzt an.
+        int richtung = stelle >= wrappedZuletztGezeigt ? 1 : -1;
+        if (stelle != wrappedZuletztGezeigt) {
+            karte.setAlpha(0f);
+            karte.setTranslationX(dp(48) * richtung);
+            karte.setScaleX(0.96f);
+            karte.setScaleY(0.96f);
+            karte.animate().alpha(1f).translationX(0).scaleX(1f).scaleY(1f).setDuration(420)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator(2f)).start();
+            Rueckblick.abspielen(karte);
+        }
+        wrappedZuletztGezeigt = stelle;
 
         addSpacing(wrappedLeiste, Rueckblick.punkte(this, wrappedSeiten.size(), stelle),
             MobileViews.ITEM_GAP);

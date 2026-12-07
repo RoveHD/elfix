@@ -3,6 +3,35 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.0.88 — 7. Dezember 2026
+
+- **Rückblick wie eine Story:** Jede Karte steht acht Sekunden, der Strich oben
+  füllt sich, dann geht es von selbst weiter. Gedrückt halten hält an.
+  - Karten gleiten in Blätterrichtung herein.
+  - Große Titel kommen Wort für Wort.
+  - Auf den Höhepunkten gibt es Konfetti.
+  - Wer Animationen ausgeschaltet hat, bekommt das alles nicht.
+- **Neue Karten (PC und Android):**
+  - **Lieblingsfolge:** die Folge, die du am öftesten gesehen hast, zum
+    Beispiel „Code Geass · Staffel 1 · Folge 20 – 5× gesehen“.
+  - **Immer wieder von vorn:** eine Staffel komplett mehrfach. Nur wenn wirklich
+    jede Folge so oft lief.
+  - **Deine Stunde:** eine 24-Stunden-Uhr, die sich aufbaut, mit der Uhrzeit, zu
+    der am meisten lief.
+  - **Dein Jahr in Kapiteln:** welche Serie welche Phase des Jahres geprägt hat.
+  - **Deine Top 5:** als Countdown von Platz 5 bis Platz 1.
+  - **Dein Jahr in Postern:** eine bewegte Wand aus allen Titeln des Jahres.
+  - **Der Kassenbon:** das Jahr als Bon zum Speichern und Teilen.
+  - **Quiz:** „Rate deine Serie des Jahres“, mit Auflösung.
+- **Film des Jahres** ist jetzt der Film, den du am öftesten gesehen hast. Bisher
+  gewann der mit den meisten Minuten. Weil jeder Film nur einmal lief, war das
+  schlicht der längste. Liegen mehrere gleichauf, zeigt der Rückblick „Deine
+  Filme“ als Reihe statt einen auszuwürfeln.
+- **Bilder in Watchparty-Räumen:** Ein totes AniWorld-Cover im Raum zählt
+  jetzt wie keines. Der PC nimmt sein eigenes funktionierendes Bild und reicht
+  es dem Raum nach. Bisher fehlten so die Bilder bei Bleach, Black Clover, One
+  Piece, Naruto, Pokémon & Co. auf allen Geräten der Runde.
+
 ## 2.0.87 — 7. Dezember 2026
 
 - **Rückblick-Party:** Vergleicht euren Jahresrückblick mit der Runde.
