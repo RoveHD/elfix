@@ -1,6 +1,8 @@
 package local.elflix.android;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
@@ -39,5 +41,24 @@ public class HochrechnerTest {
             ANTWORT_VOM_RECHNER.replace("47820", "0"), NONCE, ZUGANG, "192.168.1.210"));
         assertEquals("", Hochrechner.antwortPruefen(
             ANTWORT_VOM_RECHNER.replace("hochrechner\",", "anderes\","), NONCE, ZUGANG, "192.168.1.210"));
+    }
+
+    /** PC aus: der Fernseher wechselt auf die eigene Quelle. */
+    @Test
+    public void ausgeschalteterPcGiltAlsWeg() {
+        assertTrue(Hochrechner.pcUnerreichbar(new java.io.IOException(new java.net.ConnectException("Failed to connect"))));
+        assertTrue(Hochrechner.pcUnerreichbar(new java.net.NoRouteToHostException("No route to host")));
+        assertTrue(Hochrechner.pcUnerreichbar(new java.io.IOException(new java.net.SocketTimeoutException("failed to connect to /192.168.1.210 after 12000ms"))));
+        assertTrue(Hochrechner.pcUnerreichbar(new java.net.SocketException("Connection reset")));
+        assertTrue(Hochrechner.pcUnerreichbar(new java.io.IOException("unexpected end of stream on http://192.168.1.210:47820/...")));
+    }
+
+    /** Ein PC, der nach einem Sprung nur langsam rechnet, ist nicht weg. */
+    @Test
+    public void langsamerPcGiltNichtAlsWeg() {
+        assertFalse(Hochrechner.pcUnerreichbar(new java.net.SocketTimeoutException("timeout")));
+        assertFalse(Hochrechner.pcUnerreichbar(new java.net.SocketTimeoutException("Read timed out")));
+        assertFalse(Hochrechner.pcUnerreichbar(new java.io.IOException("Response code: 503")));
+        assertFalse(Hochrechner.pcUnerreichbar(null));
     }
 }

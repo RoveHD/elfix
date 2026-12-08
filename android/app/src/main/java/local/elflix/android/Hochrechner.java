@@ -89,6 +89,38 @@ final class Hochrechner {
             .putBoolean("hochrechner_nutzen", an).apply();
     }
 
+    /**
+     * Der Strom des Rechners brach ab (PC aus, Netz weg). Die naechste Folge
+     * sucht ihn neu, statt eine Minute lang die alte Adresse anzufragen.
+     */
+    static void verloren() {
+        gefundenBasis = "";
+        gefundenAm = 0;
+        zuletztVergeblich = System.currentTimeMillis();
+    }
+
+    /**
+     * Ist der PC selbst nicht mehr da? Verbindung abgelehnt, keine Route,
+     * Verbindungsaufbau abgelaufen, Verbindung mitten im Stueck abgerissen.
+     * Ein HTTP-Fehler oder ein Lese-Timeout heisst dagegen: der PC lebt und
+     * rechnet nur noch (nach einem Sprung wartet er bis zu 45 s auf ffmpeg).
+     */
+    static boolean pcUnerreichbar(Throwable fehler) {
+        for (Throwable t = fehler; t != null; t = t.getCause()) {
+            if (t instanceof java.net.ConnectException || t instanceof java.net.NoRouteToHostException
+                || t instanceof java.net.PortUnreachableException) return true;
+            String text = t.getMessage() == null ? "" : t.getMessage().toLowerCase(java.util.Locale.ROOT);
+            if (t instanceof java.net.SocketTimeoutException) return text.contains("connect");
+            if (t instanceof java.net.SocketException || t instanceof java.io.EOFException) {
+                if (text.contains("reset") || text.contains("abort") || text.contains("broken pipe")
+                    || text.contains("unreachable") || t instanceof java.io.EOFException) return true;
+            }
+            if (text.contains("unexpected end of stream")) return true;
+            if (t.getCause() == t) break;
+        }
+        return false;
+    }
+
     /** Zuletzt gefundener Rechner, fuer die Anzeige in den Einstellungen. */
     static String zuletztGefunden() {
         return System.currentTimeMillis() - gefundenAm < GEFUNDEN_GUELTIG_MS ? gefundenBasis : "";

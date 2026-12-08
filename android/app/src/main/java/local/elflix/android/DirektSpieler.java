@@ -47,6 +47,9 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.SeekParameters;
+import androidx.media3.exoplayer.analytics.AnalyticsListener;
+import androidx.media3.exoplayer.source.LoadEventInfo;
+import androidx.media3.exoplayer.source.MediaLoadData;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.exoplayer.video.VideoFrameMetadataListener;
 import androidx.media3.ui.PlayerView;
@@ -156,6 +159,18 @@ final class DirektSpieler {
         default void netzAntwort(CookieNetz.Antwort antwort) { }
         /** Media3 hat statt Medium eine manuell zu bestaetigende Schutzseite erhalten. */
         default void herausforderung(CookieNetz.Antwort antwort) { }
+
+        /**
+         * Der Strom vom PC stockt: erste Ladefehler. Die eigene Quelle schon
+         * jetzt im Hintergrund aufloesen, waehrend der Puffer noch spielt.
+         */
+        default void hochrechnerWackelt() { }
+
+        /**
+         * Der PC ist weg (ausgeschaltet, Netz weg). Ab {@code stelle} mit der
+         * eigenen Quelle weiterspielen. {@code true}: wird erledigt.
+         */
+        default boolean hochrechnerWeg(double stelle) { return false; }
     }
 
     /* --------------------------------------------------- Die Farben des Players */
@@ -2357,6 +2372,9 @@ final class DirektSpieler {
         externerSprungOffen = false;
         quelleLaedt = true;
         challengeWartet = false;
+        hochrechnerFehler = 0;
+        hochrechnerWegGemeldet = false;
+        handler.removeCallbacks(hochrechnerStockt);
         final int generation = ++netzGeneration;
         vorschauUrl = url;
         vorschauTyp = typ == null ? "" : typ;
@@ -2396,6 +2414,19 @@ final class DirektSpieler {
         handler.postDelayed(bildDiagnose, 15000);
         bild.setPlayer(player);
         ExoPlayer lauf = player;
+        lauf.addAnalyticsListener(new AnalyticsListener() {
+            @Override public void onLoadError(AnalyticsListener.EventTime zeit, LoadEventInfo info,
+                MediaLoadData daten, java.io.IOException fehler, boolean abgebrochen) {
+                if (abgebrochen || geschlossen || player != lauf || !Hochrechner.pcUnerreichbar(fehler)) return;
+                handler.post(() -> { if (player == lauf) hochrechnerLadefehler(); });
+            }
+            @Override public void onLoadCompleted(AnalyticsListener.EventTime zeit, LoadEventInfo info,
+                MediaLoadData daten) {
+                if (player != lauf || hochrechnerFehler == 0 || hochrechnerWegGemeldet) return;
+                hochrechnerFehler = 0;
+                handler.removeCallbacks(hochrechnerStockt);
+            }
+        });
         lauf.setVideoFrameMetadataListener(new VideoFrameMetadataListener() {
             @Override public void onVideoFrameAboutToBeRendered(long presentationTimeUs,
                 long releaseTimeNs, Format format, android.media.MediaFormat mediaFormat) {
@@ -2428,6 +2459,10 @@ final class DirektSpieler {
                 if (geschlossen || player != lauf) return;
                 puffer.setVisibility(state == Player.STATE_BUFFERING ? View.VISIBLE : View.GONE);
                 mitteZeichnen();
+                if (state == Player.STATE_BUFFERING && hochrechnerFehler > 0 && !hochrechnerWegGemeldet) {
+                    handler.removeCallbacks(hochrechnerStockt);
+                    handler.postDelayed(hochrechnerStockt, HOCHRECHNER_STOCKT_MS);
+                }
                 if (state == Player.STATE_READY) {
                     quelleLaedt = false;
                     kastenZu();
@@ -2463,6 +2498,8 @@ final class DirektSpieler {
                 if (player != lauf) return;
                 puffer.setVisibility(View.GONE);
                 if (challengeWartet) return;
+                // Der PC ist weg: an derselben Stelle selbst weiterspielen.
+                if (hochrechnerVerloren()) return;
                 // Erst eine Stufe zurueck: unter "Qualität" gab der Decoder am
                 // Fire TV nach Sekunden auf, "Schnell" lief dort flüssig.
                 if (anime4k != null && vorschauUrl != null && !vorschauUrl.equals(anime4kSchnellFuer)
@@ -3715,6 +3752,54 @@ final class DirektSpieler {
     /** Breite/Hoehe von Quelle und Ziel; Ziel 0 heisst: eigene Quelle, kein Rechner. */
     void vomHochrechner(int quelleBreite, int quelleHoehe, int zielBreite, int zielHoehe) {
         hochrechnerGroessen = zielBreite > 0 ? new int[] { quelleBreite, quelleHoehe, zielBreite, zielHoehe } : null;
+    }
+
+    /** Spielt dieser Player gerade den Strom des PCs? */
+    boolean spieltVomHochrechner() { return hochrechnerGroessen != null && player != null; }
+
+    /** Soll die Wiedergabe laufen (nicht pausiert)? Fuer den Wechsel weg vom PC. */
+    boolean sollSpielen() { return player != null && player.getPlayWhenReady(); }
+
+    /*
+     * Faellt der PC weg (ausgeschaltet, 8.12.2026), spielte der Fernseher den
+     * Puffer leer und blieb mit "Diese Quelle spielt nicht" stehen. Jetzt:
+     * beim ersten Ladefehler wird die eigene Quelle vorbereitet, und gilt der
+     * PC als weg, geht es an derselben Stelle mit ihr weiter.
+     *
+     * Als weg gilt er nach zwei Ladefehlern ohne geglueckte Ladung dazwischen,
+     * nach einem Playerfehler oder wenn nach einem Ladefehler das Bild
+     * HOCHRECHNER_STOCKT_MS lang steht. Ein einzelner Aussetzer im WLAN reicht nicht.
+     */
+    private static final long HOCHRECHNER_STOCKT_MS = 4000;
+    private int hochrechnerFehler;
+    private boolean hochrechnerWegGemeldet;
+    private final Runnable hochrechnerStockt = () -> {
+        if (spieltVomHochrechner() && hochrechnerFehler > 0
+            && player.getPlaybackState() == Player.STATE_BUFFERING) hochrechnerVerloren();
+    };
+
+    private void hochrechnerLadefehler() {
+        if (!spieltVomHochrechner() || hochrechnerWegGemeldet) return;
+        hochrechnerFehler++;
+        Log.w("ELFIX", "Hochrechner: Ladefehler " + hochrechnerFehler);
+        if (hochrechnerFehler == 1) umgebung.hochrechnerWackelt();
+        if (hochrechnerFehler >= 2) hochrechnerVerloren();
+        else if (player.getPlaybackState() == Player.STATE_BUFFERING) {
+            handler.removeCallbacks(hochrechnerStockt);
+            handler.postDelayed(hochrechnerStockt, HOCHRECHNER_STOCKT_MS);
+        }
+    }
+
+    /** {@code true}: die Wiedergabe uebernimmt, kein Fehlerkasten. */
+    private boolean hochrechnerVerloren() {
+        if (!spieltVomHochrechner()) return false;
+        if (hochrechnerWegGemeldet) return true;
+        hochrechnerWegGemeldet = true;
+        handler.removeCallbacks(hochrechnerStockt);
+        Log.w("ELFIX", "Hochrechner weg bei " + position() + " s - weiter mit eigener Quelle");
+        if (umgebung.hochrechnerWeg(position())) return true;
+        hochrechnerWegGemeldet = false;
+        return false;
     }
 
     void inhaltArt(String seitenAdresse, boolean animation) {

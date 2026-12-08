@@ -122,6 +122,14 @@ final class DirektWiedergabe {
     private boolean animationSeite;
     /** Fuer diesen Auftrag wurde der Rechner schon gefragt. */
     private int hochrechnerGefragt = -1;
+    /** Laeuft der Strom des PCs: fuer welchen Auftrag und welchen Hoster. */
+    private int hochrechnerAuftrag = -1;
+    private int hochrechnerIndex = -1;
+    /** Die eigene Quelle fuer den Fall, dass der PC wegfaellt. */
+    private JSONObject ersatzErgebnis;
+    private boolean ersatzLaeuft;
+    private boolean ersatzGewollt;
+    private double ersatzStelle;
     private final double start;
     /**
      * Diese Adresse ist eine Serienseite - es wird gewaehlt, nicht gespielt.
@@ -283,6 +291,8 @@ final class DirektWiedergabe {
             public void wiedergabe(boolean laeuft) { umgebung.wiedergabe(laeuft); }
             public void netzAntwort(CookieNetz.Antwort antwort) { streamAntwort(antwort); }
             public void herausforderung(CookieNetz.Antwort antwort) { streamHerausforderung(antwort); }
+            public void hochrechnerWackelt() { ersatzVorbereiten(); }
+            public boolean hochrechnerWeg(double stelle) { return vomHochrechnerWeg(stelle); }
         });
         if (pausiertStarten) spieler.naechsteQuellePausiert();
         // Die Schranke gehoert zur Relay-Generation und ueberlebt deshalb den
@@ -742,7 +752,14 @@ final class DirektWiedergabe {
             int[] bild = bildGroesse();
             rechner.sitzung(adresse, stelle, link.optString("sprache"), titel, bild[0], bild[1], (sitzung, grund) -> {
                 if (!aktuell(id)) return;
-                if (sitzung != null && hochrechnerSpielen(sitzung, link, stelle, id)) return;
+                if (sitzung != null && hochrechnerSpielen(sitzung, link, stelle, id)) {
+                    hochrechnerAuftrag = id;
+                    hochrechnerIndex = index;
+                    ersatzErgebnis = null;
+                    ersatzLaeuft = false;
+                    ersatzGewollt = false;
+                    return;
+                }
                 // Sagen, warum nicht - einmal je Sitzung. Vorher stand nur
                 // "Frage den PC nach Anime4K ..." da und dann lief die Folge
                 // normal weiter, ohne Wort (7.12.2026, PC-Schalter war aus).
@@ -779,6 +796,70 @@ final class DirektWiedergabe {
             } catch (Exception ignoriert) { }
             weitererHoster(index, stelle, id, automatisch);
         });
+    }
+
+    /** Der Strom des PCs laeuft gerade fuer diese Folge. */
+    private boolean hochrechnerAktiv() {
+        return aktuell(hochrechnerAuftrag) && spieler.spieltVomHochrechner();
+    }
+
+    /**
+     * Erste Ladefehler vom PC: die eigene Quelle schon aufloesen, solange der
+     * Puffer noch spielt. Ohne Pause, ohne Statuszeile - noch laeuft ja alles.
+     */
+    private void ersatzVorbereiten() {
+        if (!hochrechnerAktiv() || ersatzLaeuft || ersatzErgebnis != null) return;
+        JSONObject link = hoster.optJSONObject(hochrechnerIndex);
+        if (link == null) return;
+        int id = hochrechnerAuftrag;
+        ersatzLaeuft = true;
+        Log.i(CrashReporter.TAG, "Hochrechner stockt - eigene Quelle wird vorbereitet: " + link.optString("hoster"));
+        kern.rufe("direkt-android.aufloesen", Kern.args(link.optString("adresse"), adresse, kennung), (wert, fehler) -> {
+            if (!aktuell(id)) return;
+            ersatzLaeuft = false;
+            JSONObject ergebnis = null;
+            try {
+                JSONObject antwort = new JSONObject(wert);
+                // Nur eine fertige Direktquelle taugt fuer den stillen Wechsel;
+                // Schutzseite oder Hosterseite erledigt der normale Weg.
+                if (antwort.optBoolean("ok") && antwort.optJSONObject("quelle") != null
+                    && !antwort.optBoolean("challenge")) ergebnis = antwort;
+            } catch (Exception ignoriert) { }
+            ersatzErgebnis = ergebnis;
+            if (ersatzGewollt) ersatzEinsetzen();
+        });
+    }
+
+    /** Der PC ist weg: an derselben Stelle mit der eigenen Quelle weiter. */
+    private boolean vomHochrechnerWeg(double stelle) {
+        if (!hochrechnerAktiv()) return false;
+        Hochrechner.verloren();
+        // Kein zweiter Hinweis "Kein PC gefunden" bei der naechsten Folge.
+        hochrechnerGrundGezeigt = true;
+        ersatzGewollt = true;
+        ersatzStelle = stelle;
+        spieler.kurzeAnsage("PC nicht mehr erreichbar – läuft ohne ihn an derselben Stelle weiter", 5000);
+        if (ersatzErgebnis != null) ersatzEinsetzen();
+        else if (!ersatzLaeuft) ersatzVorbereiten();
+        // Hat der Hoster nichts Fertiges, uebernimmt der normale Weg.
+        if (!ersatzLaeuft && ersatzErgebnis == null) ersatzEinsetzen();
+        return true;
+    }
+
+    private void ersatzEinsetzen() {
+        int id = hochrechnerAuftrag;
+        if (!aktuell(id) || !ersatzGewollt) return;
+        ersatzGewollt = false;
+        hochrechnerAuftrag = -1;
+        JSONObject ergebnis = ersatzErgebnis;
+        ersatzErgebnis = null;
+        JSONObject link = hoster.optJSONObject(hochrechnerIndex);
+        // Weiter, wo das Bild gerade steht; der Puffer lief womoeglich noch.
+        double stelle = Math.max(ersatzStelle, spieler.position());
+        if (!spieler.sollSpielen()) spieler.naechsteQuellePausiert();
+        if (link != null && ergebnis != null && uebernehmen(ergebnis, link, stelle, id)) return;
+        // Kein fertiger Strom: ganz normal aufloesen (fragt den PC nicht noch einmal).
+        aufloesen(Math.max(0, hochrechnerIndex), stelle, id, true);
     }
 
     private static boolean hochrechnerGrundGezeigt;
