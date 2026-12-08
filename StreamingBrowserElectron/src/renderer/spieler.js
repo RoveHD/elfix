@@ -564,6 +564,10 @@ const anime4kUpscaler = window.ElfixSpielerAnime4k && window.ElfixSpielerFsr?.er
 const rtxUpscaler = window.ElfixSpielerRtx?.erstellen({ video: bild,
   canvas: document.getElementById("rtxBild"), bruecke, auftragId: () => auftrag?.id,
   beiStatus: stand => upscalingMelden(stand, "rtx") });
+// Dunkle Linien auf den AnimeJaNai-Strom - hier auf der Karte, die das Video zeigt.
+const linienFilter = window.ElfixSpielerFsr?.erstellen({ video: bild,
+  canvas: document.getElementById("linienBild"), verfahren: "linien",
+  beiStatus: stand => { if (stand.zustand === "nicht-verfuegbar") console.warn("Linien:", stand.grund); } });
 let upscalingZielGesetzt = 0;
 const videoUpscaler = {
   setzeAktiv(an, methode = upscalingMethode, aufloesung = upscalingAufloesung) {
@@ -582,7 +586,7 @@ const videoUpscaler = {
     if (an) upscaler[next]?.setzeAktiv(true, ziel);
     else upscalingMelden({ zustand: "aus", grund: "deaktiviert", verfahren: next }, next);
   },
-  zerstoeren() { fsrUpscaler?.zerstoeren(); anime4kUpscaler?.zerstoeren(); rtxUpscaler?.zerstoeren(); }
+  zerstoeren() { fsrUpscaler?.zerstoeren(); anime4kUpscaler?.zerstoeren(); rtxUpscaler?.zerstoeren(); linienFilter?.zerstoeren(); }
 };
 async function upscalingSpeichern(an, aufloesung) {
   if (upscalingSchaltet || !auftrag || !bruecke.upscalingSetzen) { upscalingZeigen(); return; }
@@ -637,9 +641,15 @@ let hls = null;
  * die Quelle mit Anime4K.
  */
 let hochrechnerStrom = false;
+// Schon unterwegs zum Strom: Ereignis und Antwort von upscalingSetzen kommen
+// beide an - ohne das fragte der Player den Hochrechner doppelt (gemessen
+// 8.12.2026: zwei Sitzungen, 25 s bis zum Bild).
+let hochrechnerSoll = false;
 
 function quelleOriginalStarten() {
   hochrechnerStrom = false;
+  hochrechnerSoll = false;
+  linienFilter?.setzeAktiv(false);
   if (auftrag.typ === "hls") hlsStarten(auftrag.adresse);
   else bild.src = auftrag.adresse;
 }
@@ -651,6 +661,7 @@ function hochrechnerGewuenscht() {
 
 async function quelleStarten() {
   if (!hochrechnerGewuenscht()) { quelleOriginalStarten(); return; }
+  hochrechnerSoll = true;
   const generation = quellenGeneration;
   const id = auftrag.id;
   upscalingMelden({ zustand: "bereit", grund: "hochrechner-startet", verfahren: "animejanai" }, "animejanai");
@@ -658,7 +669,8 @@ async function quelleStarten() {
   const hoehe = upscalingZielHoehe;
   let antwort = null;
   try {
-    antwort = await bruecke.hochrechnerQuelle(id, { breite: Math.round(hoehe * 16 / 9), hoehe });
+    // Ab der Stelle, an der der Player gerade steht - nicht ab dem Folgenstart.
+    antwort = await bruecke.hochrechnerQuelle(id, { breite: Math.round(hoehe * 16 / 9), hoehe, ab: Number(auftrag.startzeit) || 0 });
   } catch (_) {
     antwort = null;
   }
@@ -672,6 +684,7 @@ async function quelleStarten() {
     const start = Number(auftrag.startzeit) || 0;
     if (start > 0 && start % stueck < 0.3) auftrag.startzeit = start + 0.3;
     hlsStarten(antwort.adresse, { absolut: true });
+    linienFilter?.setzeAktiv(antwort.linien === true);
     upscalingMelden({ zustand: "aktiv", verfahren: "animejanai", eingang: antwort.quelle, ausgang: antwort.ziel }, "animejanai");
     if (upscalingHinweis) upscalingHinweis.title = antwort.verfahren || "AnimeJaNai";
     return;
@@ -682,6 +695,8 @@ async function quelleStarten() {
 
 /** Anime4K statt AnimeJaNai - fuer diese Folge, mit dem Grund im Hinweis. */
 function hochrechnerRueckfall(grund) {
+  hochrechnerSoll = false;
+  linienFilter?.setzeAktiv(false);
   auftrag.videoUpscalingMethod = "anime4k";
   auftrag.hochrechnerAbgelehnt = true;
   videoUpscaler?.setzeAktiv(auftrag.videoUpscaling === true, "anime4k", auftrag.videoUpscalingResolution);
@@ -701,11 +716,11 @@ function upscalingAnwenden(an, methode, aufloesung) {
   }
   // Einmal abgelehnt (Karte, Download): bis zur naechsten Folge nicht bei jedem Speichern neu fragen.
   const willStrom = an === true && upscalingVerfahren(methode) === "animejanai" && !auftrag?.hochrechnerAbgelehnt;
-  if (auftrag?.adresse && !auftrag.laden && !auftrag.auswahl && !inRunde && willStrom !== hochrechnerStrom) {
+  if (auftrag?.adresse && !auftrag.laden && !auftrag.auswahl && !inRunde && willStrom !== hochrechnerSoll) {
     starten({ ...auftrag, startzeit: Number(bild.currentTime) || Number(auftrag.startzeit) || 0, vorladen: false });
     return;
   }
-  if (willStrom && hochrechnerStrom) return;
+  if (willStrom && hochrechnerSoll) return;
   const ersatz = auftrag?.hochrechnerAbgelehnt && upscalingVerfahren(methode) === "animejanai" ? "anime4k" : methode;
   if (auftrag) auftrag.videoUpscalingMethod = upscalingVerfahren(ersatz);
   videoUpscaler?.setzeAktiv(an === true, ersatz, aufloesung);
@@ -1105,6 +1120,7 @@ function rundeNeustarten(syncId) {
   document.getElementById("fsrBild").hidden = true;
   document.getElementById("anime4kBild").hidden = true;
   document.getElementById("rtxBild").hidden = true;
+  document.getElementById("linienBild").hidden = true;
   hosterSetzen([], "");
   untertitelSetzen([]);
   anzeigeStelle.textContent = "0:00";

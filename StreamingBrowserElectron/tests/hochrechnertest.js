@@ -181,14 +181,36 @@ const abd = r.abdunkelnGlsl();
 pruefe("Abdunkeln: vier Durchgaenge, nur abdunkeln (clamp bis 0)",
   (abd.match(/^\/\/!HOOK MAIN$/gm) || []).length === 4 && /clamp\(.*, -0\.3, 0\.0\)/.test(abd) && /HOOKED_size\.y \/ 1080\.0/.test(abd));
 const dunkel = r.ajiArgumente({ quelle: "q", ab: 3, rohr: "R", ordner: "o", ajiOrdner: "a",
-  linien: { ziel: { breite: 3840, hoehe: 2160 }, shaderDatei: "C:\\s\\abdunkeln.glsl", vulkan: "0", gpu: 0 } });
-pruefe("Dunkle Linien: aji schnell und fast verlustfrei, danach libplacebo + NVENC mit Schluesselbildern alle 4 s",
+  linien: { ziel: { breite: 3840, hoehe: 2160 } } });
+// Ohne libplacebo/Vulkan (8.12.2026): das kleine Speicherfenster der Karte am
+// Bildschirm war voll - mit nur einer Karte gaebe es sonst keine Linien.
+pruefe("Dunkle Linien: aji schnell, dann CPU-Linien ohne Vulkan + NVENC auf der aji-Karte, Schluesselbilder alle 4 s",
   dunkel.rechnen[dunkel.rechnen.indexOf("--vquality") + 1] === "-preset p1 -rc constqp -qp 18"
-  && dunkel.stuecke.some((a) => a.startsWith("libplacebo=w=3840:h=2160:custom_shader_path='C\\:/s/abdunkeln.glsl'"))
+  && dunkel.stuecke.includes(r.linienFilter(2160)) && !/vulkan|libplacebo/.test(dunkel.stuecke.join(" "))
   && dunkel.stuecke.includes("hevc_nvenc") && dunkel.stuecke.includes("expr:gte(t,n_forced*4)") && !dunkel.stuecke.includes("copy"));
+pruefe("Linienfilter: nur Helligkeit, Breite waechst mit der Hoehe, nur abdunkeln bis -66",
+  r.linienFilter(2160).includes("gblur=sigma=2.000:planes=1") && r.linienFilter(1440).includes("gblur=sigma=1.333")
+  && r.linienFilter(2160).includes("clip((x-y)*1.5\\,-66\\,0)") && r.linienFilter(2160).endsWith(":c1=x:c2=x"));
 pruefe("Dienst: AnimeJaNai mit Pruefsumme, Probelauf und Rueckfall auf Anime4K",
-  /Pruefsumme von \$\{name\} stimmt nicht/.test(dienst) && /ajiProbe\(exe, ffmpegExe, ordner, umgebung\)/.test(dienst)
-  && /weiter mit Anime4K/.test(dienst) && /w\.verfahren === "animejanai" && this\.aji/.test(dienst));
+  /Pruefsumme von \$\{name\} stimmt nicht/.test(dienst) && dienst.includes("ajiProbe(exe, ffmpegExe, ordner, umgebung, fortschritt)")
+  && /weiter mit Anime4K/.test(dienst) && dienst.includes('w.verfahren === "animejanai" && this.aji ? this.ajiStufeWaehlen(w.stufe)'));
+// AnimeJaNai nur, wo die Karte es schafft (benchmarks.animejan.ai: RTX 3050
+// 15/25 Bilder/s) - gemessen je Karte, sonst Performance, sonst Anime4K.
+{
+  const { Hochrechner } = require("../src/hochrechner-dienst");
+  const h = new Hochrechner({ ordner: require("os").tmpdir(), zugang: () => "x".repeat(64), log: () => {} });
+  const wahl = (tempo, stufe) => { h.aji = { tempo, karte: "Testkarte" }; return h.ajiStufeWaehlen(stufe); };
+  pruefe("Stufe nach Messung: schnelle Karte wie gewuenscht, mittlere Performance, langsame keine",
+    wahl({ balanced: 76, performance: 140 }, "balanced") === "balanced"
+    && wahl({ balanced: 15, performance: 45 }, "balanced") === "performance"
+    && wahl({ balanced: 15, performance: 25 }, "performance") === null
+    && wahl({ balanced: 15, performance: 25 }, "balanced") === null
+    && /zu langsam/.test(h.ajiTempoGrund("balanced")));
+  h.aji = null;
+}
+pruefe("Ohne Vulkan-Speicher startet der Hochrechner trotzdem (nur ohne Anime4K)",
+  dienst.includes("placebo: false") && dienst.includes("return ohnePlacebo;")
+  && dienst.includes("if (this.gpu.placebo === false) throw new Error"));
 // AnimeJaNai im eigenen Player: lokaler Ausweis nur ueber die Schleife,
 // Firewall nur fuer den Fernseher, Sitzung endet mit der Folge.
 pruefe("Lokaler Ausweis gilt nur von 127.0.0.1/::1",
@@ -203,7 +225,12 @@ pruefe("Player-Strom: eigene Wahl je Sitzung, Ausweis nur fuer 127.0.0.1, Ende m
 const spielerSkript = fs.readFileSync(path.join(__dirname, "../src/renderer/spieler.js"), "utf8");
 pruefe("Player: Hochrechner-Strom ohne Anker ab der Stelle, sonst Anime4K",
   /if \(absolut\) \{\s*tonspurWaehlen\(instanz, fassungWahl\.value\);\s*anker\.beenden\(true\);/.test(spielerSkript)
-  && /function hochrechnerRueckfall\(grund\) \{\s*auftrag\.videoUpscalingMethod = "anime4k";/.test(spielerSkript));
+  && /function hochrechnerRueckfall\(grund\) \{\s*hochrechnerSoll = false;\s*linienFilter\?\.setzeAktiv\(false\);\s*auftrag\.videoUpscalingMethod = "anime4k";/.test(spielerSkript));
+// Aus/An mitten in der Folge (8.12.2026 gemessen: zwei Sitzungen, 25 s bis zum Bild).
+pruefe("Player: ein Hochrechner-Start je Umschalten, ab der aktuellen Stelle, Linien auf der eigenen Karte",
+  spielerSkript.includes("willStrom !== hochrechnerSoll") && spielerSkript.includes("hoehe, ab: Number(auftrag.startzeit) || 0")
+  && spielerSkript.includes("linienFilter?.setzeAktiv(antwort.linien === true)")
+  && main.includes("const ab = Number.isFinite(Number(bild.ab))") && main.includes("stufe: settings.hochrechner?.stufe, linien: false }"));
 pruefe("Einstellung: Verfahren und Stufe ueberstehen das Speichern",
   /verfahren: quelle\.verfahren === "animejanai" \? "animejanai" : "anime4k"/.test(main)
   && /ipcMain\.handle\("hochrechner:verfahren"/.test(main));

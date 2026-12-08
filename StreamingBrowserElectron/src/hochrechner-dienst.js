@@ -33,6 +33,8 @@ const WARTEN_MS = 45 * 1000;
 // gewuenschten Stueck. 8 s plus ~6 s Anlauf bleiben unter den 20 s, nach denen
 // der Fernseher aufgibt (gemessen: mit 12 s kam das Stueck nach 18,7 s).
 const STILLSTAND_MS = 8 * 1000;
+// Ab hier traegt AnimeJaNai 24-Bilder-Material mit Luft (Messung je Karte, ajiProbe).
+const AJI_MIN_FPS = 30;
 const GRAFIKSPEICHER_FEHLER = /VK_ERROR_OUT_OF_DEVICE_MEMORY|No slab to serve request|Failed mapping frame/;
 
 function ausfuehren(datei, argumente, zeitMs = 20000) {
@@ -156,33 +158,82 @@ async function animejanaiBereitstellen(ordner, { abruf = fetch, fortschritt = ()
   const exe = path.join(bin, "aji_encode.exe");
   const umgebung = { ...process.env, PATH: `${path.dirname(ffmpegExe)}${path.delimiter}${process.env.PATH || ""}` };
   fortschritt("Probelauf AnimeJaNai …");
-  const probe = await ajiProbe(exe, ffmpegExe, ordner, umgebung);
+  const probe = await ajiProbe(exe, ffmpegExe, ordner, umgebung, fortschritt);
   if (!probe.ok) throw new Error(probe.grund);
-  return { exe, ordner, umgebung };
+  return { exe, ordner, umgebung, karte: probe.karte, tempo: probe.tempo };
 }
 
-/** Zwei Sekunden Testbild durch aji_encode - prueft Karte, Treiber, Modell und NVENC. */
-async function ajiProbe(exe, ffmpegExe, ordner, umgebung) {
-  const eingang = path.join(ordner, "probe-ein.mkv");
+/*
+ * Wie schnell AnimeJaNai auf dieser Karte ist (8.12.2026). "Laeuft" reicht
+ * nicht: laut den Messungen der AnimeJaNai-Gemeinde (benchmarks.animejan.ai,
+ * 1080p, verdoppelt) schafft eine RTX 4070 Balanced mit 56 und Performance mit
+ * 96 Bildern je Sekunde, eine RTX 3050 aber nur 15 und 25 - Balanced ruckelt
+ * dort, Performance nur knapp. Gemessen wird darum hier, auf 1080p-Testbild,
+ * je Stufe zwei Laengen; die Differenz zieht den Start (~0,6 s) ab. Das
+ * Ergebnis gilt fuer Karte und Programmstand und liegt in tempo.json.
+ */
+const AJI_PROBE_BILDER = [24, 96];
+
+function ajiAufrufen(exe, ordner, umgebung, eingang, ausgang, slot) {
+  return new Promise((fertig) => {
+    const beginn = Date.now();
+    execFile(exe, ["--input", eingang, "--output", ausgang, "--overwrite", "--conf", path.join(ordner, "animejanai.conf"),
+      "--slot", String(slot), "--model-dir", path.join(ordner, "onnx"), "--backend", "cuda", "--vcodec", "hevc_nvenc",
+      "--pix-fmt", "yuv420p", "--progress", "none"], { timeout: 180000, windowsHide: true, env: umgebung, maxBuffer: 4 * 1024 * 1024 },
+    (fehler, aus, err) => fertig({ fehler, text: `${aus || ""}
+${err || ""}`, ms: Date.now() - beginn,
+      ok: !fehler && fs.existsSync(ausgang) && fs.statSync(ausgang).size >= 1000 }));
+  });
+}
+
+async function ajiProbe(exe, ffmpegExe, ordner, umgebung, fortschritt = () => {}) {
+  const eingaenge = AJI_PROBE_BILDER.map((n) => path.join(ordner, `probe-${n}.mkv`));
   const ausgang = path.join(ordner, "probe-aus.mkv");
   try {
-    const bild = await ausfuehren(ffmpegExe, ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi",
-      "-i", "testsrc2=s=640x360:r=24", "-t", "2", "-c:v", "ffv1", eingang], 30000);
-    if (bild.fehler) return { ok: false, grund: "AnimeJaNai-Probe: kein Testbild" };
-    const lauf = await new Promise((fertig) => {
-      execFile(exe, ["--input", eingang, "--output", ausgang, "--overwrite", "--conf", path.join(ordner, "animejanai.conf"),
-        "--slot", "1", "--model-dir", path.join(ordner, "onnx"), "--backend", "cuda", "--vcodec", "hevc_nvenc",
-        "--pix-fmt", "yuv420p", "--progress", "none"], { timeout: 180000, windowsHide: true, env: umgebung, maxBuffer: 4 * 1024 * 1024 },
-      (fehler, aus, err) => fertig({ fehler, text: `${aus || ""}\n${err || ""}` }));
-    });
-    if (lauf.fehler || !fs.existsSync(ausgang) || fs.statSync(ausgang).size < 1000) {
-      const zeile = lauf.text.split(/\r?\n/).map((z) => z.trim()).filter((z) => z && !/^\[aji:\d\] backend cuda \(aji_trt\)/.test(z)).pop();
+    for (const [i, n] of AJI_PROBE_BILDER.entries()) {
+      const bild = await ausfuehren(ffmpegExe, ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi",
+        "-i", "testsrc2=s=1920x1080:r=24", "-frames:v", String(n), "-c:v", "ffv1", eingaenge[i]], 60000);
+      if (bild.fehler) return { ok: false, grund: "AnimeJaNai-Probe: kein Testbild" };
+    }
+    const { stufen } = regeln.ANIMEJANAI;
+    // Erst: laeuft es ueberhaupt, und auf welcher Karte (aji nennt sie selbst)?
+    const erster = await ajiAufrufen(exe, ordner, umgebung, eingaenge[0], ausgang, stufen.performance.slot);
+    if (!erster.ok) {
+      const zeile = erster.text.split(/\r?\n/).map((z) => z.trim()).filter((z) => z && !/^\[aji:\d\] backend cuda \(aji_trt\)/.test(z)).pop();
       return { ok: false, grund: `AnimeJaNai laeuft auf dieser Karte nicht (braucht NVIDIA ab RTX 30)${zeile ? `: ${zeile.slice(0, 160)}` : ""}` };
     }
-    return { ok: true };
+    const karte = (/^GPU: (.+)$/m.exec(erster.text)?.[1] || "").trim();
+    const schluessel = [regeln.ANIMEJANAI.laufzeit.sha256, regeln.ANIMEJANAI.modelle.sha256, karte].join("|");
+    const ablage = path.join(ordner, "tempo.json");
+    let gemerkt = null;
+    try {
+      gemerkt = JSON.parse(fs.readFileSync(ablage, "utf8"));
+      if (gemerkt.schluessel !== schluessel || !gemerkt.tempo) gemerkt = null;
+    } catch { /* noch nicht gemessen */ }
+    // Schafft schon die gemerkte Messung jede Stufe, bleibt es dabei. Sonst neu
+    // messen und das Bessere behalten: am 8.12.2026 lief beim Messen VALORANT
+    // auf derselben Karte (47 %) - Balanced kam auf 24 statt 76 Bilder/s.
+    // Einmal unter Last gemessen darf nicht fuer immer Performance heissen.
+    // Eine wirklich langsame Karte misst so hoechstens alle 6 Stunden nach, nicht bei jedem Start.
+    const frisch = gemerkt && Date.now() - Date.parse(gemerkt.am || 0) < 6 * 60 * 60 * 1000;
+    if (gemerkt && (frisch || Object.keys(stufen).every((name) => (gemerkt.tempo[name] || 0) >= AJI_MIN_FPS))) {
+      return { ok: true, karte, tempo: gemerkt.tempo };
+    }
+    fortschritt(`Messe AnimeJaNai auf ${karte || "der Karte"} …`);
+    const tempo = {};
+    for (const [name, stufe] of Object.entries(stufen)) {
+      const kurz = await ajiAufrufen(exe, ordner, umgebung, eingaenge[0], ausgang, stufe.slot);
+      const lang = await ajiAufrufen(exe, ordner, umgebung, eingaenge[1], ausgang, stufe.slot);
+      if (!kurz.ok || !lang.ok) { tempo[name] = 0; continue; }
+      const extra = AJI_PROBE_BILDER[1] - AJI_PROBE_BILDER[0];
+      const ms = lang.ms - kurz.ms;
+      tempo[name] = Math.round(10 * (ms > 0 ? extra * 1000 / ms : AJI_PROBE_BILDER[1] * 1000 / lang.ms)) / 10;
+      tempo[name] = Math.max(tempo[name], gemerkt?.tempo?.[name] || 0);
+    }
+    fs.writeFileSync(ablage, JSON.stringify({ schluessel, karte, tempo, am: new Date().toISOString() }, null, 2));
+    return { ok: true, karte, tempo };
   } finally {
-    fs.rmSync(eingang, { force: true });
-    fs.rmSync(ausgang, { force: true });
+    for (const datei of [...eingaenge, ausgang]) fs.rmSync(datei, { force: true });
   }
 }
 
@@ -207,6 +258,7 @@ async function gpuWaehlen(exe, { ausser = [] } = {}) {
   // Dediziert vor eingebaut; bei mehreren dedizierten zaehlt die Reihenfolge
   // von Vulkan (die staerkste steht bei NVIDIA vorn, siehe Messung 7.12.2026).
   karten.sort((a, b) => (a.art === "discrete" ? 0 : 1) - (b.art === "discrete" ? 0 : 1));
+  let ohnePlacebo = null;
   for (const karte of karten) {
     let nvenc = 0;
     if (karte.hersteller === "nvidia") {
@@ -225,10 +277,23 @@ async function gpuWaehlen(exe, { ausser = [] } = {}) {
         "-f", "lavfi", "-i", "testsrc2=s=1280x720:r=24", "-frames:v", "24",
         "-vf", encoder === "hevc_vulkan" ? "libplacebo=w=1920:h=1080:format=nv12,hwupload" : "libplacebo=w=1920:h=1080:format=yuv420p",
         ...regeln.encoderArgumente(encoder, { gpu: nvenc, bitrate: "4M", gop: 24 }), "-f", "null", "-"], 30000);
-      if (!probe.fehler) return { name: karte.name, hersteller: karte.hersteller, vulkan: karte.vulkan, nvenc, encoder };
+      if (!probe.fehler) return { name: karte.name, hersteller: karte.hersteller, vulkan: karte.vulkan, nvenc, encoder, placebo: true };
+    }
+    // Kodieren ohne libplacebo: reicht fuer AnimeJaNai (und dessen Linien).
+    const encoder = regeln.ENCODER_JE_HERSTELLER[karte.hersteller];
+    if (!ohnePlacebo && encoder) {
+      const probe = await ausfuehren(exe, ["-hide_banner", "-loglevel", "error",
+        "-f", "lavfi", "-i", "testsrc2=s=1280x720:r=24", "-frames:v", "24",
+        ...regeln.encoderArgumente(encoder, { gpu: nvenc, bitrate: "4M", gop: 24 }), "-f", "null", "-"], 30000);
+      if (!probe.fehler) ohnePlacebo = { name: karte.name, hersteller: karte.hersteller, vulkan: karte.vulkan, nvenc, encoder, placebo: false };
     }
   }
-  return null;
+  /*
+   * Mit nur einer Karte am Bildschirm und ohne Resizable BAR ist das kleine
+   * Speicherfenster oft voll (gemessen 8.12.2026: 227 von 256 MB, ELFIX zu).
+   * Dann gibt es kein Anime4K vom PC, aber AnimeJaNai braucht kein Vulkan.
+   */
+  return ohnePlacebo;
 }
 
 /* ------------------------------------------------------------ Firewall */
@@ -358,13 +423,42 @@ class Hochrechner {
   }
 
   verfahrenAktiv() {
-    return this.wunsch.verfahren === "animejanai" && this.aji ? "animejanai" : "anime4k";
+    return this.wunsch.verfahren === "animejanai" && this.aji && this.ajiStufeWaehlen(this.wunsch.stufe) ? "animejanai" : "anime4k";
+  }
+
+  /*
+   * Die gewuenschte Stufe, wenn diese Karte sie sicher in Echtzeit schafft;
+   * sonst Performance; sonst keine (dann rechnet Anime4K). Ohne Messung gilt
+   * der Wunsch.
+   */
+  ajiStufeWaehlen(wunsch) {
+    const tempo = this.aji?.tempo;
+    const stufe = regeln.ajiStufe(wunsch);
+    if (!tempo) return stufe;
+    if ((tempo[stufe] || 0) >= AJI_MIN_FPS) return stufe;
+    return (tempo.performance || 0) >= AJI_MIN_FPS ? "performance" : null;
+  }
+
+  /** Warum nicht (ganz) wie gewuenscht - fuer die Einstellungen. */
+  ajiTempoGrund(wunsch) {
+    const tempo = this.aji?.tempo;
+    if (!tempo) return "";
+    const stufe = regeln.ajiStufe(wunsch);
+    const gewaehlt = this.ajiStufeWaehlen(stufe);
+    const karte = this.aji.karte || "dieser Karte";
+    const titel = regeln.ANIMEJANAI.stufen[stufe].titel;
+    if (!gewaehlt) {
+      return `AnimeJaNai ist auf ${karte} zu langsam (Performance ${tempo.performance || 0} Bilder/s, braucht ${AJI_MIN_FPS})`;
+    }
+    if (gewaehlt !== stufe) return `${titel} ist auf ${karte} zu langsam (${tempo[stufe] || 0} Bilder/s) – es rechnet Performance`;
+    return "";
   }
 
   status() {
     return { zustand: this.zustand, grund: this.grund, gpu: this.gpu?.name || "", port: regeln.PORT,
       verfahren: this.verfahrenAktiv(), wunsch: this.wunsch.verfahren, stufe: this.wunsch.stufe, linien: this.wunsch.linien,
-      verfahrenGrund: this.wunsch.verfahren === "animejanai" ? this.ajiGrund : "",
+      stufeAktiv: this.wunsch.verfahren === "animejanai" ? this.ajiStufeWaehlen(this.wunsch.stufe) : null,
+      verfahrenGrund: this.wunsch.verfahren === "animejanai" ? (this.ajiGrund || this.ajiTempoGrund(this.wunsch.stufe)) : "",
       sitzungen: [...this.sitzungen.values()].map((s) => ({ titel: s.titel, ab: s.lauf?.ab ?? null })) };
   }
 
@@ -384,10 +478,12 @@ class Hochrechner {
     if (this.ajiLaeuft) return this.ajiLaeuft;
     this.ajiGrund = "";
     this.ajiLaeuft = (async () => {
-      if (this.gpu?.hersteller !== "nvidia") throw new Error("AnimeJaNai braucht eine NVIDIA-Karte ab RTX 30");
+      // aji rechnet auf CUDA-Geraet 0 - unabhaengig von der Karte fuer Anime4K.
       this.aji = await animejanaiBereitstellen(path.join(this.ordner, "animejanai"),
         { abruf: this.abruf, fortschritt, ffmpegExe: this.exe });
-      this.log("[ELFIX HOCHRECHNER] AnimeJaNai bereit");
+      const tempo = this.aji.tempo || {};
+      this.log(`[ELFIX HOCHRECHNER] AnimeJaNai bereit auf ${this.aji.karte || "?"}: Performance ${tempo.performance ?? "?"}, Balanced ${tempo.balanced ?? "?"} Bilder/s (1080p)`);
+      if (!this.ajiStufeWaehlen("performance")) this.log(`[ELFIX HOCHRECHNER] ${this.ajiTempoGrund("performance")} - weiter mit Anime4K`);
       return this.aji;
     })().catch((fehler) => {
       this.ajiGrund = String(fehler.message || fehler);
@@ -410,7 +506,7 @@ class Hochrechner {
       this.zustand = "bereit";
       this.grund = "";
       await this.freigabePruefen(fortschritt);
-      this.log(`[ELFIX HOCHRECHNER] bereit auf Port ${regeln.PORT} mit ${this.gpu.name} (${this.gpu.encoder})`);
+      this.log(`[ELFIX HOCHRECHNER] bereit auf Port ${regeln.PORT} mit ${this.gpu.name} (${this.gpu.encoder})${this.gpu.placebo === false ? " - ohne Anime4K, libplacebo bekommt keinen Vulkan-Speicher" : ""}`);
       // Anime4K laeuft schon; AnimeJaNai kommt dazu, sobald es geladen ist.
       if (this.wunsch.verfahren === "animejanai") await this.ajiVorbereiten(fortschritt);
     } catch (fehler) {
@@ -513,21 +609,20 @@ class Hochrechner {
     const bildBreite = Number(bild.breite) || 3840;
     const bildHoehe = Number(bild.hoehe) || 2160;
     let ziel, namen, shaderDatei = "", verfahren;
-    if (w.verfahren === "animejanai" && this.aji) {
-      const stufe = regeln.ANIMEJANAI.stufen[w.stufe];
+    // Nur eine Stufe, die diese Karte sicher in Echtzeit schafft (ajiTempo).
+    const ajiStufe = w.verfahren === "animejanai" && this.aji ? this.ajiStufeWaehlen(w.stufe) : null;
+    if (ajiStufe) {
+      const stufe = regeln.ANIMEJANAI.stufen[ajiStufe];
       const linien = w.linien;
       // Mit dunklen Linien setzt das letzte Glied die Schluesselbilder selbst -
       // die Bildrate braucht es nur fuer die feste GOP ohne sie.
       const fps = linien ? 24 : await this.bildrateHolen(quelle);
       ziel = regeln.ajiZiel(quelle.breite || 1920, quelle.hoehe || 1080, bildBreite, bildHoehe);
       namen = [`AnimeJaNai V3.1 ${stufe.titel}${linien ? " + dunkle Linien" : ""}`];
-      if (linien) {
-        shaderDatei = path.join(this.shaderOrdner, "abdunkeln.glsl");
-        fs.writeFileSync(shaderDatei, regeln.abdunkelnGlsl());
-      }
-      verfahren = { art: "animejanai", stufe: w.stufe, fps, zurueck: ziel.zurueck || 0, titel: namen[0], linien };
+      verfahren = { art: "animejanai", stufe: ajiStufe, fps, zurueck: ziel.zurueck || 0, titel: namen[0], linien };
       ziel = { breite: ziel.breite, hoehe: ziel.hoehe };
     } else {
+      if (this.gpu.placebo === false) throw new Error(`Anime4K braucht Vulkan-Speicher, den ${this.gpu.name} gerade nicht hergibt`);
       ziel = regeln.zielGroesse(quelle.breite || 1920, quelle.hoehe || 1080, bildBreite, bildHoehe);
       namen = regeln.stufen(ziel.breite, ziel.hoehe, quelle.breite || ziel.breite, quelle.hoehe || ziel.hoehe);
       shaderDatei = path.join(this.shaderOrdner, `${namen.join("-")}.glsl`);
@@ -607,7 +702,7 @@ class Hochrechner {
     const rohr = path.join("\\\\.\\pipe\\", `elfix-aji-${sitzung.id}-${ab}-${Date.now()}.mkv`);
     const argumente = regeln.ajiArgumente({ quelle: sitzung.quelle.adresse, referer: sitzung.quelle.referer, agent: AGENT,
       ab, rohr, ordner: sitzung.ordner, ajiOrdner: this.aji.ordner, stufe: v.stufe, fps: v.fps, zurueck: v.zurueck,
-      linien: v.linien ? { ziel: sitzung.ziel, shaderDatei: sitzung.shaderDatei, vulkan: this.gpu.vulkan, gpu: this.gpu.nvenc } : null });
+      linien: v.linien ? { ziel: sitzung.ziel } : null });
     const glieder = [];
     let server = null;
     const lauf = { ab, fehler: "", ende: false, bilder: 0, bilderAm: Date.now(), abgebrochen: false };

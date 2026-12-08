@@ -363,12 +363,14 @@ function ajiArgumente({ quelle, referer, agent, ab = 0, rohr, ordner, ajiOrdner,
   ];
   const stuecke = [
     "-hide_banner", "-nostdin", "-loglevel", "warning", "-stats_period", "2", "-progress", "pipe:1",
-    ...(linien ? ["-init_hw_device", linien.vulkan ? `vulkan=vk:${linien.vulkan}` : "vulkan=vk", "-filter_hw_device", "vk"] : []),
+    // Mit Linien dekodiert die Karte das Zwischenbild (13 % schneller als die CPU).
+    ...(linien ? ["-hwaccel", "cuda"] : []),
     "-i", "pipe:0",
     "-map", "0:v:0", "-map", "0:a:0?",
     ...(linien ? [
-      "-vf", `libplacebo=w=${linien.ziel.breite}:h=${linien.ziel.hoehe}:custom_shader_path='${String(linien.shaderDatei).replace(/\\/g, "/").replace(/:/g, "\\:")}':format=yuv420p`,
-      ...encoderArgumente("hevc_nvenc", { gpu: linien.gpu || 0, bitrate }),
+      "-vf", linienFilter(linien.ziel.hoehe),
+      // Dieselbe Karte wie aji_encode (CUDA-Geraet 0 ist auch NVENC 0).
+      ...encoderArgumente("hevc_nvenc", { gpu: 0, bitrate }),
       "-force_key_frames", `expr:gte(t,n_forced*${STUECK_S})`
     ] : ["-c:v", "copy"]),
     "-tag:v", "hvc1",
@@ -420,6 +422,24 @@ function abdunkelnGlsl(staerke = 1.5) {
     "//!DESC ELFIX Linien abdunkeln: anwenden", "//!HOOK MAIN", "//!BIND HOOKED", "//!BIND LINIENMASKE",
     "vec4 hook() { vec4 f = HOOKED_tex(HOOKED_pos); return vec4(f.rgb + LINIENMASKE_tex(LINIENMASKE_pos).x, f.a); }", ""
   ].join("\n");
+}
+
+/*
+ * Dieselben dunklen Linien ohne libplacebo (8.12.2026). libplacebo braucht
+ * Speicher im kleinen Fenster, das die CPU auf der Karte direkt beschreibt
+ * (ohne Resizable BAR 256 MB). Auf der Karte am Bildschirm war das voll -
+ * Windows, Hintergrundbild, Discord -, selbst 228 KB scheiterten. Mit nur
+ * einer Karte gaebe es dann gar keine Linien. Hier rechnet die CPU, nur auf
+ * der Helligkeit: weichzeichnen, Differenz, Tabelle (lut2). In 4K rund
+ * 5,5-fache Echtzeit (gemessen 8.12.2026). Helligkeit liegt bei 16..235: die
+ * Grenze -0,3 der vollen Skala sind in 8 Bit -0,3 x 219 = -66.
+ */
+function linienFilter(hoehe, staerke = 1.5) {
+  const sigma = Math.max(0.5, (Number(hoehe) || 2160) / 1080).toFixed(3);
+  const grenze = Math.round(0.3 * 219);
+  const formel = `clip(x+clip((x-y)*${staerke}\\,-${grenze}\\,0)\\,16\\,255)`;
+  return `format=yuv420p,split[linien_a][linien_b];[linien_b]gblur=sigma=${sigma}:planes=1[linien_w];`
+    + `[linien_a][linien_w]lut2=c0='${formel}':c1=x:c2=x`;
 }
 
 /** Hersteller aus dem Kartennamen - fuer die Wahl des Encoders. */
@@ -499,5 +519,5 @@ module.exports = {
   besteVariante, laufzeit, playlist, ffmpegArgumente, encoderArgumente, hersteller, ENCODER_JE_HERSTELLER,
   zugangPruefen, istHeimnetz, suchAntwort,
   hosterAusSeite, hosterWaehlen,
-  ANIMEJANAI, VERFAHREN, verfahrenNormalisieren, ajiStufe, ajiKonfiguration, bildrate, ajiZiel, ajiArgumente, abdunkelnGlsl
+  ANIMEJANAI, VERFAHREN, verfahrenNormalisieren, ajiStufe, ajiKonfiguration, bildrate, ajiZiel, ajiArgumente, abdunkelnGlsl, linienFilter
 };

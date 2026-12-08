@@ -133,9 +133,61 @@
       color = vec4(clamp((lobe*(b+d+f+h)+e)/(4.0*lobe+1.0),0.0,1.0),1.0);
     }`;
 
+  /*
+   * Dunkle Linien fuer AnimeJaNai im eigenen Player (8.12.2026). Dieselbe
+   * Rechnung wie abdunkelnGlsl im Hochrechner (Helligkeit minus ihr
+   * Weichgezeichnetes, nur das Negative, mal 1,5, hoechstens -0,3) - aber hier
+   * auf der Karte, die das Video ohnehin zeigt. Im Hochrechner brauchte der
+   * Schritt libplacebo, und das bekam auf der RTX 4070 neben ELFIX keinen
+   * Speicher: die Linien liefen dann auf der RTX 3050 und der Strom ruckelte.
+   */
+  const LINIEN_SIGMA = "(uGroesse.y / 1080.0)";
+  const LINIEN_WEICH_X = `#version 300 es
+    precision highp float;
+    precision highp sampler2D;
+    uniform sampler2D uInput;
+    uniform vec2 uGroesse;
+    out vec4 color;
+    float hell(vec2 p) { return dot(texture(uInput, p).rgb, vec3(0.299, 0.587, 0.114)); }
+    void main() {
+      float s = ${LINIEN_SIGMA};
+      int r = int(ceil(s * 2.0));
+      vec2 p = gl_FragCoord.xy / uGroesse;
+      float summe = 0.0, gewicht = 0.0;
+      for (int i = -r; i <= r; i++) {
+        float w = exp(-0.5 * float(i * i) / (s * s));
+        summe += w * hell(p + vec2(float(i), 0.0) / uGroesse);
+        gewicht += w;
+      }
+      color = vec4(summe / gewicht, 0.0, 0.0, 1.0);
+    }`;
+  const LINIEN_ANWENDEN = `#version 300 es
+    precision highp float;
+    precision highp sampler2D;
+    uniform sampler2D uInput;
+    uniform sampler2D uWeichX;
+    uniform vec2 uGroesse;
+    out vec4 color;
+    void main() {
+      float s = ${LINIEN_SIGMA};
+      int r = int(ceil(s * 2.0));
+      vec2 p = gl_FragCoord.xy / uGroesse;
+      float summe = 0.0, gewicht = 0.0;
+      for (int i = -r; i <= r; i++) {
+        float w = exp(-0.5 * float(i * i) / (s * s));
+        summe += w * texture(uWeichX, p + vec2(0.0, float(i)) / uGroesse).r;
+        gewicht += w;
+      }
+      vec3 f = texture(uInput, p).rgb;
+      float maske = clamp((dot(f, vec3(0.299, 0.587, 0.114)) - summe / gewicht) * 1.5, -0.3, 0.0);
+      color = vec4(clamp(f + maske, 0.0, 1.0), 1.0);
+    }`;
+
   function erstellen({ video, canvas, beiStatus = () => {}, verfahren = "fsr1" }) {
     if (!video || !canvas) throw new TypeError("FSR benoetigt Video und Canvas");
     const anime4k = verfahren === "anime4k";
+    // Nur abdunkeln, nicht vergroessern: das Bild kommt schon gross vom Hochrechner.
+    const linien = verfahren === "linien";
     let aktiv = false;
     let zerstoert = false;
     let gl = null;
@@ -148,7 +200,7 @@
     const ursprungsOpacity = video.style.opacity;
 
     function status(zustand, grund, eingang, ausgang) {
-      const wert = { zustand, grund, verfahren: anime4k ? "anime4k" : "fsr1" };
+      const wert = { zustand, grund, verfahren: linien ? "linien" : anime4k ? "anime4k" : "fsr1" };
       if (eingang) wert.eingang = eingang;
       if (ausgang) wert.ausgang = ausgang;
       const text = JSON.stringify(wert);
@@ -207,7 +259,7 @@
         preserveDrawingBuffer: false, failIfMajorPerformanceCaveat: true
       });
       if (!gl) throw new Error("WebGL2 ist nicht verfuegbar");
-      if (!gpu) gpu = anime4k ? window.ElfixSpielerAnime4k.gpu(gl) : fsrGpu();
+      if (!gpu) gpu = linien ? linienGpu() : anime4k ? window.ElfixSpielerAnime4k.gpu(gl) : fsrGpu();
       return gpu;
     }
     function fsrGpu() {
@@ -230,6 +282,70 @@
         }
       };
     }
+    function linienGpu() {
+      const weichX = programm(LINIEN_WEICH_X);
+      const anwenden = programm(LINIEN_ANWENDEN);
+      // Halbfloat, wo es geht: 8 Bit lassen in der Differenz feines Rauschen stehen.
+      const halb = Boolean(gl.getExtension("EXT_color_buffer_float"));
+      return {
+        weichX, anwenden, halb,
+        quelle: textur(), zwischen: textur(), fbo: gl.createFramebuffer(),
+        vao: gl.createVertexArray(),
+        max: gl.getParameter(gl.MAX_TEXTURE_SIZE),
+        ausgabeBreite: 0, ausgabeHoehe: 0,
+        zeichnen: linienZeichnen,
+        freigeben() {
+          gl.deleteProgram(weichX);
+          gl.deleteProgram(anwenden);
+          gl.deleteTexture(this.quelle);
+          gl.deleteTexture(this.zwischen);
+          gl.deleteFramebuffer(this.fbo);
+          gl.deleteVertexArray(this.vao);
+        }
+      };
+    }
+    function linienZeichnen(g) {
+      const res = gpu;
+      if (g.w > res.max || g.h > res.max) throw new Error("WebGL Texturgroesse ueberschritten");
+      gl.bindVertexArray(res.vao);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, res.quelle);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
+      if (res.ausgabeBreite !== g.w || res.ausgabeHoehe !== g.h) {
+        gl.bindTexture(gl.TEXTURE_2D, res.zwischen);
+        if (res.halb) gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16F, g.w, g.h, 0, gl.RED, gl.HALF_FLOAT, null);
+        else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, g.w, g.h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, res.fbo);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, res.zwischen, 0);
+        if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error("Linien Framebuffer unvollstaendig");
+        res.ausgabeBreite = g.w;
+        res.ausgabeHoehe = g.h;
+      }
+      gl.disable(gl.BLEND);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, res.fbo);
+      gl.viewport(0, 0, g.w, g.h);
+      gl.useProgram(res.weichX);
+      gl.bindTexture(gl.TEXTURE_2D, res.quelle);
+      gl.uniform1i(gl.getUniformLocation(res.weichX, "uInput"), 0);
+      gl.uniform2f(gl.getUniformLocation(res.weichX, "uGroesse"), g.w, g.h);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, g.w, g.h);
+      gl.useProgram(res.anwenden);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, res.quelle);
+      gl.uniform1i(gl.getUniformLocation(res.anwenden, "uInput"), 0);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, res.zwischen);
+      gl.uniform1i(gl.getUniformLocation(res.anwenden, "uWeichX"), 1);
+      gl.uniform2f(gl.getUniformLocation(res.anwenden, "uGroesse"), g.w, g.h);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.activeTexture(gl.TEXTURE0);
+      if (gl.getError() !== gl.NO_ERROR) throw new Error("WebGL Renderfehler");
+    }
     function gpuFreigeben() {
       if (gpu && gl && !gl.isContextLost()) gpu.freigeben();
       gpu = null;
@@ -245,6 +361,7 @@
       const inW = video.videoWidth;
       const inH = video.videoHeight;
       if (!(inW > 0 && inH > 0)) return null;
+      if (linien) return { w: inW, h: inH, inW, inH, outW: inW, outH: inH, x: 0, y: 0 };
       const zielBreite = zielHoehe * 16 / 9;
       const faktor = Math.min(zielBreite / inW, zielHoehe / inH);
       const outW = Math.min(zielBreite, Math.round(inW * faktor));
@@ -266,7 +383,7 @@
       if (!g) return { zustand: "bereit", grund: "warte-auf-videogroesse" };
       const eingang = { breite: g.inW, hoehe: g.inH };
       const ausgang = { breite: g.outW, hoehe: g.outH };
-      if (g.outW <= g.inW || g.outH <= g.inH) return { zustand: "nicht-noetig", grund: "ausgabe-nicht-groesser", eingang, ausgang };
+      if (!linien && (g.outW <= g.inW || g.outH <= g.inH)) return { zustand: "nicht-noetig", grund: "ausgabe-nicht-groesser", eingang, ausgang };
       // Both fixed targets fit the 4K allocation cap.
       if (g.inW > 3840 || g.inH > 2160 || g.w > 3840 || g.h > 2160)
         return { zustand: "nicht-verfuegbar", grund: "ausgabe-ueber-4k-grenze", eingang, ausgang };
@@ -346,7 +463,7 @@
         if (neuesBild || canvas.hidden) zeichnen(pruefung.groesse);
         canvas.hidden = false;
         video.style.opacity = "0";
-        status("aktiv", anime4k ? "anime4k-cnn" : "easu-rcas", pruefung.eingang, pruefung.ausgang);
+        status("aktiv", linien ? "linien" : anime4k ? "anime4k-cnn" : "easu-rcas", pruefung.eingang, pruefung.ausgang);
         frameAnfordern();
       } catch (fehler) {
         quellfehler = true;

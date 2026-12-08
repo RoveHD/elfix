@@ -8453,11 +8453,20 @@ ipcMain.handle("spieler:hochrechner-quelle", async (ereignis, id, bild = {}) => 
   if (!hochrechner || hochrechner.status().zustand !== "bereit") {
     return { ok: false, grund: hochrechner?.status().grund || "Hochrechner nicht bereit" };
   }
+  // Zu langsame Karte (gemessen): gleich Anime4K im Player, ohne Umweg ueber eine Sitzung.
+  if (hochrechner.aji && !hochrechner.ajiStufeWaehlen(settings.hochrechner?.stufe)) {
+    return { ok: false, grund: hochrechner.ajiTempoGrund(settings.hochrechner?.stufe) || "AnimeJaNai zu langsam" };
+  }
   const eintrag = (lauf.hosterliste || []).find((h) => h.adresse === lauf.link) || {};
-  const auftrag = hochrechner.sitzungAnlegen({ url: lauf.url, start: Number(lauf.startzeit) || 0,
+  // Ab der Stelle des Players (nach Aus/An mitten in der Folge), sonst ab dem Folgenstart.
+  const ab = Number.isFinite(Number(bild.ab)) && Number(bild.ab) >= 0 ? Number(bild.ab) : Number(lauf.startzeit) || 0;
+  const linien = settings.hochrechner?.linien !== false;
+  const auftrag = hochrechner.sitzungAnlegen({ url: lauf.url, start: ab,
     bild: { breite: Number(bild.breite) || 3840, hoehe: Number(bild.hoehe) || 2160 },
     fassung: String(eintrag.sprache || eintrag.spracheRoh || ""), titel: lauf.titel || lauf.url,
-    wahl: { verfahren: "animejanai", stufe: settings.hochrechner?.stufe, linien: settings.hochrechner?.linien !== false } });
+    // Die Linien zeichnet der Player selbst auf der Karte, die das Video zeigt -
+    // ohne libplacebo-Schritt und ohne zweite Kodierung im Hochrechner.
+    wahl: { verfahren: "animejanai", stufe: settings.hochrechner?.stufe, linien: false } });
   let frist;
   const antwort = await Promise.race([auftrag, new Promise((fertig) => {
     frist = setTimeout(() => fertig(null), SPIELER_HOCHRECHNER_FRIST_MS);
@@ -8475,7 +8484,8 @@ ipcMain.handle("spieler:hochrechner-quelle", async (ereignis, id, bild = {}) => 
   }
   spielerHochrechner = { id: antwort.id, lauf };
   return { ok: true, adresse: `http://127.0.0.1:${hochrechnerRegeln.PORT}${antwort.playlist}`,
-    quelle: antwort.quelle, ziel: antwort.ziel, verfahren: antwort.verfahren, stueck: hochrechnerRegeln.STUECK_S };
+    quelle: antwort.quelle, ziel: antwort.ziel, linien, stueck: hochrechnerRegeln.STUECK_S,
+    verfahren: linien ? `${antwort.verfahren} + dunkle Linien` : antwort.verfahren };
 });
 
 ipcMain.handle("hochrechner:status", () => hochrechnerMelden());
@@ -8488,7 +8498,8 @@ ipcMain.handle("hochrechner:hintergrund", async (_event, an) => {
 });
 ipcMain.handle("hochrechner:verfahren", async (_event, wahl = {}) => {
   settings.hochrechner = { ...(settings.hochrechner || {}),
-    verfahren: wahl?.verfahren === "animejanai" ? "animejanai" : "anime4k",
+    // Die Feinwahl im Player-Bereich schickt kein Verfahren - dann bleibt das des Fernsehers.
+    verfahren: (wahl?.verfahren ?? settings.hochrechner?.verfahren) === "animejanai" ? "animejanai" : "anime4k",
     stufe: wahl?.stufe === "performance" ? "performance" : "balanced",
     linien: wahl?.linien !== false };
   saveSettings();

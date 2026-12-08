@@ -3,6 +3,32 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.0.99 — 8. Dezember 2026
+
+- **AnimeJaNai nur, wo die Grafikkarte es schafft.**
+  - Beim Einrichten misst ELFIX, wie schnell AnimeJaNai auf dieser Karte
+    rechnet (1080p-Testbild, beide Stufen). Eine Stufe gilt erst ab 30 Bildern
+    je Sekunde.
+  - Ist Balanced zu langsam, rechnet Performance; reicht auch das nicht,
+    übernimmt Anime4K. Die Einstellung sagt, warum.
+  - Läuft beim Messen gerade ein Spiel, misst ELFIX später nach und behält
+    den besseren Wert.
+- **Dunkle Linien ohne die zweite Grafikkarte.**
+  - Bisher brauchten die Linien einen kleinen Speicherbereich der Karte, der
+    auf der Karte am Bildschirm oft voll ist. Dann liefen sie auf der zweiten
+    Karte und der Strom ruckelte; mit nur einer Karte gab es gar keine.
+  - Im PC-Player zeichnet der Player die Linien jetzt selbst auf der Karte,
+    die das Video zeigt. Für den Fernseher rechnet sie der Prozessor, das
+    Kodieren macht dieselbe Karte wie AnimeJaNai.
+  - Der Hochrechner startet jetzt auch, wenn dieser Speicherbereich auf allen
+    Karten voll ist. Dann gibt es dort nur kein Anime4K vom PC.
+- **AnimeJaNai mitten in der Folge aus- und einschalten:**
+  - Einschalten startet den Hochrechner nur noch einmal und genau an der
+    aktuellen Stelle. Vorher waren es zwei Starts ab dem Folgenanfang, bis zum
+    Bild rund 25 Sekunden.
+- **Stufe und dunkle Linien direkt unter Bildqualität**, sobald AnimeJaNai
+  gewählt ist. Sie gelten für Player und Fernseher gemeinsam.
+
 ## 2.0.98 — 8. Dezember 2026
 
 - **AnimeJaNai jetzt auch im Player am PC.**

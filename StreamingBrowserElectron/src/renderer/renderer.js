@@ -348,12 +348,24 @@ const hochrechnerVerfahren = document.querySelector("#hochrechnerVerfahren");
 const hochrechnerVerfahrenHinweis = document.querySelector("#hochrechnerVerfahrenHinweis");
 const hochrechnerLinien = document.querySelector("#hochrechnerLinien");
 const hochrechnerLinienZeile = document.querySelector("#hochrechnerLinienZeile");
+const animejanaiStufe = document.querySelector("#animejanaiStufe");
+const animejanaiLinien = document.querySelector("#animejanaiLinien");
 const HOCHRECHNER_VERFAHREN_TEXT = "Anime4K schärft die Linien. AnimeJaNai entfernt zusätzlich Blockartefakte und Rauschen (NVIDIA ab RTX 30).";
 let hochrechnerZuletzt = null;
 
 function hochrechnerZeigen(status) {
   hochrechnerZuletzt = status || hochrechnerZuletzt;
   const s = hochrechnerZuletzt;
+  // Stufe und Linien teilen sich Player und Fernseher: eine Einstellung, zwei Orte.
+  if (s && animejanaiStufe && document.activeElement !== animejanaiStufe) animejanaiStufe.value = s.stufe || "balanced";
+  if (s && animejanaiLinien) animejanaiLinien.checked = s.linien !== false;
+  const stufeHinweis = document.querySelector("#animejanaiStufeHinweis");
+  if (s && stufeHinweis) {
+    // Gemessen zu langsam: sagen, was stattdessen rechnet.
+    stufeHinweis.textContent = s.verfahrenGrund && /zu langsam/.test(s.verfahrenGrund)
+      ? `${s.verfahrenGrund}${s.stufeAktiv ? "" : " – der Player nimmt Anime4K"}.`
+      : "Balanced ist schöner, Performance schneller. Gilt auch für den Fernseher.";
+  }
   if (!s || !hochrechnerStatus || !hochrechnerSchalter) return;
   hochrechnerSchalter.textContent = s.an ? "Ausschalten" : "Einschalten";
   hochrechnerSchalter.disabled = s.zustand === "startet";
@@ -376,8 +388,9 @@ function hochrechnerZeigen(status) {
   if (hochrechnerLinienZeile) hochrechnerLinienZeile.hidden = s.wunsch !== "animejanai";
   if (hochrechnerVerfahrenHinweis) {
     // Gewaehlt, aber nicht bereit: sagen, warum Anime4K weiterrechnet.
+    // Mit stufeAktiv rechnet AnimeJaNai noch (nur eine schnellere Stufe).
     hochrechnerVerfahrenHinweis.textContent = s.wunsch === "animejanai" && s.verfahrenGrund
-      ? `${s.verfahrenGrund} – solange rechnet Anime4K.` : HOCHRECHNER_VERFAHREN_TEXT;
+      ? (s.stufeAktiv ? `${s.verfahrenGrund}.` : `${s.verfahrenGrund} – solange rechnet Anime4K.`) : HOCHRECHNER_VERFAHREN_TEXT;
   }
   if (hochrechnerHintergrund) {
     hochrechnerHintergrund.checked = s.hintergrund !== false;
@@ -508,6 +521,10 @@ function videoUpscalingAuswahlZeigen() {
   for (const id of ["#rtxVideoLicenseRow", "#rtxVideoQualityRow"]) {
     const row = document.querySelector(id);
     if (row) row.hidden = !["rtx", "auto", "animejanai"].includes(videoUpscalingMethod?.value);
+  }
+  for (const id of ["#animejanaiStufeZeile", "#animejanaiLinienZeile"]) {
+    const row = document.querySelector(id);
+    if (row) row.hidden = videoUpscalingMethod?.value !== "animejanai";
   }
 }
 const videoUpscalingStatus = document.querySelector("#videoUpscalingStatus");
@@ -919,6 +936,12 @@ function bindEvents() {
   };
   hochrechnerVerfahren?.addEventListener("change", hochrechnerVerfahrenSenden);
   hochrechnerLinien?.addEventListener("change", hochrechnerVerfahrenSenden);
+  // Die Feinwahl im Player schickt kein Verfahren: das des Fernsehers bleibt stehen.
+  const animejanaiFeinwahlSenden = async () => {
+    hochrechnerZeigen(await api.setHochrechnerVerfahren?.({ stufe: animejanaiStufe?.value, linien: animejanaiLinien?.checked !== false }));
+  };
+  animejanaiStufe?.addEventListener("change", animejanaiFeinwahlSenden);
+  animejanaiLinien?.addEventListener("change", animejanaiFeinwahlSenden);
   hochrechnerHintergrund?.addEventListener("change", async () => {
     hochrechnerZeigen(await api.setHochrechnerHintergrund?.(hochrechnerHintergrund.checked));
   });
