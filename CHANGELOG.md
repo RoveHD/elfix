@@ -3,6 +3,29 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.0.93 — 8. Dezember 2026
+
+- **Filmo: Englisch und Deutsch umschalten geht:**
+  - Filmo liefert einen Film als eine Datei mit beiden Tonspuren (de, en).
+  - Der Player nahm immer die erste. Jetzt wählt er die Spur der gewählten
+    Fassung.
+  - Am PC wechselt „Englisch“ ↔ „Deutsch“ nur die Spur: sofort, ohne
+    Neuladen, an derselben Stelle. Die Wahl wird gemerkt und an die Runde
+    gemeldet.
+  - Handy und Fernseher wählen die Spur ebenfalls nach der Fassung.
+- **Filmo-Filme bekommen Bild und richtigen Titel.** Die Bildreparatur kannte
+  nur S.to und AniWorld. Jetzt holt ELFIX Cover und Titel von der
+  Filmo-Seite: „Der gestiefelte Kater: Der letzte Wunsch“ statt „Der
+  Gestiefelte Kater Der Letzte Wunsch“.
+- **Anime4K vom PC für den Fernseher ist von Haus aus an.**
+  - Er startet nur mit Geräteabgleich.
+  - Wer ihn selbst ausschaltet, behält das.
+  - Das „aus“, das frühere Fassungen ungefragt gespeichert haben, zählt nicht
+    als Wahl.
+- **Fernseher:** Findet der Fernseher keinen PC, sagt er jetzt warum und was zu
+  tun ist (einmal je Sitzung). Bisher spielte er nach „Frage den PC nach
+  Anime4K …“ kommentarlos normal weiter.
+
 ## 2.0.92 — 7. Dezember 2026
 
 - **Kartenreihen mit der Maus ziehen:** Die linke Maustaste gedrückt halten

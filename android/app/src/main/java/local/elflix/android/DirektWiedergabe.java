@@ -743,6 +743,10 @@ final class DirektWiedergabe {
             rechner.sitzung(adresse, stelle, link.optString("sprache"), titel, bild[0], bild[1], (sitzung, grund) -> {
                 if (!aktuell(id)) return;
                 if (sitzung != null && hochrechnerSpielen(sitzung, link, stelle, id)) return;
+                // Sagen, warum nicht - einmal je Sitzung. Vorher stand nur
+                // "Frage den PC nach Anime4K ..." da und dann lief die Folge
+                // normal weiter, ohne Wort (7.12.2026, PC-Schalter war aus).
+                hochrechnerGrundZeigen(grund);
                 aufloesen(index, stelle, id, automatisch);
             });
             return;
@@ -777,6 +781,19 @@ final class DirektWiedergabe {
         });
     }
 
+    private static boolean hochrechnerGrundGezeigt;
+
+    private void hochrechnerGrundZeigen(String grund) {
+        if (hochrechnerGrundGezeigt || grund == null || grund.isEmpty() || "aus".equals(grund)) return;
+        hochrechnerGrundGezeigt = true;
+        String text = "kein Rechner im Netz".equals(grund)
+            ? "Kein PC für Anime4K gefunden. Am PC einschalten: Einstellungen › Meine Geräte › „Anime für den Fernseher hochrechnen“ – PC an und im selben WLAN."
+            : "kein Ausweis".equals(grund)
+                ? "Anime4K vom PC braucht den Geräteabgleich mit deinem PC (Einstellungen › Meine Geräte)."
+                : "Anime4K vom PC ging gerade nicht (" + grund + ") – die Folge läuft normal.";
+        spieler.kurzeAnsage(text, 7000);
+    }
+
     private void weitererHoster(int index, double stelle, int id, boolean automatisch) {
         if (!aktuell(id)) return;
         if (automatisch && index + 1 < Math.min(hoster.length(), 6)) aufloesen(index + 1, stelle, id, true);
@@ -808,6 +825,7 @@ final class DirektWiedergabe {
         letzteQuelleTyp = quelle.optString("typ");
         letzteQuelleKopf = new HashMap<>(kopf);
         streamErfolgGelogg = false;
+        spieler.tonsprache(link.optString("spracheRoh", link.optString("sprache", "")));
         spieler.quelle(url, quelle.optString("typ"), kopf, stelle);
         spielt = true;
         naechsteSuchen(id);

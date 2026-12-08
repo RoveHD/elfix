@@ -111,6 +111,8 @@ function umgebung() {
     gerettet: { netz: false, medium: false },
     stufenWahl: { value: "-1" },
     stufenSetzen() {}, stufenStatus() {}, untertitelSetzen() {}, standMelden() {},
+    // Tonspurwahl (2.0.93): hier ohne Spuren, also ohne Wirkung.
+    tonspurWaehlen() { return false; }, fassungWahl: { value: "" },
     spielenZeichnen: () => zeichnungen.push("zeichnen"),
     seekAbwarten: () => Promise.resolve(true),
     bereitFuerStart: () => Promise.resolve(true), pauseAnfordern() {},

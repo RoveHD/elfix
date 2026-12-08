@@ -196,6 +196,10 @@ function berichten(lage) {
     ? "User-Agent (ohne Browser-Kennung abgewiesen)" : "keine");
   const untertitel = lage.abnahme?.manifest?.untertitel || [];
   zeile("Untertitel", untertitel.length ? untertitel.map((u) => u.sprache || u.name).join(", ") : "keine");
+  // Tonspuren im Master - bei Filmo liegt Deutsch und Englisch oft in EINER
+  // Datei, und die Fassung wechselt nur ueber die Spur.
+  const ton = lage.abnahme?.manifest?.tonspuren || [];
+  zeile("Tonspuren", ton.length ? ton.map((s) => `${s.sprache || "?"} (${s.name || "ohne Name"}${s.vorgabe ? ", Vorgabe" : ""})`).join(", ") : "keine eigenen");
   zeile("Im separaten Player", lage.abnahme?.ok ? `ja  (${lage.dauerMs} ms bis zur Abnahme)` : "nein");
   zeile("Fehler", lage.abnahme?.ok ? "–" : (lage.abnahme?.grund || lage.fehler || "–"));
 }

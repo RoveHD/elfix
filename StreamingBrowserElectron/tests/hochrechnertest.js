@@ -103,6 +103,11 @@ const main = fs.readFileSync(path.join(__dirname, "../src/main.js"), "utf8");
 pruefe("Rechner startet den Hochrechner nur mit Schalter und Schluessel",
   /settings\.hochrechner\?\.enabled === true && Boolean\(hochrechnerZugang\(\)\)/.test(main));
 pruefe("Kein ffmpeg ueberlebt die App", /hochrechner\?\.ausschalten\(\)/.test(main));
+// Von Haus aus an (2.0.93); nur eine eigene Wahl haelt ihn aus - das false
+// frueherer Fassungen zaehlt nicht als Wahl.
+pruefe("Hochrechner von Haus aus an, eigene Wahl bleibt",
+  /return \{ enabled: gewaehlt \? quelle\.enabled === true : true, gewaehlt \};/.test(main)
+  && /settings\.hochrechner = \{ enabled: Boolean\(an\), gewaehlt: true \};/.test(main));
 const dienst = fs.readFileSync(path.join(__dirname, "../src/hochrechner-dienst.js"), "utf8");
 pruefe("ffmpeg wird gegen die SHA-256 von GitHub geprueft", /Pruefsumme von ffmpeg stimmt nicht/.test(dienst));
 pruefe("Firewall-Freigabe eng: Programm, Ports, privat, Subnetz",

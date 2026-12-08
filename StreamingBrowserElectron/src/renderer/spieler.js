@@ -2345,10 +2345,52 @@ function quellenRechteSetzen() {
  * Genommen wird derselbe Hoster in der neuen Fassung, wenn es ihn dort gibt -
  * wer bei VOE war, bleibt bei VOE. Sonst der beste, den diese Fassung hergibt.
  */
+/*
+ * Tonspuren. Manche Dateien tragen mehrere Sprachen (Filmo: Deutsch und
+ * Englisch in einem VOE-Master, gemessen 7.12.2026). Dann ist die Fassung keine
+ * andere Datei, sondern eine andere Spur - und vorher blieb es "deutsch, egal
+ * was man drueckt", weil hls.js immer die erste Spur nahm.
+ */
+const SPRACH_KUERZEL = [
+  [/deutsch|german|^de/i, ["de", "deu", "ger", "deutsch", "german"]],
+  [/engl/i, ["en", "eng", "english", "englisch"]],
+  [/japan/i, ["ja", "jpn", "jap", "japanese", "japanisch"]]
+];
+
+function tonspurIndex(instanz, fassungName) {
+  const spuren = instanz?.audioTracks || [];
+  if (spuren.length < 2 || !fassungName) return -1;
+  const eintrag = SPRACH_KUERZEL.find(([muster]) => muster.test(String(fassungName)));
+  if (!eintrag) return -1;
+  const kuerzel = eintrag[1];
+  return spuren.findIndex((spur) => {
+    const sprache = String(spur.lang || "").toLowerCase();
+    const name = String(spur.name || "").toLowerCase();
+    return kuerzel.includes(sprache) || kuerzel.includes(sprache.split("-")[0]) || kuerzel.some((k) => k.length > 3 && name.includes(k));
+  });
+}
+
+function tonspurWaehlen(instanz, fassungName) {
+  const index = tonspurIndex(instanz, fassungName);
+  if (index < 0) return false;
+  if (instanz.audioTrack !== index) instanz.audioTrack = index;
+  return true;
+}
+
 function fassungWechseln(name) {
   if (!quellenWechselErlaubt()) return;
   const passend = hosterBestand.filter((eintrag) => fassungVon(eintrag) === name);
   if (!passend.length) return;
+  // Traegt die laufende Datei diese Sprache als Spur, genuegt ein Spurwechsel:
+  // sofort, ohne Neuladen, an derselben Stelle.
+  if (hls && tonspurIndex(hls, name) >= 0) {
+    tonspurWaehlen(hls, name);
+    const jetzige = hosterBestand.find((eintrag) => eintrag.adresse === hosterWahl.value);
+    const gleicher = passend.find((eintrag) => (eintrag.hoster || "").toLowerCase() === (jetzige?.hoster || "").toLowerCase())
+      || bestenNehmen(passend);
+    if (gleicher) bruecke.fassungGemerkt?.(gleicher.adresse);
+    return;
+  }
   const jetzige = hosterBestand.find((eintrag) => eintrag.adresse === hosterWahl.value);
   const gleicher = jetzige
     ? passend.find((eintrag) => (eintrag.hoster || "").toLowerCase() === (jetzige.hoster || "").toLowerCase())
@@ -3133,7 +3175,13 @@ function hlsStarten(adresse) {
     if (hls !== instanz) return;
     stufenSetzen(daten.levels || []);
     untertitelSetzen(daten.subtitleTracks || instanz.subtitleTracks || []);
+    // Gleich die Spur der gewaehlten Fassung - bevor das erste Stueck laedt.
+    tonspurWaehlen(instanz, fassungWahl.value);
     instanz.startLoad(0);
+  });
+  instanz.on(Hls.Events.AUDIO_TRACKS_UPDATED, () => {
+    if (hls !== instanz) return;
+    tonspurWaehlen(instanz, fassungWahl.value);
   });
   instanz.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, (_ereignis, daten) => {
     if (hls !== instanz) return;

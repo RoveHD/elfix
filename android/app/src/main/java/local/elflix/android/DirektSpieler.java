@@ -1627,6 +1627,11 @@ final class DirektSpieler {
      * Ansagen uebereinanderzulegen.
      */
     void kurzeAnsage(String text) {
+        kurzeAnsage(text, ANSAGE_MS);
+    }
+
+    /** Dasselbe mit eigener Standzeit - fuer Hinweise, die man lesen muss. */
+    void kurzeAnsage(String text, long dauerMs) {
         handler.removeCallbacks(ansageWeg);
         if (text == null || text.trim().isEmpty()) { ansageVerbergen(); return; }
         ansage.setText(text);
@@ -1634,7 +1639,7 @@ final class DirektSpieler {
             ansage.setVisibility(View.VISIBLE);
             Bewegung.einblenden(ansage);
         }
-        handler.postDelayed(ansageWeg, ANSAGE_MS);
+        handler.postDelayed(ansageWeg, dauerMs);
         regung();
     }
 
@@ -2448,6 +2453,7 @@ final class DirektSpieler {
             }
             @Override public void onTracksChanged(Tracks tracks) {
                 if (player == lauf) subtitlePraeferenzAnwenden(lauf);
+                if (player == lauf) tonspracheAnwenden(lauf);
             }
             @Override public void onVideoSizeChanged(androidx.media3.common.VideoSize groesse) {
                 if (player == lauf) upscalingZeigen();
@@ -3322,6 +3328,26 @@ final class DirektSpieler {
      * werden daher ihre Sprache und ihr sichtbarer Name. Fehlt diese Spur, bleibt
      * Text aus; eine fremdsprachige Ersatzspur waere keine Wiederherstellung.
      */
+    /**
+     * Die Sprache der gewaehlten Fassung als bevorzugte Tonspur. Manche Dateien
+     * tragen mehrere Sprachen (Filmo: Deutsch und Englisch in einem Master,
+     * 7.12.2026) - ohne diese Angabe nahm ExoPlayer immer die erste Spur, und
+     * "Englisch" blieb deutsch.
+     */
+    private String tonsprache = "";
+
+    void tonsprache(String fassung) {
+        String f = fassung == null ? "" : fassung.toLowerCase(java.util.Locale.ROOT);
+        tonsprache = f.contains("engl") ? "en" : f.contains("japan") ? "ja" : f.contains("deutsch") || f.contains("german") ? "de" : "";
+        if (player != null) tonspracheAnwenden(player);
+    }
+
+    private void tonspracheAnwenden(ExoPlayer lauf) {
+        if (tonsprache.isEmpty()) return;
+        lauf.setTrackSelectionParameters(lauf.getTrackSelectionParameters().buildUpon()
+            .setPreferredAudioLanguage(tonsprache).build());
+    }
+
     private void subtitlePraeferenzAnwenden(ExoPlayer lauf) {
         android.content.SharedPreferences prefs = activity.getSharedPreferences(EINSTELLUNGEN, Activity.MODE_PRIVATE);
         String modus = prefs.getString(UNTERTITEL_MODUS, "");

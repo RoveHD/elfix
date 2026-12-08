@@ -8251,7 +8251,7 @@ function syncHochrechner() {
 
 ipcMain.handle("hochrechner:status", () => hochrechnerMelden());
 ipcMain.handle("hochrechner:schalten", async (_event, an) => {
-  settings.hochrechner = { enabled: Boolean(an) };
+  settings.hochrechner = { enabled: Boolean(an), gewaehlt: true };
   saveSettings();
   await syncHochrechner();
   return hochrechnerMelden();
@@ -13417,6 +13417,21 @@ ipcMain.handle("spieler:hoster", async (ereignis, link, stelle) => {
   });
 });
 
+// Die Fassung wurde im Player ueber die Tonspur gewechselt - dieselbe Datei
+// traegt beide Sprachen (Filmo, 7.12.2026: Deutsch und Englisch in einem
+// VOE-Master). Neu geladen wird nichts; gemerkt und an die Runde gemeldet wird
+// wie bei einem Hosterwechsel.
+ipcMain.handle("spieler:fassung-gemerkt", (ereignis, link) => {
+  if (!vomSpieler(ereignis) || !spielerLauf || !spielerQuellenwechselErlaubt()) return false;
+  const provider = spielerAnbieter();
+  const gewaehlt = spielerLauf.hosterliste.find((eintrag) => eintrag.adresse === String(link || ""));
+  if (!provider || !gewaehlt) return false;
+  if (gewaehlt.sprache) fassungMelden(provider, spielerLauf.url, "wahl", { key: gewaehlt.sprache, roh: gewaehlt.spracheRoh || "" });
+  spielerLauf.link = gewaehlt.adresse;
+  meldeFassungInDieRunde(gewaehlt);
+  return true;
+});
+
 ipcMain.handle("direkt:beenden", () => {
   direktSpielerSchliessen("oberflaeche");
   return { ok: true };
@@ -17632,6 +17647,7 @@ async function repairFavoriteThumbnailIfNeeded(favorite, provider, force = false
 }
 
 function favoriteNeedsThumbnailRepair(favorite, provider) {
+  if (isFilmoFavoriteRecord(favorite)) return !favorite.thumbnail;
   if (isStoFavoriteRecord(favorite, provider)) {
     const thumbnail = absoluteHttpUrl(favorite.thumbnail, favorite.url || provider?.startUrl || "");
     return !thumbnail || thumbnail !== favorite.thumbnail || !isStoChannelArtworkUrl(thumbnail);
@@ -17644,7 +17660,34 @@ function favoriteNeedsThumbnailRepair(favorite, provider) {
 }
 
 function isProviderWithSpecificArtwork(favorite, provider) {
-  return isStoFavoriteRecord(favorite, provider) || isAniWorldFavoriteRecord(favorite, provider);
+  return isStoFavoriteRecord(favorite, provider) || isAniWorldFavoriteRecord(favorite, provider)
+    || isFilmoFavoriteRecord(favorite);
+}
+
+// Filmo: Filme unter /movies/<slug>. Im Direktbetrieb wird die Seite nie
+// geoeffnet - ohne diesen Weg bekam ein Filmo-Film weder Bild noch richtigen
+// Titel ("Der Gestiefelte Kater Der Letzte Wunsch" ohne Poster, 7.12.2026).
+function isFilmoFavoriteRecord(favorite) {
+  try {
+    const url = new URL(String(favorite?.url || ""));
+    return /(?:^|\.)filmo\.[a-z]+$/i.test(url.hostname) && /^\/movies\/[^/]+/.test(url.pathname);
+  } catch {
+    return false;
+  }
+}
+
+async function fetchFilmoArtwork(pageUrl, favorite) {
+  const seite = await fetchProviderHtml(pageUrl).catch(() => null);
+  if (!seite?.html) return "";
+  // Der richtige Titel aus der Ueberschrift - aber nur anstelle eines Titels,
+  // der aus der Adresse gebaut wurde (gleiche Buchstaben, andere Schreibung).
+  const ueberschrift = /<h1[^>]*>\s*([^<]{2,160})/i.exec(seite.html)?.[1]?.replace(/&amp;/g, "&").replace(/&#0?39;/g, "'").trim();
+  const nurBuchstaben = (wert) => String(wert || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+  if (ueberschrift && ueberschrift !== favorite.title && nurBuchstaben(ueberschrift) === nurBuchstaben(favorite.title)) {
+    favorite.title = ueberschrift;
+  }
+  const poster = /https?:\/\/[^"' ]*\/img\/poster\/(?:desktop|poster-tile|poster-grid)\/([A-Za-z0-9_-]+)/i.exec(seite.html);
+  return poster ? new URL(`/img/poster/desktop/${poster[1]}?format=jpg`, pageUrl).href : "";
 }
 
 function favoriteArtworkPageUrl(favorite, provider) {
@@ -17656,6 +17699,7 @@ function favoriteArtworkPageUrl(favorite, provider) {
 async function fetchProviderArtwork(pageUrl, favorite, provider) {
   if (isStoFavoriteRecord(favorite, provider)) return fetchStoArtwork(pageUrl, favorite);
   if (isAniWorldFavoriteRecord(favorite, provider)) return fetchAniWorldArtwork(pageUrl, favorite);
+  if (isFilmoFavoriteRecord(favorite)) return fetchFilmoArtwork(pageUrl, favorite);
   const thumbnail = absoluteHttpUrl(favorite.thumbnail, favorite.url || provider?.startUrl || "");
   return thumbnail;
 }
@@ -18381,11 +18425,16 @@ function normalizeSettings(raw) {
       // eingetragen, Abgleich trotzdem aus.
       return { key, enabled: Boolean(key) };
     })(),
-    // Der Hochrechner fuer den Fernseher. Ein eigener Schalter, weil er ffmpeg
-    // laedt und die Grafikkarte belegt - das soll niemand nebenbei bekommen.
-    hochrechner: {
-      enabled: (raw?.hochrechner?.enabled ?? settings?.hochrechner?.enabled) === true
-    },
+    // Der Hochrechner fuer den Fernseher. Seit 2.0.93 von Haus aus an (auf
+    // Wunsch, 7.12.2026) - er startet ohnehin nur mit Geraeteabgleich, also
+    // nur, wo es einen eigenen Fernseher oder ein Handy gibt. Wer ihn selbst
+    // ausschaltet, behaelt das: "gewaehlt" unterscheidet die eigene Wahl vom
+    // false, das fruehere Fassungen jedem ungefragt gespeichert haben.
+    hochrechner: (() => {
+      const quelle = raw?.hochrechner ?? settings?.hochrechner ?? {};
+      const gewaehlt = quelle.gewaehlt === true;
+      return { enabled: gewaehlt ? quelle.enabled === true : true, gewaehlt };
+    })(),
     fern: {
       // Wie der Geraeteschluessel: der Code gehoert nicht ins
       // Einstellungsformular, muss aber jedes Speichern ueberstehen.
