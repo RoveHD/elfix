@@ -3,6 +3,35 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.0.94 — 8. Dezember 2026
+
+- **Einstellungen aufgeräumt – am PC, auf dem Handy und am Fernseher:**
+  - PC: eigene Bereiche für Wiedergabe, Bildqualität, YouTube, Geräte & TV,
+    Werbeblocker und Mitteilungen & Sprache.
+  - Jede Zeile ist gleich gebaut: Titel und eine kurze Zeile links, Schalter
+    oder Auswahl rechts. Lange Erklärungen stehen eingeklappt unter „Mehr
+    dazu“. Die Suche findet jetzt jede einzelne Einstellung.
+  - Handy und Fernseher: „Wiedergabe“ ist geteilt in Wiedergabe,
+    Bildqualität, Spoiler-Schutz und YouTube; die Texte sind deutlich kürzer.
+- **Schlafmodus:** Laufen zwei Folgen hintereinander von selbst, ohne dass du
+  etwas drückst, fragt der Player „Bist du noch wach?“. Am PC, auf dem Handy
+  und am Fernseher; von Haus aus an, nicht in einer Watchparty.
+- **Anime4K vom PC auch bei geschlossenem ELFIX:**
+  - Mit Hochrechner und gekoppeltem Fernseher bleibt ELFIX beim Schließen im
+    Infobereich und startet unsichtbar mit Windows.
+  - Abschaltbar unter Geräte & TV → „Auch wenn ELFIX geschlossen ist“.
+- **Google funktioniert:** Seiten, die kein Streaming-Anbieter sind, laufen
+  jetzt ohne ELFIX-Logik, nur mit dem Werbeblocker. Bisher wurde Google
+  unsichtbar nach Hostern abgesucht und nie gezeigt.
+- **Video-Upscaling am PC ist von Haus aus an.** Eine eigene Wahl bleibt.
+- **Verlauf:**
+  - Die Filter bleiben beim Scrollen oben.
+  - Die Liste baut sich in Schritten auf, statt bei jeder Aktualisierung alle
+    Zeilen neu zu zeichnen. Damit ist das Ruckeln weg.
+- **Player:** Der Hinweis „Abspielen (Leertaste)“ bleibt nicht mehr mitten im
+  Bild stehen.
+- **Suche:** Die Direktsuche-Kacheln sind weg.
+
 ## 2.0.93 — 8. Dezember 2026
 
 - **Filmo: Englisch und Deutsch umschalten geht:**

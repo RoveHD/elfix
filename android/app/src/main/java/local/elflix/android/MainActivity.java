@@ -3185,35 +3185,20 @@ public class MainActivity extends Activity {
     private void geraeteEinstellungen(LinearLayout koerper, boolean fernseher) {
         int luecke = fernseher ? TvViews.ITEM_GAP : MobileViews.ITEM_GAP;
 
-        // Keine Ueberschrift mehr: der Abschnitt traegt sie jetzt selbst, und
-        // zweimal "Meine Geraete" untereinander ist eine zu viel.
-        festeKarte(koerper, fernseher, luecke, "Wozu das gut ist",
-            "Hält deine eigenen Geräte auf demselben Stand. Was du am Rechner schaust, steht "
-                + "auf dem Handy oder Fernseher in „Weiterschauen“ an derselben Stelle. "
-                + "Kein Konto und kein Raum — ein Schlüssel, den nur deine Geräte kennen.");
-
-        schluesselKarte(koerper, fernseher, luecke);
+        // Erst was man braucht (Status, Schluessel, Geraete), dann die Auskunft
+        // in einer kurzen Karte statt drei langen (8.12.2026: "viel Text").
         geraeteStatusKarte(koerper, fernseher, luecke);
+        schluesselKarte(koerper, fernseher, luecke);
         lebendeKarte(koerper, fernseher, luecke, "Geräte in diesem Abgleich", this::geraeteListeText);
 
         lebendeKarte(koerper, fernseher, luecke, "Server",
             () -> watchparty.serverUrl().isEmpty()
-                ? "Noch keine Adresse eingetragen. Es ist dasselbe Relay wie bei der Watchparty — "
-                    + "die Adresse steht dort. Die Watchparty selbst muss dafür nicht eingeschaltet sein."
-                : watchparty.serverUrl() + "\n\nDasselbe Relay wie bei der Watchparty. Die Watchparty "
-                    + "selbst muss dafür nicht eingeschaltet sein.");
+                ? "Noch keine Adresse – es ist dasselbe Relay wie bei der Watchparty."
+                : watchparty.serverUrl());
 
         festeKarte(koerper, fernseher, luecke, "Was abgeglichen wird",
-            "Folge, Stelle, abgeschlossene Titel, die Reihenfolge in der Mediathek — und die "
-                + "gemessene Wiedergabezeit, damit der Rückblick auf jedem Gerät alles zusammenzählt "
-                + "statt nur die Hälfte.\n\n"
-                + "Nicht dabei: selbst gewählte Bilder und der Verlauf je Eintrag — die bleiben auf "
-                + "dem Gerät. Einträge einer Watchparty bleiben bei ihrem Raum.");
-
-        festeKarte(koerper, fernseher, luecke, "Was der Server sieht",
-            "Nichts davon. Die Einträge sind mit deinem Schlüssel verschlossen, bevor sie das Gerät "
-                + "verlassen; der Schlüssel selbst geht nie hinaus. Sichtbar bleibt, wie viele "
-                + "Einträge es gibt und wann sie sich ändern.");
+            "Folge, Stelle, fertige Titel, Mediathek-Reihenfolge und Wiedergabezeit. "
+                + "Verschlüsselt mit deinem Schlüssel – der Server sieht nichts davon.");
     }
 
     /** Eine Karte, die auf beiden Geraeten dasselbe sagt und verschieden aussieht. */
@@ -3675,12 +3660,11 @@ public class MainActivity extends Activity {
             () -> {
                 if (!Hochrechner.erlaubt(this)) return "Aus. Anime läuft wie oben eingestellt.";
                 if (geraete == null || !geraete.eingeschaltet()) {
-                    return "Braucht den Geräteabgleich mit deinem PC – derselbe Schlüssel ist der Ausweis.";
+                    return "Braucht den Geräteabgleich mit deinem PC.";
                 }
                 String gefunden = Hochrechner.zuletztGefunden();
-                return "An: Ist dein PC an und im selben Netzwerk, rechnet er Anime mit Anime4K „Qualität“ hoch "
-                    + "(am PC unter Meine Geräte einschalten)."
-                    + (gefunden.isEmpty() ? "" : " Zuletzt gefunden: " + gefunden.replace("http://", "") + ".");
+                return "An: Läuft ELFIX auf deinem PC (auch im Hintergrund), rechnet er Anime mit Anime4K hoch."
+                    + (gefunden.isEmpty() ? "" : " Zuletzt: " + gefunden.replace("http://", "") + ".");
             },
             () -> Hochrechner.erlaubt(this) ? "Ausschalten" : "Einschalten",
             () -> {
@@ -3699,33 +3683,29 @@ public class MainActivity extends Activity {
         android.content.SharedPreferences werte = getSharedPreferences("elflix_settings", MODE_PRIVATE);
         if ("hoch".equals(wahl)) {
             if (werte.getBoolean("anime4k_hoch_zu_schwer", false)) {
-                return "Qualität gewählt – dieses Gerät kam nicht hinterher, deshalb läuft „Schnell“. "
-                    + "Neu wählen versucht es noch einmal.";
+                return "Qualität war zu schwer für dieses Gerät – es läuft „Schnell“.";
             }
-            return "Qualität: Anime wird wie am Rechner bereinigt und hochgerechnet. Braucht ein starkes Gerät"
-                + (schwach ? " – kommt dieses nicht mit, schaltet ELFIX nach wenigen Sekunden auf „Schnell“." : ".");
+            return "Qualität: das beste Bild, braucht ein starkes Gerät.";
         }
         if ("leicht".equals(wahl)) {
-            return "Schnell: ein kleines Netz vergrößert Anime einmal auf das Doppelte.";
+            return "Schnell: leichter, verdoppelt die Auflösung.";
         }
         if ("aus".equals(wahl)) return "Aus. Anime läuft im Originalbild.";
         if (schwach) {
-            return "Automatisch: auf diesem Gerät aus – zu wenig Leistung für flüssiges Anime4K. "
-                + "„Schnell“ oder „Qualität“ lassen sich trotzdem wählen.";
+            return "Automatisch: auf diesem Gerät aus – zu wenig Leistung.";
         }
         Anime4kShader.Stufe stufe = DirektSpieler.anime4kStufe(werte, fernseher);
         String geraet = stufe == Anime4kShader.Stufe.HOCH ? "Qualität"
             : stufe == Anime4kShader.Stufe.LEICHT ? "Schnell" : "aus – das Gerät kam nicht hinterher";
-        return "Automatisch: Anime wird mit Anime4K hochgerechnet, Serien und Filme bleiben unverändert. "
-            + "Dieses Gerät: " + geraet + ". Ruckelt es, schaltet ELFIX eine Stufe zurück.";
+        return "Automatisch – dieses Gerät: " + geraet + ". Ruckelt es, geht ELFIX eine Stufe zurück.";
     }
 
     /** Externe, normalisierte Segmente neben den weiterhin gelernten Marken. */
     private void skipSegmenteKarte(LinearLayout koerper, boolean fernseher, int luecke) {
         lebendeKarte(koerper, fernseher, luecke, "Vorspann und Abspann überspringen",
             () -> skipSegmenteEingeschaltet()
-                ? "Erkannte Intros, Rückblicke, Abspänne und Vorschauen werden als Knopf angeboten."
-                : "Aus. Es werden keine externen Segmente abgefragt.",
+                ? "Knöpfe für Intro, Rückblick, Abspann und Vorschau."
+                : "Aus.",
             () -> skipSegmenteEingeschaltet() ? "Ausschalten" : "Einschalten",
             () -> {
                 setSkipSegmenteEingeschaltet(!skipSegmenteEingeschaltet());
@@ -3764,12 +3744,8 @@ public class MainActivity extends Activity {
 
         lebendeKarte(koerper, fernseher, luecke, "SponsorBlock",
             () -> sponsorblock.eingeschaltet()
-                ? "Bezahlte Einschübe in YouTube-Videos werden übersprungen — "
-                    + sponsorblock.gewaehlt() + " von 8 Arten werden automatisch übersprungen. "
-                    + "Die Segmente kommen aus dem "
-                    + "offenen Katalog von sponsor.ajay.app; gefragt wird nur bei YouTube und "
-                    + "nur mit einem Kürzel, aus dem sich das Video nicht ablesen lässt."
-                : "Aus. Es wird nicht einmal gefragt.",
+                ? sponsorblock.gewaehlt() + " von 8 Arten werden automatisch übersprungen."
+                : "Aus.",
             () -> sponsorblock.eingeschaltet() ? "Ausschalten" : "Einschalten",
             () -> {
                 sponsorblock.einschalten(!sponsorblock.eingeschaltet());
@@ -3796,9 +3772,8 @@ public class MainActivity extends Activity {
 
         lebendeKarte(koerper, fernseher, luecke, "Meldung beim Überspringen",
             () -> sponsorblock.hinweis()
-                ? "Kurze Einblendung mit „Rückgängig“. Sie verschwindet von selbst und nimmt "
-                    + "der Fernbedienung nie den Fokus weg."
-                : "Es wird stumm übersprungen.",
+                ? "Kurze Einblendung mit „Rückgängig“."
+                : "Stumm überspringen.",
             () -> sponsorblock.hinweis() ? "Ausblenden" : "Einblenden",
             () -> {
                 sponsorblock.hinweisUmschalten();
@@ -3858,9 +3833,8 @@ public class MainActivity extends Activity {
         }
         lebendeKarte(koerper, fernseher, luecke, "YouTube-Ablehnungen",
             () -> youtubeDislikes.eingeschaltet()
-                ? "Zeigt am YouTube-Ablehnen-Knopf eine geschätzte Zahl von Return YouTube "
-                    + "Dislike. Es werden keine Stimmen gesendet."
-                : "Aus. Return YouTube Dislike wird nicht gefragt.",
+                ? "Geschätzte Zahl von Return YouTube Dislike."
+                : "Aus.",
             () -> youtubeDislikes.eingeschaltet() ? "Ausschalten" : "Einschalten",
             () -> {
                 youtubeDislikes.einschalten(!youtubeDislikes.eingeschaltet());
@@ -3891,11 +3865,10 @@ public class MainActivity extends Activity {
 
     private String introText(boolean moeglich) {
         if (!moeglich) {
-            return "Auf diesem Gerät nicht möglich: die System-WebView ist zu alt, um in den "
-                + "Rahmen des Hosters zu sehen. Ein Update der Android System WebView genügt.";
+            return "Braucht eine neuere Android System WebView.";
         }
         if (marken == null || !marken.eingeschaltet()) {
-            return "Aus. Es wird weder gelernt noch ein Knopf angeboten.";
+            return "Aus.";
         }
         if (introGelernt == 1) {
             return "Für eine Staffel gelernt. Der Knopf steht dort ab der nächsten Folge.";
@@ -3904,8 +3877,7 @@ public class MainActivity extends Activity {
             return "Für " + introGelernt + " Staffeln gelernt. Der Knopf steht dort ab der "
                 + "nächsten Folge.";
         }
-        return "Spulst du das Intro zweimal an derselben Stelle weg, steht ab der nächsten "
-            + "Folge ein Knopf dafür da.";
+        return "Zweimal dasselbe Intro weggespult – ab dann steht ein Knopf da.";
     }
 
     /** Fragt den Kern, wie viel gelernt wurde - und schreibt die Karte danach fort. */
@@ -7085,11 +7057,20 @@ public class MainActivity extends Activity {
     private void autoplayKarte(LinearLayout koerper, boolean fernseher, int luecke) {
         lebendeKarte(koerper, fernseher, luecke, "Nächste Folge von selbst starten",
             () -> Folgen.autoplayAn(this)
-                ? "Ein: Am Ende einer Folge geht es von selbst weiter. Der Knopf „Nächste Folge“ "
-                    + "steht trotzdem da."
-                : "Aus: Es geht nur weiter, wenn du „Nächste Folge“ drückst.",
+                ? "Am Ende einer Folge geht es von selbst weiter."
+                : "Aus: weiter nur mit „Nächste Folge“.",
             () -> Folgen.autoplayAn(this) ? "Ausschalten" : "Einschalten",
             this::autoplayUmschalten);
+        // Gleich darunter der Schlafmodus - er haengt am Autoplay.
+        lebendeKarte(koerper, fernseher, luecke, "Schlafmodus: „Bist du noch wach?“",
+            () -> Folgen.schlafmodusAn(this)
+                ? "Nach zwei Folgen ohne Eingabe fragt der Player nach."
+                : "Aus: Autoplay spielt ohne Nachfrage weiter.",
+            () -> Folgen.schlafmodusAn(this) ? "Ausschalten" : "Einschalten",
+            () -> {
+                Folgen.setzeSchlafmodusAn(this, !Folgen.schlafmodusAn(this));
+                einstellungenAuffrischen();
+            });
     }
 
     private View settingsCard(String title, String body, String actionLabel, Runnable onAction) {
@@ -7159,8 +7140,11 @@ public class MainActivity extends Activity {
         abschnitt(page, fernseher, "startseite", "Startseite", this::standStartseite,
             koerper -> startseitenEinstellungen(koerper, fernseher));
 
+        // Seit 2.0.94 in kleinere Abschnitte geteilt (8.12.2026: "alles random
+        // platziert und viel Text"): Wiedergabe war eine Liste aus zwanzig
+        // Karten, in der Spoiler-Schutz, Anime4K und SponsorBlock durcheinander
+        // standen.
         abschnitt(page, fernseher, "wiedergabe", "Wiedergabe", this::standWiedergabe, koerper -> {
-            spoilerSchutzKarten(koerper, fernseher, luecke);
             autoplayKarte(koerper, fernseher, luecke);
             lebendeKarte(koerper, fernseher, luecke, "Favoriten-Fortschritt",
                 () -> folgeStatisch()
@@ -7175,20 +7159,27 @@ public class MainActivity extends Activity {
                         .apply();
                     einstellungenAuffrischen();
                 });
+            fassungsKarte(koerper, fernseher, luecke);
             introKarte(koerper, fernseher, luecke);
+            skipSegmenteKarte(koerper, fernseher, luecke);
+        });
+
+        abschnitt(page, fernseher, "bild", "Bildqualität", this::standBild, koerper -> {
             anime4kKarte(koerper, fernseher, luecke);
             hochrechnerKarte(koerper, fernseher, luecke);
-            skipSegmenteKarte(koerper, fernseher, luecke);
+        });
+
+        abschnitt(page, fernseher, "spoiler", "Spoiler-Schutz", this::standSpoiler,
+            koerper -> spoilerSchutzKarten(koerper, fernseher, luecke));
+
+        abschnitt(page, fernseher, "youtube", "YouTube", this::standYoutube, koerper -> {
             sponsorblockKarten(koerper, fernseher, luecke);
             youtubeDislikeKarte(koerper, fernseher, luecke);
-            fassungsKarte(koerper, fernseher, luecke);
         });
+
         abschnitt(page, fernseher, "werbung", "Werbeblocker", this::standWerbung, koerper -> {
             festeKarte(koerper, fernseher, luecke, "Wie gefiltert wird",
-                "AdGuard-Filterlisten sind aktiv. Innerhalb des Video-Hosters wird bewusst "
-                    + "zurückhaltender gefiltert, damit die Wiedergabe nicht blockiert wird. "
-                    + "Schichten, die den Player zudecken, werden zusätzlich erkannt und "
-                    + "ausgeblendet.");
+                "AdGuard-Filterlisten. Im Video-Hoster wird vorsichtiger gefiltert, damit nichts hängt.");
             lebendeKarte(koerper, fernseher, luecke, "Volle Regeln",
                 () -> werbefilter == null ? "" : werbefilter.standText(),
                 this::regelKnopf, this::regelModusUmschalten);
@@ -7206,8 +7197,7 @@ public class MainActivity extends Activity {
         abschnitt(page, fernseher, "app", "Über ELFIX", this::standApp, koerper -> {
             aktualisierungsKarte(koerper, fernseher, luecke);
             lebendeKarte(koerper, fernseher, luecke, "Zwischenspeicher",
-                () -> "Lädt alle Anbieter neu und leert den Cache. Cookies und Anmeldungen bleiben "
-                    + "erhalten.",
+                () -> "Lädt alle Anbieter neu. Anmeldungen bleiben.",
                 () -> "Alles neu laden", this::reloadAllWebViews);
             lebendeKarte(koerper, fernseher, luecke, "Fehlerbericht",
                 () -> fehlerberichtText(fernseher),
@@ -7222,10 +7212,9 @@ public class MainActivity extends Activity {
     private volatile String letzterFehlerbericht = "";
 
     private String fehlerberichtText(boolean fernseher) {
-        String grund = "Geräte- und App-Daten, letzter Absturz und das Protokoll dieser App als Textdatei. "
-            + "Schlüssel und Tokens werden vorher entfernt.";
+        String grund = "App-Daten, letzter Absturz und Protokoll als Textdatei – ohne Schlüssel.";
         if (!letzterFehlerbericht.isEmpty()) return grund + "\nZuletzt gespeichert: " + letzterFehlerbericht;
-        return fernseher ? grund + " Die Datei liegt danach im App-Ordner (per USB oder adb erreichbar)." : grund;
+        return fernseher ? grund + " Liegt danach im App-Ordner." : grund;
     }
 
     /** Siehe {@link Fehlerbericht}: lesen und schreiben im Hintergrund, teilen im Hauptfaden. */
@@ -7412,12 +7401,10 @@ public class MainActivity extends Activity {
      */
     private String watchpartyStandText() {
         if (!watchparty.istEingeschaltet()) {
-            return "Aus. Eingeschaltet gleicht ELFIX den Weiterschauen-Stand mit deinen anderen "
-                + "Geräten ab und lässt dich gemeinsam schauen.";
+            return "Aus. Einschalten, um gemeinsam zu schauen.";
         }
         if (watchparty.serverUrl().isEmpty()) {
-            return "Eingeschaltet, aber ohne Server-Adresse. Trag sie unten ein — ohne sie kann "
-                + "sich nichts verbinden.";
+            return "Eingeschaltet, aber ohne Server-Adresse – unten eintragen.";
         }
         String fehler = watchparty.fehlertext();
         if (!fehler.isEmpty()) {
@@ -7425,13 +7412,12 @@ public class MainActivity extends Activity {
                 + "Stimmt die Adresse? " + watchparty.serverUrl();
         }
         if (!watchparty.istVerbunden()) {
-            return "Eingeschaltet, noch nicht verbunden. Wird das nicht von selbst besser, prüf "
-                + "die Adresse: " + watchparty.serverUrl();
+            return "Verbindet … " + watchparty.serverUrl();
         }
         List<String> codes = watchparty.raumcodes();
         if (codes.isEmpty()) {
             return "Verbunden mit " + watchparty.serverUrl()
-                + ".\n\nNoch ohne Raum — trag unten denselben Raumcode ein wie auf den anderen Geräten.";
+                + ".\nNoch ohne Raum – unten einen Raumcode eintragen.";
         }
         return "Verbunden mit " + watchparty.serverUrl() + ".";
     }
@@ -11122,8 +11108,25 @@ public class MainActivity extends Activity {
     private String standWiedergabe() {
         java.util.List<String> teile = new java.util.ArrayList<>();
         teile.add(Folgen.autoplayAn(this) ? "Autoplay an" : "Autoplay aus");
+        if (Folgen.autoplayAn(this) && Folgen.schlafmodusAn(this)) teile.add("Schlafmodus");
         teile.add(folgeStatisch() ? "Folge bleibt stehen" : "Folge rückt mit");
         return android.text.TextUtils.join("  ·  ", teile);
+    }
+
+    private String standBild() {
+        String wahl = anime4kWahl();
+        String a4k = "hoch".equals(wahl) ? "Anime4K Qualität" : "leicht".equals(wahl) ? "Anime4K Schnell"
+            : "aus".equals(wahl) ? "Anime4K aus" : "Anime4K automatisch";
+        return Hochrechner.erlaubt(this) ? a4k + "  ·  PC rechnet mit" : a4k;
+    }
+
+    private String standSpoiler() {
+        return spoilerProtection != null && spoilerProtection.enabled ? "An" : "Aus";
+    }
+
+    private String standYoutube() {
+        if (sponsorblock == null || !Rahmen.verfuegbar()) return "";
+        return sponsorblock.eingeschaltet() ? "SponsorBlock an" : "SponsorBlock aus";
     }
 
     private String standWerbung() {
@@ -11708,14 +11711,11 @@ public class MainActivity extends Activity {
     private void spoilerSchutzKarten(LinearLayout koerper, boolean fernseher, int luecke) {
         lebendeKarte(koerper, fernseher, luecke, "Spoiler-Schutz",
             () -> spoilerProtection.enabled
-                ? "Verbirgt Titel und Details ungesehener Folgen. Folgenzahlen und Navigation bleiben sichtbar."
-                : "Aus. Titel und Details aller Folgen werden angezeigt.",
+                ? "Verbirgt Titel und Details ungesehener Folgen."
+                : "Aus.",
             () -> spoilerProtection.enabled ? "Ausschalten" : "Einschalten",
             () -> spoilerSchutzSetzen(!spoilerProtection.enabled,
                 spoilerProtection.roomMinimum, spoilerProtection.shareWatchedWithRoom));
-        addSpacing(koerper, hinweisKarte(fernseher, "Gesehene Folgen mit der Runde teilen",
-            "Der gemeinsame Spoiler-Schutz ist hier noch nicht verfügbar. Bis dahin gilt dein persönlicher Gesehen-Stand.",
-            null, null, null), luecke);
     }
 
     private void spoilerSchutzSetzen(boolean enabled, boolean roomMinimum, boolean teilen) {

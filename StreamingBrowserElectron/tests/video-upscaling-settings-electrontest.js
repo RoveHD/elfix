@@ -34,20 +34,22 @@ app.on("browser-window-created", (_event, window) => {
     try {
       await until(() => js("Boolean(settings && window.streamingBrowser)"));
       const initial = await js("window.streamingBrowser.init()");
-      assert.equal(initial.settings.playback.videoUpscaling, false, "Fresh and migrated settings default to off");
+      assert.equal(initial.settings.playback.videoUpscaling, true, "Seit 2.0.94 von Haus aus an");
       assert.equal(initial.settings.playback.videoUpscalingMethod, "auto");
       assert.equal(initial.settings.playback.videoUpscalingResolution, "auto", "Ziel richtet sich standardmaessig nach dem Monitor");
       assert.equal(initial.settings.playback.rtxVideoLicense, "");
       assert.equal(initial.settings.playback.rtxVideoQuality, 2, "Bisherige feste VSR-Stufe bleibt Standard");
-      assert.equal((await js("window.streamingBrowser.getVideoUpscalingStatus()")).zustand, "aus");
       await js("openSettings()");
-      await js("document.querySelector('[data-tab=playback]').click()");
-      assert.equal(await js("document.querySelector('#videoUpscaling').checked"), false);
+      await js("document.querySelector('[data-tab=bild]').click()");
+      assert.equal(await js("document.querySelector('#videoUpscaling').checked"), true);
       assert.equal(await js("document.querySelector('#videoUpscalingMethod').value"), "auto");
       assert.equal(await js("document.querySelector('#rtxVideoQualityRow').hidden"), false, "Automatisch nutzt RTX fuer Serien und Filme");
+      const stored = () => JSON.parse(fs.readFileSync(path.join(profile, "ELFIX", "settings.json"), "utf8"));
+      // Einmal selbst aus: das ist eine Wahl und bleibt - auch ueber das Standard-An.
+      await js("document.querySelector('#videoUpscaling').click()");
+      await until(() => stored().playback.videoUpscaling === false && stored().playback.videoUpscalingGewaehlt === true);
       await js("document.querySelector('#videoUpscaling').click()");
       await until(async () => (await js("window.streamingBrowser.init()")).settings.playback.videoUpscaling === true);
-      const stored = () => JSON.parse(fs.readFileSync(path.join(profile, "ELFIX", "settings.json"), "utf8"));
       assert.equal(stored().playback.videoUpscaling, true, "Real UI toggle persists through production IPC");
       assert.equal(await js("document.querySelector('#videoUpscalingResolution').value"), "auto");
       await js("document.querySelector('#videoUpscalingResolution').value='2160'; document.querySelector('#videoUpscalingResolution').dispatchEvent(new Event('change'))");
@@ -107,7 +109,7 @@ app.on("browser-window-created", (_event, window) => {
       assert.equal(stored().playback.videoUpscalingResolution, "auto", "Invalid targets normalize to automatic");
       assert.equal(stored().playback.rtxVideoQuality, 2, "Invalid VSR levels normalize to 2");
       assert.equal(stored().playback.videoUpscalingMethod, "auto", "Unknown methods normalize to automatic");
-      console.log("OK Upscaling settings: default off, real toggle, persistence, status and strict normalization");
+      console.log("OK Upscaling settings: default on, own choice sticks, real toggle, persistence, status and strict normalization");
       finish(0);
     } catch (error) { finish(1, error); }
   });

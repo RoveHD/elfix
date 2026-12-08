@@ -110,6 +110,17 @@ final class Folgen {
 
     /* ----------------------------------------------------- Die Einstellung */
 
+    /** Schlafmodus: nach zwei Folgen ohne Eingabe nachfragen. Von Haus aus an. */
+    static boolean schlafmodusAn(Context context) {
+        if (context == null) return true;
+        return context.getSharedPreferences(ABLAGE, Context.MODE_PRIVATE).getBoolean("schlafmodus", true);
+    }
+
+    static void setzeSchlafmodusAn(Context context, boolean an) {
+        if (context == null) return;
+        context.getSharedPreferences(ABLAGE, Context.MODE_PRIVATE).edit().putBoolean("schlafmodus", an).apply();
+    }
+
     static boolean autoplayAn(Context context) {
         if (context == null) return true;
         SharedPreferences ablage = context.getSharedPreferences(ABLAGE, Context.MODE_PRIVATE);

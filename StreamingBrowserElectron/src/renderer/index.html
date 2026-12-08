@@ -433,19 +433,23 @@
         </div>
         <div class="settings-nav-label">Einstellungen</div>
         <nav class="settings-nav">
-          <button class="tab" data-tab="settingsHome"><span>⌕</span>Übersicht<small>Alle Bereiche auf einen Blick</small></button>
-          <div class="settings-nav-section">Aussehen</div>
-          <button class="tab is-active" data-tab="appearance"><span>◈</span>Aussehen<small>Design, Farben und Größe</small></button>
-          <div class="settings-nav-section">Inhalte</div>
-          <button class="tab" data-tab="homeSettings"><span>⌂</span>Startseite<small>Startseite & Karten</small></button>
+          <button class="tab" data-tab="settingsHome"><span>⌕</span>Übersicht<small>Alles auf einen Blick</small></button>
+          <div class="settings-nav-section">Schauen</div>
+          <button class="tab" data-tab="playback"><span>▷</span>Wiedergabe<small>Player, nächste Folge</small></button>
+          <button class="tab" data-tab="bild"><span>◐</span>Bildqualität<small>Upscaling, Anime4K</small></button>
+          <button class="tab" data-tab="youtube"><span>▶</span>YouTube<small>SponsorBlock, Dislikes</small></button>
+          <div class="settings-nav-section">Oberfläche</div>
+          <button class="tab is-active" data-tab="appearance"><span>◈</span>Aussehen<small>Design, Farben, Größe</small></button>
+          <button class="tab" data-tab="homeSettings"><span>⌂</span>Startseite<small>Reihen & Kacheln</small></button>
           <button class="tab" data-tab="providers"><span>☰</span>Anbieter<small>Seiten verwalten</small></button>
-          <button class="tab" data-tab="playback"><span>▷</span>Wiedergabe<small>Player & Fortschritt</small></button>
-          <button class="tab" data-tab="watchparty"><span>⇄</span>Watchparty<small>Fortschritt teilen</small></button>
-          <button class="tab" data-tab="geraete"><span>⇉</span>Meine Geräte<small>PC, Handy & TV</small></button>
-          <button class="tab" data-tab="fern"><span>⌾</span>Fernbedienung<small>Steuern per Handy</small></button>
+          <div class="settings-nav-section">Verbinden</div>
+          <button class="tab" data-tab="watchparty"><span>⇄</span>Watchparty<small>Zusammen schauen</small></button>
+          <button class="tab" data-tab="geraete"><span>⇉</span>Geräte & TV<small>Abgleich, Hochrechner</small></button>
+          <button class="tab" data-tab="fern"><span>⌾</span>Fernbedienung<small>Handy als Fernbedienung</small></button>
           <div class="settings-nav-section">System</div>
-          <button class="tab" data-tab="browser"><span>◉</span>Browser & Schutz<small>Werbung, Cache</small></button>
-          <button class="tab" data-tab="data"><span>▤</span>Daten & Updates<small>Version, Speicher</small></button>
+          <button class="tab" data-tab="browser"><span>◉</span>Werbeblocker<small>Werbung, Pop-ups, Cache</small></button>
+          <button class="tab" data-tab="allgemein"><span>✦</span>Mitteilungen & Sprache<small>Hinweise, „Hey Elfix“</small></button>
+          <button class="tab" data-tab="data"><span>▤</span>Daten & Updates<small>Version, Sicherung</small></button>
         </nav>
         <div class="settings-sidebar-actions">
           <button type="button" class="settings-side-action" id="sidebarExportAppearanceButton">⇧ Einstellungen exportieren</button>
@@ -467,17 +471,21 @@
           <div class="settings-head">
             <div>
               <h3>Einstellungen</h3>
-              <p>Suche nach einer Option oder öffne eine Kategorie. Alle sichtbaren Optionen werden gespeichert und wirken direkt.</p>
+              <p>Bereich wählen oder oben suchen. Alles wird sofort gespeichert.</p>
             </div>
           </div>
           <div class="settings-search-results" id="settingsSearchResults"></div>
           <div class="settings-home-grid">
-            <button class="settings-home-card" data-jump-tab="appearance"><strong>◈ Aussehen</strong><span>Design, Farben, Layout, Karten und Bewegungen an einem Ort</span></button>
-            <button class="settings-home-card" data-jump-tab="homeSettings"><strong>⌂ Startseite & Karten</strong><span>Welche Bereiche die Startseite zeigt und wie Watchlist-Karten aussehen</span></button>
-            <button class="settings-home-card" data-jump-tab="providers"><strong>☰ Anbieter</strong><span>Streaming-Seiten anlegen, sortieren, ausblenden und Adblock pro Seite steuern</span></button>
-            <button class="settings-home-card" data-jump-tab="playback"><strong>▷ Wiedergabe</strong><span>Wann automatisch pausiert wird und wie der Fortschritt gezählt wird</span></button>
-            <button class="settings-home-card" data-jump-tab="browser"><strong>◉ Browser & Schutz</strong><span>Werbung, Pop-ups und Weiterleitungen blockieren, Cache-Verhalten</span></button>
-            <button class="settings-home-card" data-jump-tab="data"><strong>▤ Daten & Updates</strong><span>Version prüfen, Cache leeren, Datenordner öffnen und zurücksetzen</span></button>
+            <button class="settings-home-card" data-jump-tab="playback"><strong>▷ Wiedergabe</strong><span>Eigener Player, nächste Folge, Schlafmodus, Überspringen</span></button>
+            <button class="settings-home-card" data-jump-tab="bild"><strong>◐ Bildqualität</strong><span>Upscaling mit Anime4K, FSR oder RTX Video</span></button>
+            <button class="settings-home-card" data-jump-tab="youtube"><strong>▶ YouTube</strong><span>SponsorBlock, Dislikes, YouTube in der Mediathek</span></button>
+            <button class="settings-home-card" data-jump-tab="appearance"><strong>◈ Aussehen</strong><span>Design, Farben, Karten und Bewegungen</span></button>
+            <button class="settings-home-card" data-jump-tab="homeSettings"><strong>⌂ Startseite</strong><span>Welche Reihen die Startseite zeigt</span></button>
+            <button class="settings-home-card" data-jump-tab="providers"><strong>☰ Anbieter</strong><span>Seiten hinzufügen, sortieren, ausblenden</span></button>
+            <button class="settings-home-card" data-jump-tab="watchparty"><strong>⇄ Watchparty</strong><span>Räume, Server, Sprachchat</span></button>
+            <button class="settings-home-card" data-jump-tab="geraete"><strong>⇉ Geräte & TV</strong><span>Abgleich mit Handy und Fernseher, Hochrechner</span></button>
+            <button class="settings-home-card" data-jump-tab="browser"><strong>◉ Werbeblocker</strong><span>Werbung, Pop-ups, Ausnahmen, Cache</span></button>
+            <button class="settings-home-card" data-jump-tab="data"><strong>▤ Daten & Updates</strong><span>Version, Sicherung, Zurücksetzen</span></button>
           </div>
         </div>
 
@@ -527,278 +535,317 @@
           <div class="settings-head">
             <div>
               <h3>Watchparty</h3>
-              <p>Teilt den Weiterschauen-Fortschritt zwischen mehreren Geräten. Wer weiterschaut, aktualisiert die Liste bei allen anderen im selben Raum.</p>
+              <p>Zusammen schauen und den Fortschritt mit anderen Geräten teilen.</p>
             </div>
             <button class="soft-action" data-reset-section="watchparty">Bereich zurücksetzen</button>
           </div>
-          <div class="settings-section-grid">
-            <label class="check setting-row"><input id="watchpartyEnabled" type="checkbox"><span><strong>Watchparty aktivieren</strong><small>Verbindet sich mit dem Relay und gleicht den Fortschritt ab.</small></span></label>
-            <div class="setting-row"><span><strong>Sprachchat-Mikrofon</strong><small>Systemstandard oder ein bestimmtes Mikrofon auf diesem Gerät verwenden.</small></span><button type="button" class="soft-action" id="watchpartyVoiceSettings">Mikrofon einstellen</button></div>
-            <label>Server-Adresse<input id="watchpartyServer" placeholder="wss://mein-relay.example.com">
-              <small>Adresse deines Relays aus <code>sync-server/</code>. <code>https://</code> wird automatisch zu <code>wss://</code>.</small>
-            </label>
-            <!-- Und die Frage danach: kann dieses Relay das, was die App
-                 gerade braucht? Beim Trailer war genau das die offene Stelle -
-                 die App wusste nur, dass nichts kam. -->
-            <div class="setting-row">
-              <span><strong>Kann das Relay Trailer?</strong><small id="relayStand">Noch nicht geprüft.</small></span>
-              <button type="button" class="soft-action" id="relayPruefen">Prüfen</button>
-            </div>
-            <div class="setting-block">
-              <strong>Raumcodes</strong>
-              <div class="room-add">
-                <input id="watchpartyRoom" maxlength="64" placeholder="familie-abend">
-                <button type="button" class="soft-action" id="watchpartyRoomAdd">Raum hinzufügen</button>
+
+          <section class="settings-group">
+            <div class="settings-group-head"><h4>Verbindung</h4></div>
+            <div class="settings-section-grid">
+              <label class="check setting-row"><input id="watchpartyEnabled" type="checkbox"><span><strong>Watchparty einschalten</strong><small>Verbindet sich mit dem Relay.</small></span></label>
+              <div class="setting-row">
+                <span><strong>Status</strong><small id="watchpartyStatus">Nicht verbunden.</small></span>
+                <button type="button" class="soft-action" id="watchpartyStatusseite">Statusseite öffnen</button>
               </div>
-              <div class="room-list" id="watchpartyRoomList"></div>
-              <small>Alle Geräte mit demselben Code teilen ihren Fortschritt. Mehrere Codes sind möglich — etwa einer für die Familie und einer für Freunde. Wer den Code kennt, ist dabei: wähle ihn nicht zu einfach.</small>
+              <label class="setting-row setting-feld"><span><strong>Server-Adresse</strong><small><code>https://</code> wird automatisch zu <code>wss://</code>.</small></span><input id="watchpartyServer" placeholder="wss://mein-relay.example.com"></label>
+              <label class="setting-row setting-feld"><span><strong>Name dieses Geräts</strong><small>Damit die anderen sehen, wer da ist.</small></span><input id="watchpartyName" maxlength="40" placeholder="Wohnzimmer"></label>
             </div>
-            <label>Name dieses Geräts <em>optional</em><input id="watchpartyName" maxlength="40" placeholder="Wohnzimmer">
-              <small>Nur zur Anzeige, damit du siehst, wer verbunden ist.</small>
-            </label>
-            <div class="setting-row">
-              <span><strong>Status</strong><small id="watchpartyStatus">Nicht verbunden.</small></span>
-              <button type="button" class="soft-action" id="watchpartyStatusseite">Statusseite öffnen</button>
+          </section>
+
+          <section class="settings-group">
+            <div class="settings-group-head"><h4>Räume</h4><p>Alle mit demselben Code schauen zusammen. Wähle ihn nicht zu einfach.</p></div>
+            <div class="settings-section-grid">
+              <div class="setting-block">
+                <div class="room-add">
+                  <input id="watchpartyRoom" maxlength="64" placeholder="familie-abend">
+                  <button type="button" class="soft-action" id="watchpartyRoomAdd">Raum hinzufügen</button>
+                </div>
+                <div class="room-list" id="watchpartyRoomList"></div>
+              </div>
             </div>
-            <div class="setting-row">
-              <span><strong>Läuft das Relay?</strong><small>Die Statusseite kommt vom Relay selbst und zeigt Fassung, Laufzeit, Räume und Verbindungen. Sie geht im Browser auf — steht sie da, läuft es.</small></span>
+          </section>
+
+          <section class="settings-group">
+            <div class="settings-group-head"><h4>Sprachchat & Relay</h4></div>
+            <div class="settings-section-grid">
+              <div class="setting-row"><span><strong>Mikrofon</strong><small>Systemstandard oder ein bestimmtes Mikrofon.</small></span><button type="button" class="soft-action" id="watchpartyVoiceSettings">Einstellen</button></div>
+              <div class="setting-row">
+                <span><strong>Kann das Relay Trailer?</strong><small id="relayStand">Noch nicht geprüft.</small></span>
+                <button type="button" class="soft-action" id="relayPruefen">Prüfen</button>
+              </div>
             </div>
-          </div>
+          </section>
         </div>
 
         <div class="settings-page" data-page="geraete">
           <div class="settings-head">
             <div>
-              <h3>Meine Geräte</h3>
-              <p>Dein Fortschritt auf PC, Handy und TV: Geräte mit demselben Abgleich-Schlüssel teilen „Weiterschauen“ und deine Sammlung. Die Liste zeigt auch Geräte, die gerade offline sind.</p>
+              <h3>Geräte & TV</h3>
+              <p>PC, Handy und Fernseher mit demselben Schlüssel teilen „Weiterschauen“ und die Mediathek.</p>
             </div>
           </div>
-          <div class="settings-section-grid">
-            <div class="setting-block">
-              <strong>Schlüssel</strong>
-              <div class="room-add">
-                <input id="geraeteKey" maxlength="45" spellcheck="false" autocomplete="off" placeholder="Noch kein Schlüssel">
-                <button type="button" class="soft-action" id="geraeteKeyUse">Übernehmen</button>
+
+          <section class="settings-group">
+            <div class="settings-group-head"><h4>Abgleich</h4></div>
+            <div class="settings-section-grid">
+              <div class="setting-row">
+                <span><strong>Status</strong><small id="geraeteStatus">Ausgeschaltet.</small></span>
+                <button type="button" class="soft-action" id="geraeteSyncNow">Jetzt abgleichen</button>
               </div>
-              <div class="geraete-aktionen">
-                <button type="button" class="soft-action" id="geraeteKeyNew">Neuen Schlüssel erzeugen</button>
-                <button type="button" class="soft-action" id="geraeteKeyCopy">Kopieren</button>
-                <button type="button" class="soft-action" id="geraeteDisconnect">Dieses Gerät trennen</button>
+              <div class="setting-block">
+                <strong>Schlüssel</strong>
+                <div class="room-add">
+                  <input id="geraeteKey" maxlength="45" spellcheck="false" autocomplete="off" placeholder="Noch kein Schlüssel">
+                  <button type="button" class="soft-action" id="geraeteKeyUse">Übernehmen</button>
+                </div>
+                <div class="geraete-aktionen">
+                  <button type="button" class="soft-action" id="geraeteKeyNew">Neuen Schlüssel erzeugen</button>
+                  <button type="button" class="soft-action" id="geraeteKeyCopy">Kopieren</button>
+                  <button type="button" class="soft-action" id="geraeteDisconnect">Dieses Gerät trennen</button>
+                </div>
+                <small>Auf dem ersten Gerät erzeugen, auf allen anderen eintragen. Gehört nicht in einen Chat.</small>
               </div>
-              <small>Auf dem ersten Gerät einen Schlüssel erzeugen, auf jedem weiteren denselben eintragen — mehr ist es nicht. Groß- und Kleinschreibung und die Striche sind egal. Wer den Schlüssel hat, sieht deinen Stand und kann ihn ändern: Er gehört nicht in einen Chat.</small>
+              <label class="setting-row setting-feld"><span><strong>Name dieses Geräts</strong><small>Erscheint auch in der Watchparty.</small></span><input id="geraeteName" maxlength="48" placeholder="Windows-PC" autocomplete="off"></label>
+              <div class="setting-block">
+                <strong>Geräte in diesem Abgleich</strong>
+                <div class="room-list" id="geraeteListe"></div>
+              </div>
             </div>
-            <div class="setting-row">
-              <span><strong>Status</strong><small id="geraeteStatus">Ausgeschaltet.</small></span>
-              <button type="button" class="soft-action" id="geraeteSyncNow">Jetzt abgleichen</button>
+          </section>
+
+          <section class="settings-group">
+            <div class="settings-group-head"><h4>Hochrechner für den Fernseher</h4><p>Dieser PC rechnet Anime mit Anime4K hoch und schickt das Bild an den Fernseher.</p></div>
+            <div class="settings-section-grid">
+              <div class="setting-row">
+                <span><strong>Anime für den Fernseher hochrechnen</strong><small id="hochrechnerStatus">Aus.</small></span>
+                <button type="button" class="soft-action" id="hochrechnerSchalter">Einschalten</button>
+              </div>
+              <label class="check setting-row"><input id="hochrechnerHintergrund" type="checkbox" checked><span><strong>Auch wenn ELFIX geschlossen ist</strong><small>Schließen legt ELFIX in den Infobereich, und es startet unsichtbar mit Windows.</small></span></label>
             </div>
-            <div class="setting-row">
-              <span><strong>Anime für den Fernseher hochrechnen</strong><small id="hochrechnerStatus">Aus. Der Fernseher rechnet selbst – auf schwachen Geräten ohne Anime4K.</small><small>Ist dieser PC an und im selben Netzwerk, rechnet er Anime für deine Geräte mit Anime4K „Qualität“ hoch (NVIDIA, AMD oder Intel) und schickt das fertige Bild an den Fernseher. Beim ersten Einschalten lädt ELFIX ffmpeg nach (ca. 90 MB). Nur Geräte mit deinem Abgleich-Schlüssel kommen dran. Windows fragt beim ersten Mal, ob ELFIX im privaten Netzwerk erreichbar sein darf – das braucht es.</small></span>
-              <button type="button" class="soft-action" id="hochrechnerSchalter">Einschalten</button>
-            </div>
-            <div class="setting-block">
-              <label for="geraeteName">Name dieses Geräts</label>
-              <input id="geraeteName" maxlength="48" placeholder="Windows-PC" autocomplete="off">
-              <small>Zum Beispiel „Elias · PC“. Derselbe Name erscheint auch in der Watchparty; die Geräte bleiben auch bei gleichen Namen getrennt.</small>
-              <strong>Geräte in diesem Abgleich</strong>
-              <div class="room-list" id="geraeteListe"></div>
-              <small>Die Liste folgt festen Gerätekennungen, nie gleichen Namen. Auch Geräte, die gerade aus sind, bleiben sichtbar und kommen beim nächsten Abgleich wieder dazu.</small>
-            </div>
-            <div class="setting-row">
-              <span><strong>Server</strong><small>Es ist dasselbe Relay wie bei der Watchparty — die Adresse steht dort. Die Watchparty selbst muss dafür nicht eingeschaltet sein.</small></span>
-            </div>
-            <div class="setting-row">
-              <span><strong>Was abgeglichen wird</strong><small>Folge, Stelle, abgeschlossene Titel, die Reihenfolge in der Mediathek — und die gemessene Wiedergabezeit, damit der Rückblick auf jedem Gerät alles zusammenzählt statt nur die Hälfte. Nicht dabei: selbst gewählte Bilder und der Verlauf je Eintrag — die bleiben auf dem Gerät. Einträge einer Watchparty bleiben bei ihrem Raum.</small></span>
-            </div>
-            <div class="setting-row">
-              <span><strong>Was der Server sieht</strong><small>Nichts davon. Die Einträge sind mit deinem Schlüssel verschlossen, bevor sie das Gerät verlassen; der Schlüssel selbst geht nie hinaus. Sichtbar bleibt, wie viele Einträge es gibt und wann sie sich ändern.</small></span>
-            </div>
-          </div>
+            <details class="setting-info">
+              <summary>Mehr dazu</summary>
+              <p>NVIDIA, AMD oder Intel. Beim ersten Einschalten lädt ELFIX ffmpeg nach (ca. 90 MB), und Windows fragt einmal, ob ELFIX im privaten Netzwerk erreichbar sein darf. Nur Geräte mit deinem Schlüssel kommen dran. Beenden lässt sich der Hintergrund über das ELFIX-Symbol im Infobereich.</p>
+            </details>
+          </section>
+
+          <details class="setting-info settings-group">
+            <summary>Was abgeglichen wird – und was der Server sieht</summary>
+            <p>Abgeglichen werden Folge, Stelle, abgeschlossene Titel, die Reihenfolge der Mediathek und die Wiedergabezeit für den Rückblick. Eigene Bilder und der Verlauf bleiben auf dem Gerät. Es ist dasselbe Relay wie bei der Watchparty.</p>
+            <p>Der Server sieht nichts davon: alles ist mit deinem Schlüssel verschlossen, bevor es das Gerät verlässt. Sichtbar ist nur, wie viele Einträge es gibt und wann sie sich ändern.</p>
+          </details>
         </div>
 
         <div class="settings-page" data-page="fern">
           <div class="settings-head">
             <div>
               <h3>Fernbedienung</h3>
-              <p>Das Handy als Fernbedienung: Pause, Spulen, nächste Folge, Vollbild und Ton — vom Sofa aus. Auf dem Telefon ist nichts zu installieren, es genügt eine Adresse im Browser.</p>
+              <p>Das Handy als Fernbedienung – ohne App, nur im Browser.</p>
             </div>
           </div>
-          <div class="settings-section-grid">
-            <label class="check setting-row"><input id="fernEnabled" type="checkbox"><span><strong>Fernbedienung erlauben</strong><small>Meldet ELFIX beim Relay als steuerbar an. Aus heißt: kein Handy kann etwas auslösen, auch keines, das den Code kennt.</small></span></label>
+          <section class="settings-group">
+            <div class="settings-section-grid">
+              <label class="check setting-row"><input id="fernEnabled" type="checkbox"><span><strong>Fernbedienung erlauben</strong><small>Aus: kein Handy kann etwas auslösen.</small></span></label>
+              <div class="setting-row">
+                <span><strong>Status</strong><small id="fernStatus">Ausgeschaltet.</small></span>
+              </div>
+              <div class="setting-row" id="fernRelayZeile" style="display:none">
+                <span><strong>Relay</strong><small id="fernRelay"></small></span>
+              </div>
+            </div>
+          </section>
+          <section class="settings-group">
+            <div class="settings-group-head"><h4>Handy verbinden</h4></div>
             <div class="setting-block">
-              <strong>So verbindest du das Handy</strong>
               <ol class="fern-schritte">
                 <li>Im Handybrowser <code id="fernAdresse">…/fern/</code> öffnen</li>
                 <li>Diesen Code eintippen:</li>
-                <li>Im Browsermenü <em>Zum Startbildschirm hinzufügen</em> — dann liegt die Fernbedienung als App auf dem Handy</li>
+                <li>Im Browsermenü <em>Zum Startbildschirm hinzufügen</em></li>
               </ol>
               <div class="fern-kopplung">
                 <div class="fern-qr" id="fernQr"></div>
                 <div class="fern-kopplung-text">
                   <div class="fern-code" id="fernCode">– – – – – – – –</div>
-                  <small id="fernQrHinweis">Mit der Kamera scannen — dann öffnet sich die Fernbedienung und ist gleich verbunden.</small>
+                  <small id="fernQrHinweis">Mit der Kamera scannen – dann ist das Handy gleich verbunden.</small>
                 </div>
               </div>
               <div class="geraete-aktionen">
                 <button type="button" class="soft-action" id="fernCodeCopy">Code kopieren</button>
                 <button type="button" class="soft-action" id="fernCodeNeu">Neuen Code erzeugen</button>
               </div>
-              <small>Schritt 3 geht nur über <code>https</code> — über den Cloudflare Tunnel also, nicht über eine nackte IP im WLAN. Ein neuer Code löst alle gekoppelten Handys — der Weg, wenn ihn jemand kennt, der ihn nicht kennen soll. Nach dreimal falsch Tippen ist für dieses Handy Schluss.</small>
             </div>
-            <div class="setting-row">
-              <span><strong>Status</strong><small id="fernStatus">Ausgeschaltet.</small></span>
-            </div>
-            <div class="setting-row" id="fernRelayZeile" style="display:none">
-              <span><strong>Relay</strong><small id="fernRelay"></small></span>
-            </div>
-            <div class="setting-row">
-              <span><strong>Server</strong><small>Dasselbe Relay wie bei der Watchparty — die Adresse steht dort. Das Handy muss es erreichen können; im selben WLAN reicht das, von unterwegs braucht es den Tunnel.</small></span>
-            </div>
-            <div class="setting-row">
-              <span><strong>Was das Handy sieht</strong><small>Titel, Folge und die Stelle in der Folge — mehr geht nicht hinaus. Keine Liste, kein Verlauf, keine Adresse. Wer den Code hat, kann drücken, nicht mitlesen.</small></span>
-            </div>
-          </div>
+            <details class="setting-info">
+              <summary>Mehr dazu</summary>
+              <p>Schritt 3 geht nur über <code>https</code>, also über den Tunnel. Ein neuer Code löst alle gekoppelten Handys. Das Handy sieht nur Titel, Folge und Stelle – keine Liste, keinen Verlauf.</p>
+            </details>
+          </section>
         </div>
 
         <div class="settings-page" data-page="homeSettings">
           <div class="settings-head">
             <div>
               <h3>Startseite</h3>
-              <p>Welche Bereiche die Startseite zeigt. Ausgeblendete Bereiche bleiben über die Seitenleiste erreichbar.</p>
+              <p>Welche Reihen die Startseite zeigt.</p>
             </div>
             <button class="soft-action" data-reset-section="home">Bereich zurücksetzen</button>
           </div>
-          <div class="settings-section-grid">
-            <label class="check setting-row"><input id="showHeroHome" type="checkbox"><span><strong>Großes Titelbild oben</strong><small>Zeigt den zuletzt gesehenen Titel mit „Weiter schauen“-Knopf.</small></span></label>
-            <label class="check setting-row"><input id="showHomeFavorites" type="checkbox"><span><strong>Reihe „Weiterschauen“</strong><small>Angefangene Filme und Folgen direkt auf der Startseite.</small></span></label>
-            <label class="check setting-row"><input id="showReviewLink" type="checkbox"><span><strong>Statistik in der Seitenleiste</strong><small>Aus: der Punkt „Rückblick“ ist nicht zu sehen. Im Dezember erscheint er trotzdem, solange dein Jahresrückblick verfügbar ist.</small></span></label>
-            <label class="check setting-row"><input id="wrappedMusik" type="checkbox"><span><strong>Musik im Jahresrückblick</strong><small>Passende Anime-Openings begleiten die Titelkarten in deinem Wrapped und in der Rückblick-Party. Das nächste Opening wird vorbereitet. Über die Musiknote im Rückblick kannst du die Musik ein- und ausschalten.</small></span></label>
-            <label class="check setting-row"><input id="showHomeYoutube" type="checkbox"><span><strong>Reihe „Weiterschauen auf YouTube“</strong><small>Angefangene YouTube-Videos in einer eigenen Reihe, getrennt von Serien und Filmen.</small></span></label>
-            <label class="check setting-row"><input id="showHomePersonal" type="checkbox"><span><strong>Reihe „Empfohlen für dich“</strong><small>Vorschläge aus Genres und ähnlichen Titeln zu dem, was du geschaut hast.</small></span></label>
-            <label class="check setting-row"><input id="showHomeCategories" type="checkbox"><span><strong>Reihen nach Kategorie</strong><small>Je eine Reihe mit Vorschlägen für Anime, Serien und Filme.</small></span></label>
-            <label>Beschriftung der Anbieter-Kacheln
-              <select id="providerCardMeta">
-                <option value="logoName">Kürzel und Name</option>
-                <option value="logo">Nur Kürzel</option>
-                <option value="name">Nur Name</option>
-              </select>
-              <small>Gilt für die Kacheln auf der Startseite und in der Leiste oben.</small>
-            </label>
-          </div>
-          <div class="setting-card">Wie die Karten selbst aussehen — Größe, Raster oder Liste, Bildanteil — stellst du unter <strong>Darstellung</strong> ein.</div>
+          <section class="settings-group">
+            <div class="settings-group-head"><h4>Reihen</h4></div>
+            <div class="settings-section-grid">
+              <label class="check setting-row"><input id="showHeroHome" type="checkbox"><span><strong>Großes Titelbild oben</strong><small>Der zuletzt gesehene Titel.</small></span></label>
+              <label class="check setting-row"><input id="showHomeFavorites" type="checkbox"><span><strong>Weiterschauen</strong><small>Angefangene Filme und Folgen.</small></span></label>
+              <label class="check setting-row"><input id="showHomeYoutube" type="checkbox"><span><strong>Weiterschauen auf YouTube</strong><small>Angefangene YouTube-Videos.</small></span></label>
+              <label class="check setting-row"><input id="showHomePersonal" type="checkbox"><span><strong>Empfohlen für dich</strong><small>Vorschläge zu dem, was du schaust.</small></span></label>
+              <label class="check setting-row"><input id="showHomeCategories" type="checkbox"><span><strong>Reihen nach Kategorie</strong><small>Anime, Serien und Filme.</small></span></label>
+            </div>
+          </section>
+          <section class="settings-group">
+            <div class="settings-group-head"><h4>Rückblick & Kacheln</h4></div>
+            <div class="settings-section-grid">
+              <label class="check setting-row"><input id="showReviewLink" type="checkbox"><span><strong>Rückblick in der Seitenleiste</strong><small>Im Dezember ist er immer da.</small></span></label>
+              <label class="check setting-row"><input id="wrappedMusik" type="checkbox"><span><strong>Musik im Jahresrückblick</strong><small>Anime-Openings zu den Titelkarten.</small></span></label>
+              <label class="setting-row setting-feld"><span><strong>Beschriftung der Anbieter-Kacheln</strong></span>
+                <select id="providerCardMeta">
+                  <option value="logoName">Kürzel und Name</option>
+                  <option value="logo">Nur Kürzel</option>
+                  <option value="name">Nur Name</option>
+                </select>
+              </label>
+            </div>
+          </section>
         </div>
 
         <div class="settings-page" data-page="browser">
           <div class="settings-head">
             <div>
-              <h3>Browser & Schutz</h3>
-              <p>Was auf den Streaming-Seiten blockiert wird und wie ELFIX mit gespeicherten Browserdaten umgeht.</p>
+              <h3>Werbeblocker</h3>
+              <p>Was auf den Streaming-Seiten blockiert wird.</p>
             </div>
             <button class="soft-action" id="updateFiltersButton">Filterlisten aktualisieren</button>
           </div>
 
           <section class="settings-group">
-            <div class="settings-group-head">
-              <h4>Blockieren</h4>
-              <p>Greift direkt beim Laden — die Seiten bekommen die Anfragen gar nicht erst zu sehen.</p>
-            </div>
+            <div class="settings-group-head"><h4>Blockieren</h4></div>
             <div class="settings-section-grid">
-              <label class="check setting-row"><input id="adblockEnabled" type="checkbox"><span><strong>Werbung blockieren</strong><small>Filtert bekannte Werbe-Domains und Banner heraus.</small></span></label>
-              <label class="check setting-row"><input id="trackingEnabled" type="checkbox"><span><strong>Tracking blockieren</strong><small>Blockiert Zähldienste, die dein Verhalten aufzeichnen.</small></span></label>
-              <label class="check setting-row"><input id="popupBlockingEnabled" type="checkbox"><span><strong>Pop-ups verhindern</strong><small>Unterdrückt neue Fenster und Tabs, die sich beim Klick auf den Player öffnen.</small></span></label>
-              <label class="check setting-row"><input id="redirectBlockingEnabled" type="checkbox"><span><strong>Weiterleitungen verhindern</strong><small>Stoppt das ungefragte Umleiten auf Werbeseiten. Bei Problemen mit einem Hoster testweise ausschalten.</small></span></label>
+              <label class="check setting-row"><input id="adblockEnabled" type="checkbox"><span><strong>Werbung blockieren</strong><small>Werbe-Domains und Banner.</small></span></label>
+              <label class="check setting-row"><input id="trackingEnabled" type="checkbox"><span><strong>Tracking blockieren</strong><small>Zähldienste, die dich verfolgen.</small></span></label>
+              <label class="check setting-row"><input id="popupBlockingEnabled" type="checkbox"><span><strong>Pop-ups verhindern</strong><small>Neue Fenster beim Klick auf den Player.</small></span></label>
+              <label class="check setting-row"><input id="redirectBlockingEnabled" type="checkbox"><span><strong>Weiterleitungen verhindern</strong><small>Bei Problemen mit einem Hoster testweise aus.</small></span></label>
             </div>
-            <div class="filter-list-card">
-              <strong>Aktive Filterlisten</strong>
-              <div id="filterListNames"></div>
-            </div>
-            <label>Ausnahmen — eine Domain pro Zeile
-              <textarea id="whitelistInput" rows="5" placeholder="example.com"></textarea>
-              <small>Auf diesen Domains wird nichts blockiert. Nützlich, wenn eine Seite mit Blocker nicht lädt.</small>
-            </label>
-            <div class="blocked-head">
-              <strong>Zuletzt blockiert</strong>
-              <span id="filterStatus"></span>
-            </div>
-            <div class="blocked-list" id="blockedList"></div>
           </section>
 
           <section class="settings-group">
-            <div class="settings-group-head">
-              <h4>Browserdaten</h4>
-              <p>Alle Anbieter teilen sich eine Sitzung, damit Logins erhalten bleiben.</p>
-            </div>
+            <div class="settings-group-head"><h4>Ausnahmen</h4><p>Auf diesen Domains wird nichts blockiert – eine pro Zeile.</p></div>
+            <textarea id="whitelistInput" rows="4" placeholder="example.com" aria-label="Ausnahmen"></textarea>
+          </section>
+
+          <section class="settings-group">
+            <div class="settings-group-head"><h4>Browserdaten</h4></div>
             <div class="settings-section-grid">
-              <label>Zwischenspeicher leeren
+              <label class="setting-row setting-feld"><span><strong>Zwischenspeicher leeren</strong><small>Logins und Player-Einstellungen bleiben erhalten.</small></span>
                 <select id="cacheMode">
                   <option value="normal">Nie automatisch</option>
                   <option value="clearOnStart">Bei jedem App-Start</option>
                   <option value="aggressive">Bei App-Start und „Alles neu laden“</option>
                 </select>
-                <small>Betrifft Cache, Service Worker und die Ablagen der Werbenetze. Cookies und der localStorage der Seiten bleiben in allen Varianten erhalten — du bleibst eingeloggt, und Lautstärke, Qualität und Untertitel bleiben so, wie du sie zuletzt gestellt hast.</small>
               </label>
-              <div class="setting-card">„Alles neu laden“ in der Toolbar baut sämtliche Anbieter-Tabs komplett neu auf. Hilft, wenn eine Seite hängt.</div>
             </div>
           </section>
+
+          <details class="setting-info settings-group">
+            <summary>Filterlisten und zuletzt Blockiertes</summary>
+            <div class="filter-list-card">
+              <strong>Aktive Filterlisten</strong>
+              <div id="filterListNames"></div>
+            </div>
+            <div class="blocked-head">
+              <strong>Zuletzt blockiert</strong>
+              <span id="filterStatus"></span>
+            </div>
+            <div class="blocked-list" id="blockedList"></div>
+          </details>
         </div>
 
         <div class="settings-page" data-page="playback">
           <div class="settings-head">
             <div>
               <h3>Wiedergabe</h3>
-              <p>Wann ELFIX ein laufendes Video von selbst anhält und wie der Fortschritt in „Weiterschauen“ gezählt wird.</p>
+              <p>Wie ELFIX abspielt und was nach einer Folge passiert.</p>
             </div>
           </div>
 
           <section class="settings-group">
-            <div class="settings-group-head">
-              <h4>Videoqualität</h4>
-                <p>Skaliert Videos auf die gewählte Zielauflösung und verbessert die Bildschärfe.</p>
-            </div>
+            <div class="settings-group-head"><h4>Player</h4></div>
             <div class="settings-section-grid">
-              <label class="check setting-row"><input id="videoUpscaling" type="checkbox" aria-describedby="videoUpscalingStatus"><span><strong>Video-Upscaling einschalten</strong><small>Benötigt zusätzliche Grafikleistung. Standardmäßig aus.</small></span></label>
-              <label class="setting-row"><span><strong>Verfahren</strong><small>Automatisch nutzt Anime4K für Anime und Animation – auch auf s.to – und RTX Video für andere Serien und Filme (ohne akzeptierte NVIDIA-Lizenz FSR 1). FSR 1 und Anime4K funktionieren mit AMD, Intel und NVIDIA; Anime4K braucht deutlich mehr Grafikleistung. RTX Video benötigt eine unterstützte NVIDIA-RTX-Grafikkarte.</small></span><select id="videoUpscalingMethod"><option value="auto">Automatisch (Anime4K für Animation, RTX Video sonst)</option><option value="fsr1">AMD FSR 1</option><option value="anime4k">Anime4K (für Anime und Animation)</option><option value="rtx">NVIDIA RTX Video Super Resolution</option></select></label>
-              <label class="setting-row"><span><strong>Zielauflösung</strong><small>Automatisch wählt 4K nur auf einem 4K-Bildschirm, sonst 1440p – passend zum Monitor, auf dem der Player liegt. Das Seitenverhältnis bleibt erhalten. Auch direkt im Player wählbar.</small></span><select id="videoUpscalingResolution"><option value="auto">Automatisch nach Monitor</option><option value="1440">1440p (2560 × 1440)</option><option value="2160">4K (3840 × 2160)</option></select></label>
-              <label id="rtxVideoQualityRow" class="setting-row" hidden><span><strong>RTX-Qualitätsstufe</strong><small>Höhere Stufen liefern ein schärferes Bild und belasten die Grafikkarte stärker.</small></span><select id="rtxVideoQuality"><option value="1">1 – Niedrig</option><option value="2">2 – Mittel</option><option value="3">3 – Hoch</option><option value="4">4 – Ultra</option></select></label>
-              <div id="rtxVideoLicenseRow" hidden>
-                <button id="rtxVideoLicenseOpen" class="soft-action" type="button">NVIDIA-Lizenzbedingungen lesen (PDF)</button>
-                <label class="check setting-row"><input id="rtxVideoLicense" type="checkbox"><span><strong>Ich akzeptiere die NVIDIA-Lizenzbedingungen für RTX Video.</strong><small>Diese Bedingungen gelten für die optionale NVIDIA-Komponente. FSR 1 und Anime4K können ohne diese Zustimmung verwendet werden.</small></span></label>
+              <label class="check setting-row"><input id="direktModus" type="checkbox"><span><strong>Im eigenen Player abspielen</strong><small>Mit Folgenliste, Fassungswahl, Untertiteln und Watchparty. Aus: über den Player des Hosters.</small></span></label>
+              <label class="check setting-row"><input id="rememberLanguage" type="checkbox"><span><strong>Fassung merken (Sub/Dub)</strong><small>Ab der zweiten Folge nimmt ELFIX dieselbe Sprache.</small></span></label>
+              <div class="setting-row">
+                <span><strong>Gemerkte Fassungen</strong><small id="fassungenStand">Noch nichts gemerkt.</small></span>
+                <button type="button" class="soft-action" id="fassungenVergessen">Vergessen</button>
               </div>
-              <p id="videoUpscalingStatus" role="status" aria-live="polite">Ausgeschaltet</p>
-              <p>Für Videos im ELFIX-Player bis 4K. Bei eingeblendeten Untertiteln und im Mini-Player bleibt das Originalbild erhalten. RTX Video und Anime4K verwenden neuronale Netze zur Bildverbesserung; FSR 1 skaliert und schärft ohne KI.</p>
             </div>
           </section>
 
           <section class="settings-group">
-            <div class="settings-group-head">
-              <h4>Automatisch pausieren</h4>
-              <p>Verhindert, dass im Hintergrund weitergespielt wird. Was vorher lief, läuft beim Zurückkommen automatisch weiter.</p>
-            </div>
+            <div class="settings-group-head"><h4>Nach einer Folge</h4></div>
             <div class="settings-section-grid">
-              <label class="check setting-row"><input id="pauseOnProviderSwitch" type="checkbox"><span><strong>Beim Anbieterwechsel</strong><small>Wechselst du auf einen anderen Anbieter, hält das Video im alten Tab an.</small></span></label>
-              <label class="check setting-row"><input id="pauseOnMinimize" type="checkbox"><span><strong>Beim Minimieren</strong><small>Legst du ELFIX in die Taskleiste, pausiert die Wiedergabe.</small></span></label>
-              <label class="check setting-row"><input id="pauseOnBlur" type="checkbox"><span><strong>Wenn ein anderes Fenster aktiv wird</strong><small>Strenger als „Minimieren“: pausiert schon, sobald du woanders hinklickst. Für Nebenbei-Schauen besser aus.</small></span></label>
+              <label class="check setting-row"><input id="autoplayNextEpisode" type="checkbox"><span><strong>Nächste Folge von selbst starten</strong><small>Nach einem kurzen Zähler, „Abbrechen“ hält ihn an.</small></span></label>
+              <label class="check setting-row"><input id="schlafmodus" type="checkbox"><span><strong>Schlafmodus: „Bist du noch wach?“</strong><small>Nach zwei Folgen ohne Eingabe fragt der Player nach.</small></span></label>
+              <label class="check setting-row"><input id="fillerUeberspringen" type="checkbox"><span><strong>Filler-Folgen überspringen</strong><small>Nur reine Filler laut AnimeFillerList.</small></span></label>
+              <label class="setting-row setting-feld"><span><strong>Weiterschauen danach</strong><small>Bei Filmen ändert sich nichts.</small></span>
+                <select id="favoriteProgressMode">
+                  <option value="sequential">Auf die nächste Folge weiterrücken</option>
+                  <option value="static">Auf derselben Folge bleiben</option>
+                </select>
+              </label>
             </div>
           </section>
 
           <section class="settings-group">
-            <div class="settings-group-head">
-              <h4>Tastenkürzel</h4>
-              <p>Sie gelten auch, während eine Anbieterseite im Vordergrund liegt. Wo eine Taste gerade nichts bedeutet — kein Zurück, keine nächste Folge —, bekommt die Seite sie wie gewohnt.</p>
-            </div>
+            <div class="settings-group-head"><h4>Überspringen</h4><p>ELFIX springt nie von selbst – nur auf deinen Klick.</p></div>
             <div class="settings-section-grid">
+              <label class="check setting-row"><input id="skipSegments" type="checkbox"><span><strong>Knöpfe für Intro, Rückblick und Abspann</strong><small>Zeitmarken von AniSkip, IntroDB und anderen.</small></span></label>
+              <label class="check setting-row"><input id="introSkip" type="checkbox"><span><strong>Gelernte Intros anbieten</strong><small>Ab zwei Folgen mit demselben Sprung.</small></span></label>
+              <div class="setting-row">
+                <span><strong>Gelernte Intros</strong><small id="markenStand">Noch nichts gelernt.</small></span>
+                <button type="button" class="soft-action" id="markenVergessen">Vergessen</button>
+              </div>
+            </div>
+          </section>
+
+          <section class="settings-group">
+            <div class="settings-group-head"><h4>Spoiler-Schutz</h4></div>
+            <div class="settings-section-grid">
+              <label class="check setting-row"><input id="spoilerProtectionEnabled" type="checkbox"><span><strong>Spoiler-Schutz</strong><small>Blendet Hinweise auf spätere Folgen aus.</small></span></label>
+              <label class="check setting-row"><input id="spoilerProtectionRoomMinimum" type="checkbox"><span><strong>In der Watchparty: Stand des Langsamsten</strong><small>Geschützt wird ab der Folge, die noch nicht jeder gesehen hat.</small></span></label>
+              <label class="check setting-row"><input id="spoilerProtectionShareWatchedWithRoom" type="checkbox"><span><strong>Eigenen Stand mit der Runde teilen</strong><small>Damit der gemeinsame Schutz dich mitzählt.</small></span></label>
+            </div>
+          </section>
+
+          <section class="settings-group">
+            <div class="settings-group-head"><h4>Automatisch pausieren</h4></div>
+            <div class="settings-section-grid">
+              <label class="check setting-row"><input id="pauseOnProviderSwitch" type="checkbox"><span><strong>Beim Anbieterwechsel</strong></span></label>
+              <label class="check setting-row"><input id="pauseOnMinimize" type="checkbox"><span><strong>Beim Minimieren</strong></span></label>
+              <label class="check setting-row"><input id="pauseOnBlur" type="checkbox"><span><strong>Wenn ein anderes Fenster aktiv wird</strong><small>Für Nebenbei-Schauen besser aus.</small></span></label>
+            </div>
+          </section>
+
+          <details class="setting-info settings-group">
+            <summary>Tastenkürzel</summary>
+            <div class="tasten-raster">
               <dl class="tasten-liste">
                 <dt><kbd>Strg</kbd><kbd>K</kbd></dt><dd>Suche öffnen</dd>
                 <dt><kbd>Alt</kbd><kbd>←</kbd></dt><dd>Zurück auf der Anbieterseite</dd>
                 <dt><kbd>F11</kbd></dt><dd>Vollbild an und aus</dd>
                 <dt><kbd>Strg</kbd><kbd>→</kbd></dt><dd>Nächste Folge</dd>
-                <dt><kbd>Strg</kbd><kbd>Umschalt</kbd><kbd>W</kbd></dt><dd>Wofür zählt das hier? — zwischen dem eigenen Stand und einer Watchparty wechseln</dd>
+                <dt><kbd>Strg</kbd><kbd>Umschalt</kbd><kbd>W</kbd></dt><dd>Eigener Stand oder Watchparty</dd>
               </dl>
               <dl class="tasten-liste">
-                <dt>Im Player</dt><dd></dd>
                 <dt><kbd>Leertaste</kbd> <kbd>K</kbd></dt><dd>Abspielen und anhalten</dd>
-                <dt><kbd>←</kbd> <kbd>→</kbd> · <kbd>J</kbd> <kbd>L</kbd></dt><dd>10 Sekunden zurück und vor, mit <kbd>Umschalt</kbd> 30</dd>
-                <dt><kbd>0</kbd> … <kbd>9</kbd></dt><dd>An den Anfang, auf 10 %, 20 % … der Folge</dd>
-                <dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Lauter und leiser (bleibt für den nächsten Titel)</dd>
+                <dt><kbd>←</kbd> <kbd>→</kbd> · <kbd>J</kbd> <kbd>L</kbd></dt><dd>10 s zurück und vor, mit <kbd>Umschalt</kbd> 30 s</dd>
+                <dt><kbd>0</kbd> … <kbd>9</kbd></dt><dd>An den Anfang, auf 10 %, 20 % …</dd>
+                <dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Lauter und leiser</dd>
                 <dt><kbd>M</kbd></dt><dd>Ton aus und an</dd>
                 <dt><kbd>F</kbd> · Doppelklick</dt><dd>Vollbild</dd>
                 <dt><kbd>S</kbd></dt><dd>Intro überspringen</dd>
@@ -808,80 +855,76 @@
                 <dt><kbd>Esc</kbd></dt><dd>Liste schließen, dann den Player</dd>
               </dl>
             </div>
-          </section>
+          </details>
+        </div>
 
+        <div class="settings-page" data-page="bild">
+          <div class="settings-head">
+            <div>
+              <h3>Bildqualität</h3>
+              <p>Schärft Videos im ELFIX-Player mit der Grafikkarte, bis 4K.</p>
+            </div>
+          </div>
           <section class="settings-group">
-            <div class="settings-group-head">
-              <h4>Benachrichtigungen</h4>
-              <p>ELFIX sieht im Hintergrund nach, ob es bei abgeschlossenen Serien weitergegangen ist. Ob es dir das auch sagt, wenn das Fenster gerade zu ist, entscheidest du hier.</p>
-            </div>
             <div class="settings-section-grid">
-              <label class="check setting-row"><input id="notifyNewEpisodes" type="checkbox"><span><strong>Bei neuen Folgen benachrichtigen</strong><small>Windows meldet sich, sobald eine neue Folge oder Staffel gefunden wurde. Ein Klick auf die Meldung öffnet den Titel. Standardmäßig aus.</small></span></label>
-            </div>
-          </section>
-
-          <section class="settings-group">
-            <div class="settings-group-head">
-              <h4>Sprachsuche</h4>
-              <p>Das Mikrofon neben dem Suchfeld sucht nach dem, was du sagst. Erkannt wird offline auf diesem Rechner; beim ersten Mal lädt ELFIX dafür ein deutsches Sprachmodell (rund 45 MB).</p>
-            </div>
-            <div class="settings-section-grid">
-              <label class="check setting-row"><input id="sprachsucheWeckwort" type="checkbox"><span><strong>„Hey Elfix“</strong><small>ELFIX hört dauerhaft auf „Hey Elfix“ und sucht dann, was du danach sagst – zum Beispiel „Hey Elfix, Breaking Bad“. Das Mikrofon bleibt dafür offen. Standardmäßig aus.</small></span></label>
-            </div>
-          </section>
-
-          <section class="settings-group">
-            <div class="settings-group-head">
-              <h4>SponsorBlock</h4>
-              <p>Bestimme für jede Kategorie, ob ELFIX sie überspringt oder in der YouTube-Zeitleiste markiert. Die Abschnitte stammen aus dem gemeinschaftlich gepflegten SponsorBlock-Katalog. Gilt auch für die YouTube-Watchparty.</p>
-            </div>
-            <div class="settings-section-grid">
-              <label class="check setting-row"><input id="sponsorblockEnabled" type="checkbox"><span><strong>SponsorBlock aktivieren</strong><small>Aus: es wird nicht einmal gefragt. Andere Anbieter sind davon nie betroffen — nur YouTube.</small></span></label>
-              <label class="sponsorblock-kategorie"><span><strong><i aria-hidden="true" style="background:#00d400"></i>Gesponserte Abschnitte</strong><small>Bezahlte Werbung und Produktempfehlungen.</small></span><select id="sponsorblockSponsor" aria-label="Gesponserte Abschnitte"><option value="skip">Automatisch überspringen</option><option value="manual">Knopf zum Überspringen</option><option value="show">Nur farbig markieren</option><option value="off">Ausgeschaltet</option></select></label>
-              <label class="sponsorblock-kategorie"><span><strong><i aria-hidden="true" style="background:#ffff00"></i>Eigenwerbung</strong><small>Eigene Kanäle, Produkte und Mitgliedschaften.</small></span><select id="sponsorblockSelfpromo" aria-label="Eigenwerbung"><option value="skip">Automatisch überspringen</option><option value="manual">Knopf zum Überspringen</option><option value="show">Nur farbig markieren</option><option value="off">Ausgeschaltet</option></select></label>
-              <label class="sponsorblock-kategorie"><span><strong><i aria-hidden="true" style="background:#cc00ff"></i>Interaktions-Erinnerungen</strong><small>Bitten um Likes, Abos und Kommentare.</small></span><select id="sponsorblockInteraction" aria-label="Interaktions-Erinnerungen"><option value="skip">Automatisch überspringen</option><option value="manual">Knopf zum Überspringen</option><option value="show">Nur farbig markieren</option><option value="off">Ausgeschaltet</option></select></label>
-              <label class="sponsorblock-kategorie"><span><strong><i aria-hidden="true" style="background:#00ffff"></i>Intro und Unterbrechungen</strong><small>Vorspann, Pausen und wiederholte Animationen.</small></span><select id="sponsorblockIntro" aria-label="Intro und Unterbrechungen"><option value="skip">Automatisch überspringen</option><option value="manual">Knopf zum Überspringen</option><option value="show">Nur farbig markieren</option><option value="off">Ausgeschaltet</option></select></label>
-              <label class="sponsorblock-kategorie"><span><strong><i aria-hidden="true" style="background:#0202ff"></i>Abspann und Endkarten</strong><small>Ausklang nach dem eigentlichen Inhalt.</small></span><select id="sponsorblockOutro" aria-label="Abspann und Endkarten"><option value="skip">Automatisch überspringen</option><option value="manual">Knopf zum Überspringen</option><option value="show">Nur farbig markieren</option><option value="off">Ausgeschaltet</option></select></label>
-              <label class="sponsorblock-kategorie"><span><strong><i aria-hidden="true" style="background:#008fd6"></i>Vorschau und Rückblick</strong><small>Bereits gezeigte oder später wiederholte Ausschnitte.</small></span><select id="sponsorblockPreview" aria-label="Vorschau und Rückblick"><option value="skip">Automatisch überspringen</option><option value="manual">Knopf zum Überspringen</option><option value="show">Nur farbig markieren</option><option value="off">Ausgeschaltet</option></select></label>
-              <label class="sponsorblock-kategorie"><span><strong><i aria-hidden="true" style="background:#ff9900"></i>Nicht-Musik</strong><small>Gesprochene Passagen und andere Abschnitte ohne Musik in Musikvideos.</small></span><select id="sponsorblockMusic" aria-label="Nicht-Musik"><option value="skip">Automatisch überspringen</option><option value="manual">Knopf zum Überspringen</option><option value="show">Nur farbig markieren</option><option value="off">Ausgeschaltet</option></select></label>
-              <label class="sponsorblock-kategorie"><span><strong><i aria-hidden="true" style="background:#7300ff"></i>Nebensachen und Witze</strong><small>Optionale Szenen außerhalb des Hauptinhalts.</small></span><select id="sponsorblockFiller" aria-label="Nebensachen und Witze"><option value="skip">Automatisch überspringen</option><option value="manual">Knopf zum Überspringen</option><option value="show">Nur farbig markieren</option><option value="off">Ausgeschaltet</option></select></label>
-              <label class="check setting-row"><input id="sponsorblockHinweis" type="checkbox"><span><strong>Meldung beim Überspringen anzeigen</strong><small>Zeigt den übersprungenen Abschnitt und eine Möglichkeit zum Rückgängigmachen.</small></span></label>
-              <label class="check setting-row"><input id="youtubeDislikesEnabled" type="checkbox"><span><strong>YouTube-Dislikes anzeigen</strong><small>Ergänzt die geschätzte Anzahl am Dislike-Knopf. Datenquelle: Return YouTube Dislike.</small></span></label>
-            </div>
-          </section>
-
-          <section class="settings-group">
-            <div class="settings-group-head">
-              <h4>Fortschritt in „Weiterschauen“</h4>
-              <p>Was passiert, wenn du eine Folge zu Ende geschaut hast.</p>
-            </div>
-            <div class="settings-section-grid">
-              <label>Nach dem Ende einer Folge
-                <select id="favoriteProgressMode">
-                  <option value="sequential">Auf die nächste Folge weiterrücken</option>
-                  <option value="static">Auf derselben Folge stehen bleiben</option>
-                </select>
-                <small>Beim Weiterrücken zeigt die Karte direkt die nächste Folge an — bei Filmen ändert sich nichts.</small>
-              </label>
-              <label class="check setting-row"><input id="direktModus" type="checkbox"><span><strong>Im eigenen Player abspielen</strong><small>ELFIX holt die Videoadresse selbst und spielt sie in seinem eigenen Player — mit Folgenliste, Fassungs- und Hosterwahl, Untertiteln und Watchparty. Die Seite des Anbieters wird dabei nur noch im Hintergrund gelesen und nicht mehr angezeigt. Ausgeschaltet läuft alles wie früher über den Player des Hosters.</small></span></label>
-              <label class="check setting-row"><input id="skipSegments" type="checkbox"><span><strong>Verfügbare Abschnitte überspringen</strong><small>Zeigt im eigenen Player Knöpfe für Intro, Rückblick, Abspann und Vorschau. Öffentlich verfügbare Zeitmarken von AniSkip, SkipDB, IntroDB und TheIntroDB; keine Anmeldung nötig. ELFIX springt nur auf deinen Klick.</small></span></label>
-              <label class="check setting-row"><input id="spoilerProtectionEnabled" type="checkbox"><span><strong>Spoiler-Schutz aktivieren</strong><small>ELFIX blendet Hinweise auf spätere Folgen aus, solange du sie noch nicht gesehen hast.</small></span></label>
-              <label class="check setting-row"><input id="spoilerProtectionRoomMinimum" type="checkbox"><span><strong>Im Raum den gemeinsamen Mindeststand verwenden</strong><small>Relevant für Watchpartys. ELFIX schaut, wie weit alle aktuell Mitschauenden sind. Eine Folge gilt für den Spoilerschutz erst als gesehen, wenn jeder in der Runde sie bereits gesehen hat. Beispiel: Du bis Folge 10, Freund A bis Folge 8, Freund B bis Folge 6 &rarr; gemeinsamer Stand = Folge 6. Details ab Folge 7 werden geschützt.</small></span></label>
-              <label class="check setting-row"><input id="spoilerProtectionShareWatchedWithRoom" type="checkbox"><span><strong>Gesehene Folgen mit der Runde teilen</strong><small>Damit erlaubst du anderen in der Watchparty, deinen gesehenen Stand für diesen gemeinsam geöffneten Titel zu berücksichtigen. Aus: Die Runde weiß nicht, welche Folgen du schon gesehen hast. An: Dein Stand kann für den gemeinsamen Spoilerschutz verwendet werden.</small></span></label>
-              <label class="check setting-row"><input id="introSkip" type="checkbox"><span><strong>Gelernte Intros zusätzlich anbieten</strong><small>Wenn keine passende Intro-Zeitmarke vorliegt, verwendet ELFIX deine bisher gelernten Sprünge. Ab zwei passenden Folgen erscheint ein Knopf. Es wird nie automatisch gesprungen.</small></span></label>
-              <div class="setting-row">
-                <span><strong>Gelernte Intros</strong><small id="markenStand">Noch nichts gelernt.</small></span>
-                <button type="button" class="soft-action" id="markenVergessen">Vergessen</button>
+              <label class="check setting-row"><input id="videoUpscaling" type="checkbox" aria-describedby="videoUpscalingStatus"><span><strong>Video-Upscaling</strong><small id="videoUpscalingStatus" role="status" aria-live="polite">Ausgeschaltet</small></span></label>
+              <label class="setting-row setting-feld"><span><strong>Verfahren</strong><small>Automatisch: Anime4K für Anime, RTX Video für den Rest.</small></span><select id="videoUpscalingMethod"><option value="auto">Automatisch</option><option value="anime4k">Anime4K (Anime)</option><option value="fsr1">AMD FSR 1</option><option value="rtx">NVIDIA RTX Video</option></select></label>
+              <label class="setting-row setting-feld"><span><strong>Zielauflösung</strong><small>Automatisch passt sich dem Monitor an.</small></span><select id="videoUpscalingResolution"><option value="auto">Automatisch</option><option value="1440">1440p</option><option value="2160">4K</option></select></label>
+              <label id="rtxVideoQualityRow" class="setting-row setting-feld" hidden><span><strong>RTX-Qualitätsstufe</strong><small>Höher ist schärfer und braucht mehr Grafikleistung.</small></span><select id="rtxVideoQuality"><option value="1">1 – Niedrig</option><option value="2">2 – Mittel</option><option value="3">3 – Hoch</option><option value="4">4 – Ultra</option></select></label>
+              <div id="rtxVideoLicenseRow" hidden>
+                <label class="check setting-row"><input id="rtxVideoLicense" type="checkbox"><span><strong>NVIDIA-Lizenz für RTX Video akzeptieren</strong><small>Nur für RTX Video nötig.</small></span></label>
+                <button id="rtxVideoLicenseOpen" class="soft-action" type="button">Lizenzbedingungen lesen (PDF)</button>
               </div>
-              <label class="check setting-row"><input id="rememberLanguage" type="checkbox"><span><strong>Fassung merken (Sub/Dub)</strong><small>Die erste Folge einer Serie sagt, womit du angefangen hast — Deutsch, Untertitel, Englisch. Ab der zweiten klickt ELFIX sie an, bevor der Hoster geladen wird. Klickst du selbst eine andere Flagge an, gilt ab dann die.</small></span></label>
-              <div class="setting-row">
-                <span><strong>Gemerkte Fassungen</strong><small id="fassungenStand">Noch nichts gemerkt.</small></span>
-                <button type="button" class="soft-action" id="fassungenVergessen">Vergessen</button>
-              </div>
-              <label class="check setting-row"><input id="autoplayNextEpisode" type="checkbox"><span><strong>Nächste Folge von selbst starten</strong><small>Ein: kurz vor dem Ende einer Folge läuft ein Zähler von 5 und schaltet dann weiter — der Abspann läuft dabei weiter, und ein Klick auf „Abbrechen“ lässt ihn zu Ende laufen. Aus: der Knopf „Nächste Folge“ steht trotzdem da — es geht nur weiter, wenn du ihn drückst.</small></span></label>
-              <label class="check setting-row"><input id="fillerUeberspringen" type="checkbox"><span><strong>Filler-Folgen überspringen</strong><small>Bei Anime geht „Nächste Folge“ (auch der Zähler und „Weiterschauen“) direkt zur nächsten Folge mit Handlung. Ausgelassen werden nur reine Filler laut AnimeFillerList — gemischte Folgen bleiben, und eine Filler-Folge, die du selbst anklickst, läuft ganz normal. In einer Watchparty entscheidet das Gerät, das den Folgenwechsel auslöst.</small></span></label>
-              <label class="check setting-row"><input id="youtubeInMediathek" type="checkbox"><span><strong>YouTube-Videos in die Mediathek</strong><small>Aus: fertig geschaute YouTube-Videos verschwinden einfach. Ein: sie werden dort abgelegt wie Serien und Filme. Shorts kommen nie in „Weiterschauen“.</small></span></label>
-              <div class="setting-card">Ein Eintrag verschwindet erst aus „Weiterschauen“, wenn er zu 90 % gesehen wurde oder du ihn über das ⋯-Menü entfernst.</div>
+            </div>
+            <details class="setting-info">
+              <summary>Mehr dazu</summary>
+              <p>FSR 1 und Anime4K laufen auf AMD, Intel und NVIDIA; Anime4K braucht deutlich mehr Grafikleistung. RTX Video braucht eine NVIDIA-RTX-Karte. Bei eingeblendeten Untertiteln und im Mini-Player bleibt das Originalbild. Für den Fernseher rechnet der PC unter <strong>Geräte & TV</strong> hoch.</p>
+            </details>
+          </section>
+        </div>
+
+        <div class="settings-page" data-page="youtube">
+          <div class="settings-head">
+            <div>
+              <h3>YouTube</h3>
+              <p>Gilt nur für YouTube, auch in der YouTube-Watchparty.</p>
+            </div>
+          </div>
+          <section class="settings-group">
+            <div class="settings-group-head"><h4>Allgemein</h4></div>
+            <div class="settings-section-grid">
+              <label class="check setting-row"><input id="youtubeInMediathek" type="checkbox"><span><strong>Fertige Videos in die Mediathek</strong><small>Aus: sie verschwinden einfach.</small></span></label>
+              <label class="check setting-row"><input id="youtubeDislikesEnabled" type="checkbox"><span><strong>Dislikes anzeigen</strong><small>Geschätzt, von Return YouTube Dislike.</small></span></label>
+            </div>
+          </section>
+          <section class="settings-group">
+            <div class="settings-group-head"><h4>SponsorBlock</h4><p>Was mit Abschnitten aus dem SponsorBlock-Katalog passiert.</p></div>
+            <div class="settings-section-grid">
+              <label class="check setting-row"><input id="sponsorblockEnabled" type="checkbox"><span><strong>SponsorBlock</strong></span></label>
+              <label class="sponsorblock-kategorie"><span><strong><i aria-hidden="true" style="background:#00d400"></i>Gesponserte Abschnitte</strong></span><select id="sponsorblockSponsor" aria-label="Gesponserte Abschnitte"><option value="skip">Überspringen</option><option value="manual">Knopf zeigen</option><option value="show">Nur markieren</option><option value="off">Aus</option></select></label>
+              <label class="sponsorblock-kategorie"><span><strong><i aria-hidden="true" style="background:#ffff00"></i>Eigenwerbung</strong></span><select id="sponsorblockSelfpromo" aria-label="Eigenwerbung"><option value="skip">Überspringen</option><option value="manual">Knopf zeigen</option><option value="show">Nur markieren</option><option value="off">Aus</option></select></label>
+              <label class="sponsorblock-kategorie"><span><strong><i aria-hidden="true" style="background:#cc00ff"></i>Like- und Abo-Bitten</strong></span><select id="sponsorblockInteraction" aria-label="Interaktions-Erinnerungen"><option value="skip">Überspringen</option><option value="manual">Knopf zeigen</option><option value="show">Nur markieren</option><option value="off">Aus</option></select></label>
+              <label class="sponsorblock-kategorie"><span><strong><i aria-hidden="true" style="background:#00ffff"></i>Intro und Pausen</strong></span><select id="sponsorblockIntro" aria-label="Intro und Unterbrechungen"><option value="skip">Überspringen</option><option value="manual">Knopf zeigen</option><option value="show">Nur markieren</option><option value="off">Aus</option></select></label>
+              <label class="sponsorblock-kategorie"><span><strong><i aria-hidden="true" style="background:#0202ff"></i>Abspann und Endkarten</strong></span><select id="sponsorblockOutro" aria-label="Abspann und Endkarten"><option value="skip">Überspringen</option><option value="manual">Knopf zeigen</option><option value="show">Nur markieren</option><option value="off">Aus</option></select></label>
+              <label class="sponsorblock-kategorie"><span><strong><i aria-hidden="true" style="background:#008fd6"></i>Vorschau und Rückblick</strong></span><select id="sponsorblockPreview" aria-label="Vorschau und Rückblick"><option value="skip">Überspringen</option><option value="manual">Knopf zeigen</option><option value="show">Nur markieren</option><option value="off">Aus</option></select></label>
+              <label class="sponsorblock-kategorie"><span><strong><i aria-hidden="true" style="background:#ff9900"></i>Nicht-Musik</strong></span><select id="sponsorblockMusic" aria-label="Nicht-Musik"><option value="skip">Überspringen</option><option value="manual">Knopf zeigen</option><option value="show">Nur markieren</option><option value="off">Aus</option></select></label>
+              <label class="sponsorblock-kategorie"><span><strong><i aria-hidden="true" style="background:#7300ff"></i>Nebensachen und Witze</strong></span><select id="sponsorblockFiller" aria-label="Nebensachen und Witze"><option value="skip">Überspringen</option><option value="manual">Knopf zeigen</option><option value="show">Nur markieren</option><option value="off">Aus</option></select></label>
+              <label class="check setting-row"><input id="sponsorblockHinweis" type="checkbox"><span><strong>Meldung beim Überspringen</strong><small>Mit „Rückgängig“.</small></span></label>
+            </div>
+          </section>
+        </div>
+
+        <div class="settings-page" data-page="allgemein">
+          <div class="settings-head">
+            <div>
+              <h3>Mitteilungen & Sprache</h3>
+              <p>Wann ELFIX sich meldet und ob es auf deine Stimme hört.</p>
+            </div>
+          </div>
+          <section class="settings-group">
+            <div class="settings-section-grid">
+              <label class="check setting-row"><input id="notifyNewEpisodes" type="checkbox"><span><strong>Bei neuen Folgen benachrichtigen</strong><small>Windows meldet neue Folgen und Staffeln.</small></span></label>
+              <label class="check setting-row"><input id="sprachsucheWeckwort" type="checkbox"><span><strong>„Hey Elfix“</strong><small>Hört dauerhaft zu – das Mikrofon bleibt offen. Offline, rund 45 MB Sprachmodell.</small></span></label>
             </div>
           </section>
         </div>

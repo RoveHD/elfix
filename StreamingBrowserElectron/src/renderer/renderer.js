@@ -343,6 +343,7 @@ const geraeteDisconnect = document.querySelector("#geraeteDisconnect");
 const geraeteSyncNow = document.querySelector("#geraeteSyncNow");
 const hochrechnerStatus = document.querySelector("#hochrechnerStatus");
 const hochrechnerSchalter = document.querySelector("#hochrechnerSchalter");
+const hochrechnerHintergrund = document.querySelector("#hochrechnerHintergrund");
 let hochrechnerZuletzt = null;
 
 function hochrechnerZeigen(status) {
@@ -361,6 +362,10 @@ function hochrechnerZeigen(status) {
   } else if (s.zustand === "fehler") text = `Geht nicht: ${s.grund}`;
   else text = "Aus.";
   hochrechnerStatus.textContent = text;
+  if (hochrechnerHintergrund) {
+    hochrechnerHintergrund.checked = s.hintergrund !== false;
+    hochrechnerHintergrund.disabled = !s.an;
+  }
 }
 const geraeteStatus = document.querySelector("#geraeteStatus");
 // Die Fernbedienung. Der Code steht nicht im Einstellungsformular: er wird
@@ -420,9 +425,12 @@ const pauseOnProviderSwitch = document.querySelector("#pauseOnProviderSwitch");
 const youtubeInMediathek = document.querySelector("#youtubeInMediathek");
 const autoplayNextEpisode = document.querySelector("#autoplayNextEpisode");
 const fillerUeberspringen = document.querySelector("#fillerUeberspringen");
+const schlafmodus = document.querySelector("#schlafmodus");
 const introSkip = document.querySelector("#introSkip");
 const skipSegments = document.querySelector("#skipSegments");
 const videoUpscaling = document.querySelector("#videoUpscaling");
+// Erst ein eigener Klick macht aus dem Standard-An eine feste Wahl.
+let videoUpscalingAngefasst = false;
 const videoUpscalingMethod = document.querySelector("#videoUpscalingMethod");
 const videoUpscalingResolution = document.querySelector("#videoUpscalingResolution");
 const rtxVideoLicense = document.querySelector("#rtxVideoLicense");
@@ -652,12 +660,12 @@ const SETTINGS_INDEX = [
   ["providers", "Anbieter verwalten", "Website hinzufügen löschen sortieren Suche URL Kürzel"],
   ["providers", "Adblock pro Anbieter", "Werbung einzelne Seite ausnehmen"],
   ["playback", "Automatisch pausieren", "Anbieterwechsel Minimieren Fokus verlassen"],
-  ["playback", "Video-Upscaling", "FSR AMD Intel NVIDIA RTX Anime4K Anime Videoqualität VSR Qualitätsstufe schärfer hochskalieren"],
+  ["bild", "Video-Upscaling", "FSR AMD Intel NVIDIA RTX Anime4K Anime Videoqualität VSR Qualitätsstufe schärfer hochskalieren"],
   ["playback", "Weiterschauen-Fortschritt", "nächste Folge weiterrücken stehen bleiben"],
   ["playback", "Nächste Folge von selbst starten", "Autoplay automatisch weiter Countdown Zähler 5 Sekunden abschalten"],
-  ["home", "Statistik in der Seitenleiste", "Rückblick Statistik Wrapped Jahresrückblick einblenden ausblenden"],
-  ["home", "Musik im Jahresrückblick", "Wrapped Opening Anime Ton Musik Lied Intro stumm"],
-  ["playback", "SponsorBlock", "Sponsor Werbung überspringen YouTube Eigenwerbung Interaktion Intro Outro skip"],
+  ["homeSettings", "Statistik in der Seitenleiste", "Rückblick Statistik Wrapped Jahresrückblick einblenden ausblenden"],
+  ["homeSettings", "Musik im Jahresrückblick", "Wrapped Opening Anime Ton Musik Lied Intro stumm"],
+  ["youtube", "SponsorBlock", "Sponsor Werbung überspringen YouTube Eigenwerbung Interaktion Intro Outro skip"],
   ["browser", "Werbung blockieren", "Adblock Popups Weiterleitungen Tracking Filterlisten"],
   ["browser", "Ausnahmen", "Whitelist Domain erlauben Seite funktioniert nicht"],
   ["browser", "Zwischenspeicher", "Cache Browserdaten löschen Start Reload"],
@@ -836,6 +844,9 @@ function bindEvents() {
     hochrechnerSchalter.disabled = true;
     hochrechnerZeigen(await api.setHochrechner(!hochrechnerZuletzt?.an));
   });
+  hochrechnerHintergrund?.addEventListener("change", async () => {
+    hochrechnerZeigen(await api.setHochrechnerHintergrund?.(hochrechnerHintergrund.checked));
+  });
   api.onHochrechnerStatus?.(hochrechnerZeigen);
   api.getHochrechnerStatus?.().then(hochrechnerZeigen).catch(() => {});
   geraeteKey?.addEventListener("keydown", (event) => {
@@ -965,13 +976,21 @@ function bindEvents() {
   document.querySelector("#showAllWatchpartyContinue")?.addEventListener("click", showContinue);
   document.querySelector("#showAllYoutubeContinue")?.addEventListener("click", () => showContinue("youtube"));
   document.querySelector("#dismissNewEpisodes")?.addEventListener("click", dismissNewEpisodes);
+  // Beim Tippen wird erst nach einer kurzen Pause gesucht - sonst baute jeder
+  // Buchstabe den ganzen Verlauf neu.
+  let historySucheZeit = null;
   historySearch?.addEventListener("input", () => {
-    historyFilter.suche = historySearch.value;
-    renderLibraryViews();
+    clearTimeout(historySucheZeit);
+    historySucheZeit = setTimeout(() => {
+      historyFilter.suche = historySearch.value;
+      if (historyView) historyView.scrollTop = Math.min(historyView.scrollTop, historyListeOben());
+      renderLibraryViews();
+    }, 160);
   });
   for (const knopf of historyRangeFilter?.querySelectorAll("[data-range]") || []) {
     knopf.addEventListener("click", () => {
       historyFilter.zeitraum = knopf.dataset.range || "all";
+      if (historyView) historyView.scrollTop = Math.min(historyView.scrollTop, historyListeOben());
       renderLibraryViews();
     });
   }
@@ -1418,9 +1437,11 @@ function bindEvents() {
   youtubeInMediathek?.addEventListener("change", saveSettings);
   autoplayNextEpisode?.addEventListener("change", saveSettings);
   fillerUeberspringen?.addEventListener("change", saveSettings);
+  schlafmodus?.addEventListener("change", saveSettings);
   introSkip?.addEventListener("change", saveSettings);
   skipSegments?.addEventListener("change", saveSettings);
   videoUpscaling?.addEventListener("change", async () => {
+    videoUpscalingAngefasst = true;
     await saveSettings();
     videoUpscalingStandLaden();
   });
@@ -1555,7 +1576,8 @@ function bindEvents() {
       autoplayNextEpisode.checked = settings.playback?.autoplayNextEpisode !== false;
     }
     if (fillerUeberspringen) fillerUeberspringen.checked = settings.playback?.fillerUeberspringen === true;
-    if (videoUpscaling) videoUpscaling.checked = settings.playback?.videoUpscaling === true;
+    if (schlafmodus) schlafmodus.checked = settings.playback?.schlafmodus !== false;
+    if (videoUpscaling) videoUpscaling.checked = settings.playback?.videoUpscaling !== false;
     if (videoUpscalingMethod) videoUpscalingMethod.value = settings.playback?.videoUpscalingMethod || "auto";
     if (videoUpscalingResolution) videoUpscalingResolution.value = String([1440, 2160].includes(settings.playback?.videoUpscalingResolution) ? settings.playback.videoUpscalingResolution : "auto");
     if (rtxVideoLicense) rtxVideoLicense.checked = settings.playback?.rtxVideoLicense === "2024-02-23";
@@ -6337,24 +6359,8 @@ async function showGlobalSearch(query) {
     heading.textContent = "Watchlist";
     nodes.push(heading, ...matchingFavorites.slice(0, 6).map((favorite) => favoriteCard(favorite, true)));
   }
-  const providerHeading = document.createElement("div");
-  providerHeading.className = "search-section-label direct-search-heading";
-  providerHeading.textContent = "Direktsuche";
-  nodes.push(providerHeading);
-  nodes.push(...enabled.map((provider) => {
-    const card = document.createElement("button");
-    card.className = "search-result-card";
-    card.type = "button";
-    card.innerHTML = `<strong>${escapeHtml(provider.name)}</strong><span>Direktsuche öffnen</span>`;
-    card.addEventListener("click", async () => {
-      hideContentViews();
-      const state = await api.openProviderSearch(provider.id, query);
-      activeProviderId = state?.activeProviderId || provider.id;
-      setCurrentRoute(`provider:${activeProviderId}`);
-      renderProviders();
-    });
-    return card;
-  }));
+  // Die Kacheln "Direktsuche öffnen" je Anbieter sind weg (8.12.2026:
+  // "das wegmachen") - die Treffer kommen ohnehin aus allen Anbietern.
   globalSearchGrid.replaceChildren(...nodes);
 
   if (!enabled.length) {
@@ -6778,12 +6784,12 @@ async function renderProviderResults(query, searchToken) {
       globalSearchGrid.prepend(...resultNodes);
       if (fokus && document.activeElement !== fokus) fokus.focus({ preventScroll: true });
     } else if (fertig) {
-      const empty = emptyText("Keine Direktsuche-Treffer erkannt. Direktsuchen unten öffnen.");
+      const empty = emptyText("Keine Treffer gefunden.");
       globalSearchGrid.prepend(empty);
     }
     document.querySelector("#searchCopy").textContent = (total
       ? `${total} Treffer aus deinen Anbietern.${fremdtitelHinweis(response, query)}`
-      : fertig ? "Keine direkten Treffer erkannt. Du kannst weiterhin jede Direktsuche öffnen." : "")
+      : fertig ? "Keine Treffer gefunden – versuch einen anderen Titel oder eine andere Schreibweise." : "")
       + (fertig ? "" : " Weitere Anbieter werden durchsucht …")
       + cloudflareHinweis(response);
     if (fertig) trefferbilderNachreichen(ohneBild, searchToken);
@@ -6800,7 +6806,7 @@ async function renderProviderResults(query, searchToken) {
   } catch {
     if (searchToken === activeSearchToken) {
       zeichnen(response, true);
-      document.querySelector("#searchCopy").textContent = "Die Suche konnte nicht vollständig geladen werden. Du kannst jede Direktsuche öffnen.";
+      document.querySelector("#searchCopy").textContent = "Die Suche konnte nicht vollständig geladen werden.";
     }
   } finally {
     abmelden?.();
@@ -7200,7 +7206,7 @@ function renderHistoryContent() {
   const historyItems = historyEntries();
   const gezeigt = historyVerdichten(historyGefiltert(historyItems));
   renderHistoryFilters(historyItems);
-  historyList?.replaceChildren(...historyKinder(gezeigt));
+  historyListeZeichnen(gezeigt);
   historyEmpty?.classList.toggle("is-hidden", historyItems.length > 0);
   updateHistoryClearVisibility(historyItems.length);
 
@@ -7219,6 +7225,66 @@ function renderHistoryContent() {
         : `${eintraege} zu ${titel}`;
     }
   }
+}
+
+// Der Verlauf hat schnell weit ueber tausend Zeilen. Alle auf einmal zu bauen
+// liess die Seite bei jedem Fortschritts-Neuzeichnen stocken. Jetzt kommen die
+// ersten Zeilen sofort, der Rest in Schritten, sobald man sich dem Ende naehert.
+// Hat sich nichts geaendert, bleibt die Liste stehen - samt Scrollstelle.
+const HISTORY_SCHRITT = 120;
+const historyAnzeige = { zeilen: [], gebaut: 0, fingerabdruck: "", beobachter: null, marke: null };
+
+function historyListeZeichnen(gezeigt) {
+  if (!historyList) return;
+  const fingerabdruck = JSON.stringify(historyFilter) + "|" + gezeigt
+    .map((eintrag) => `${eintrag.favorite.id}:${eintrag.bis}:${eintrag.anzahl}:${eintrag.label || ""}:${eintrag.favorite.title || ""}`)
+    .join(",");
+  if (fingerabdruck === historyAnzeige.fingerabdruck && historyList.childElementCount) return;
+  const gleicheSuche = historyAnzeige.fingerabdruck.split("|")[0] === fingerabdruck.split("|")[0];
+  historyAnzeige.fingerabdruck = fingerabdruck;
+  historyAnzeige.zeilen = gezeigt;
+  // Bleibt der Filter gleich (neuer Eintrag, Fortschritt), wird so weit
+  // nachgebaut wie vorher sichtbar war - sonst springt die Liste zurueck.
+  const ziel = gleicheSuche ? Math.max(HISTORY_SCHRITT, historyAnzeige.gebaut) : HISTORY_SCHRITT;
+  historyAnzeige.gebaut = Math.min(ziel, gezeigt.length);
+  historyList.replaceChildren(...historyKinder(gezeigt, 0, historyAnzeige.gebaut));
+  historyNachschubMarke();
+}
+
+// Wer weit unten den Filter wechselt, landet am Anfang der neuen Liste - mit
+// den Filtern noch oben angeheftet - statt irgendwo im Leeren.
+function historyListeOben() {
+  const kopf = historyView?.querySelector(".history-tools")?.previousElementSibling;
+  return kopf ? Math.max(0, kopf.offsetTop + kopf.offsetHeight) : 0;
+}
+
+function historyNachschubMarke() {
+  historyAnzeige.marke?.remove();
+  if (historyAnzeige.gebaut >= historyAnzeige.zeilen.length) return;
+  if (!historyAnzeige.marke) {
+    historyAnzeige.marke = document.createElement("div");
+    historyAnzeige.marke.className = "history-nachschub";
+    historyAnzeige.marke.setAttribute("aria-hidden", "true");
+  }
+  if (!historyAnzeige.beobachter && typeof IntersectionObserver === "function") {
+    // Ein Bildschirm Vorlauf: die naechsten Zeilen sind fertig, bevor man sie sieht.
+    historyAnzeige.beobachter = new IntersectionObserver((treffer) => {
+      if (treffer.some((eintrag) => eintrag.isIntersecting)) historyNachschub();
+    }, { root: historyView, rootMargin: "0px 0px 100% 0px" });
+  }
+  historyList?.append(historyAnzeige.marke);
+  historyAnzeige.beobachter?.disconnect();
+  historyAnzeige.beobachter?.observe(historyAnzeige.marke);
+}
+
+function historyNachschub() {
+  const { zeilen, gebaut } = historyAnzeige;
+  if (gebaut >= zeilen.length) return;
+  const bis = Math.min(zeilen.length, gebaut + HISTORY_SCHRITT);
+  historyAnzeige.marke?.remove();
+  historyList?.append(...historyKinder(zeilen, gebaut, bis));
+  historyAnzeige.gebaut = bis;
+  historyNachschubMarke();
 }
 
 // Karten der Mediathek lassen sich mit der Maus umsortieren. Die Vorschau
@@ -7951,6 +8017,18 @@ function istYoutubeEintrag(item) {
 // der YouTube-Runde erscheint und ob der ⇄ Knopf der Serien-Watchparty
 // verschwindet. Erkannt wird der Anbieter an seiner Startadresse - dieselbe
 // Pruefung, mit der auch der Hauptprozess seinen YouTube-Anbieter sucht.
+// Google und andere freie Seiten: keine Anbieter. Dort gibt es keinen
+// Direktbetrieb, keine Merkliste und keine Watchparty - nur eine Webseite mit
+// Zurueck, Vor und Neu laden.
+function aufFreierSeite() {
+  const route = String(currentRoute || "");
+  if (!route.startsWith("provider:")) return false;
+  const id = route.slice("provider:".length);
+  const provider = providers.find((eintrag) => String(eintrag.id) === id);
+  return Boolean(provider?.startUrl) && globalThis.ELFIX_FOLGENADRESSE?.istFreieSeite?.(provider.startUrl) === true
+    && !/aniworld|filmo|s\.to|serienstream/i.test(String(provider.name || ""));
+}
+
 function aufYoutubeSeite() {
   const route = String(currentRoute || "");
   if (!route.startsWith("provider:")) return false;
@@ -8279,7 +8357,10 @@ function renderHistoryFilters(alleRows) {
     knopf.type = "button";
     knopf.className = `filter-chip${aktiv ? " is-active" : ""}`;
     knopf.textContent = beschriftung;
-    knopf.addEventListener("click", beiKlick);
+    knopf.addEventListener("click", () => {
+      if (historyView) historyView.scrollTop = Math.min(historyView.scrollTop, historyListeOben());
+      beiKlick();
+    });
     return knopf;
   };
 
@@ -8335,14 +8416,18 @@ function historyVerdichten(rows) {
 
 // Der Verlauf mit Tagesueberschriften. Ohne sie war es eine endlose Liste, in
 // der man nicht sah, wo ein Tag aufhoert.
-function historyKinder(rows) {
+// Mit von/bis baut sie nur einen Abschnitt; die Tageszaehler kommen trotzdem
+// aus der ganzen Liste, und ein Tag, der im vorigen Abschnitt begann, bekommt
+// keine zweite Ueberschrift.
+function historyKinder(rows, von = 0, bis = rows.length) {
   const kinder = [];
   // Ein Durchlauf zum Zaehlen statt aller Zeilen fuer jede Tagesueberschrift.
   const tage = rows.map((eintrag) => historyTagesSchluessel(eintrag.bis));
   const tagesAnzahlen = new Map();
   for (const tag of tage) tagesAnzahlen.set(tag, (tagesAnzahlen.get(tag) || 0) + 1);
-  let letzterTag = null;
-  for (const [index, eintrag] of rows.entries()) {
+  let letzterTag = von > 0 ? tage[von - 1] : null;
+  for (let index = von; index < Math.min(bis, rows.length); index += 1) {
+    const eintrag = rows[index];
     const tag = tage[index];
     if (tag !== letzterTag) {
       letzterTag = tag;
@@ -9759,8 +9844,10 @@ function renderChromeButtons() {
   // Auf YouTube bleibt alles, wie es war: dort gehoert der Player zur Seite,
   // und die Seite bleibt sichtbar. Der Direktbetrieb gilt fuer die Anbieter mit
   // Hostern dahinter.
-  const direkt = settings.playback?.direktModus !== false && !aufYoutubeSeite();
-  document.querySelector("#direktButton")?.classList.toggle("is-hidden", !aufSeite || direkt || aufYoutubeSeite());
+  const frei = aufFreierSeite();
+  const direkt = settings.playback?.direktModus !== false && !aufYoutubeSeite() && !frei;
+  document.querySelector("#direktButton")?.classList.toggle("is-hidden", !aufSeite || direkt || aufYoutubeSeite() || frei);
+  document.querySelector("#favoriteButton")?.classList.toggle("is-hidden", !aufSeite || frei);
   // Zurueck, Vor, Neu laden und Stop bedienen die Anbieterseite. Im
   // Direktbetrieb gibt es keine zu bedienen - ein Knopf, der auf eine
   // unsichtbare Seite wirkt, ist ein Versprechen ohne Deckung.
@@ -9780,7 +9867,7 @@ function renderChromeButtons() {
    */
   const imSpieler = Boolean(spielerLage?.url);
   document.querySelector("#watchpartyShareButton")?.classList
-    .toggle("is-hidden", imSpieler ? false : (!aufSeite || aufYoutubeSeite()));
+    .toggle("is-hidden", imSpieler ? false : (!aufSeite || aufYoutubeSeite() || frei));
   renderYoutubePartyBanner();
 }
 
@@ -9985,9 +10072,10 @@ function renderSettings() {
   if (youtubeInMediathek) youtubeInMediathek.checked = settings.playback?.youtubeInMediathek === true;
   if (autoplayNextEpisode) autoplayNextEpisode.checked = settings.playback?.autoplayNextEpisode !== false;
   if (fillerUeberspringen) fillerUeberspringen.checked = settings.playback?.fillerUeberspringen === true;
+  if (schlafmodus) schlafmodus.checked = settings.playback?.schlafmodus !== false;
   if (introSkip) introSkip.checked = settings.playback?.introSkip !== false;
   if (skipSegments) skipSegments.checked = settings.playback?.skipSegments !== false;
-  if (videoUpscaling) videoUpscaling.checked = settings.playback?.videoUpscaling === true;
+  if (videoUpscaling) videoUpscaling.checked = settings.playback?.videoUpscaling !== false;
   if (videoUpscalingMethod) videoUpscalingMethod.value = settings.playback?.videoUpscalingMethod || "auto";
   if (videoUpscalingResolution) videoUpscalingResolution.value = String([1440, 2160].includes(settings.playback?.videoUpscalingResolution) ? settings.playback.videoUpscalingResolution : "auto");
   if (rtxVideoLicense) rtxVideoLicense.checked = settings.playback?.rtxVideoLicense === "2024-02-23";
@@ -10271,9 +10359,11 @@ async function saveSettings(options = {}) {
     // Fehlt das Kaestchen, gilt weiter, was gespeichert ist - nicht "aus".
     autoplayNextEpisode: autoplayNextEpisode ? autoplayNextEpisode.checked : settings.playback?.autoplayNextEpisode !== false,
     fillerUeberspringen: fillerUeberspringen ? fillerUeberspringen.checked : settings.playback?.fillerUeberspringen === true,
+    schlafmodus: schlafmodus ? schlafmodus.checked : settings.playback?.schlafmodus !== false,
     introSkip: introSkip ? introSkip.checked : settings.playback?.introSkip !== false,
     skipSegments: skipSegments ? skipSegments.checked : settings.playback?.skipSegments !== false,
-    videoUpscaling: videoUpscaling ? videoUpscaling.checked : settings.playback?.videoUpscaling === true,
+    videoUpscaling: videoUpscaling ? videoUpscaling.checked : settings.playback?.videoUpscaling !== false,
+    videoUpscalingGewaehlt: videoUpscalingAngefasst || settings.playback?.videoUpscalingGewaehlt === true,
     videoUpscalingMethod: videoUpscalingMethod ? videoUpscalingMethod.value : settings.playback?.videoUpscalingMethod || "auto",
     videoUpscalingResolution: videoUpscalingResolution
       ? (videoUpscalingResolution.value === "auto" ? "auto" : Number(videoUpscalingResolution.value))
@@ -10600,6 +10690,31 @@ function activateAppearanceSection(section) {
   appearancePreviewController?.setScene(["cards", "size", "motion"].includes(appearanceEditorSection) ? "cards" : "home");
 }
 
+// Die Suche kennt jede Zeile der Einstellungen, nicht nur die Handvoll aus
+// SETTINGS_INDEX: Titel und Kurztext jeder Zeile, dazu die Stichworte von oben.
+// So findet "Schlafmodus" oder "Hochrechner" etwas, ohne dass jemand die
+// Liste nachpflegen muss.
+let settingsSuchindexCache = null;
+function settingsSuchindex() {
+  if (settingsSuchindexCache) return settingsSuchindexCache;
+  const eintraege = [...SETTINGS_INDEX];
+  const gesehen = new Set(eintraege.map((item) => `${item.tab}|${item.title}`));
+  for (const seite of document.querySelectorAll(".settings-page[data-page]")) {
+    const tab = seite.dataset.page;
+    if (tab === "settingsHome") continue;
+    const bereich = seite.querySelector(".settings-head h3")?.textContent?.trim() || "";
+    for (const zeile of seite.querySelectorAll(".setting-row, .sponsorblock-kategorie, .settings-group-head")) {
+      const title = zeile.querySelector("strong, h4")?.textContent?.trim();
+      if (!title || gesehen.has(`${tab}|${title}`)) continue;
+      gesehen.add(`${tab}|${title}`);
+      const kurz = zeile.querySelector("small, p")?.textContent?.trim() || "";
+      eintraege.push({ tab, title, description: [bereich, kurz].filter(Boolean).join(" · ") });
+    }
+  }
+  settingsSuchindexCache = eintraege;
+  return eintraege;
+}
+
 function renderSettingsSearch() {
   const query = normalizeSettingsQuery(settingsSearch.value);
   settingsSearchResults.replaceChildren();
@@ -10610,7 +10725,7 @@ function renderSettingsSearch() {
   else if (lastSettingsTab) activateTab(lastSettingsTab);
   if (!query) return;
 
-  const matches = SETTINGS_INDEX.filter((item) => {
+  const matches = settingsSuchindex().filter((item) => {
     const haystack = normalizeSettingsQuery(`${item.title} ${item.description} ${item.tab}`);
     return haystack.includes(query);
   }).slice(0, 8);

@@ -71,6 +71,7 @@ contextBridge.exposeInMainWorld("streamingBrowser", {
   // Der Hochrechner: dieser PC rechnet Anime fuer den Fernseher hoch.
   getHochrechnerStatus: () => ipcRenderer.invoke("hochrechner:status"),
   setHochrechner: (an) => ipcRenderer.invoke("hochrechner:schalten", Boolean(an)),
+  setHochrechnerHintergrund: (an) => ipcRenderer.invoke("hochrechner:hintergrund", Boolean(an)),
   onHochrechnerStatus: (callback) => ipcRenderer.on("hochrechner:status", (_event, status) => callback(status)),
   createGeraeteSchluessel: () => ipcRenderer.invoke("geraete:schluessel-erzeugen"),
   setGeraeteSchluessel: (wert) => ipcRenderer.invoke("geraete:schluessel-setzen", wert),

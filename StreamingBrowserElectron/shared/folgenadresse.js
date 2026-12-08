@@ -185,6 +185,39 @@ function folgenadresseWerk(adresse) {
   return gelesen.slug;
 }
 
+/*
+ * Eine "freie Seite" ist alles, was kein Streaming-Anbieter ist: Google, eine
+ * Suchmaschine, irgendeine selbst eingetragene Webseite. Dort greift nichts von
+ * ELFIX - kein Direktbetrieb, kein Seitenschloss, kein Popup-Riegel -, nur der
+ * Werbeblocker, wenn er fuer den Eintrag an ist.
+ *
+ * Bis 2.0.93 lief auch Google durch den Direktbetrieb: die Seite wurde
+ * unsichtbar geladen, nach Hosterkacheln abgesucht ("0 Hosterkachel(n)") und
+ * danach weggeworfen - zu sehen war Google nie.
+ *
+ * Kein Anbieter mit Hostern dahinter sind auch YouTube (eigener Weg) und
+ * Videohoster selbst; die zaehlen hier nicht als frei, damit ihr bisheriger
+ * Weg unveraendert bleibt.
+ */
+function folgenadresseIstFreieSeite(adresse) {
+  let wirt;
+  try {
+    const url = new URL(String(adresse || ""));
+    if (url.protocol !== "http:" && url.protocol !== "https:") return false;
+    wirt = folgenadresseWirt(url.hostname);
+  } catch {
+    return false;
+  }
+  if (!wirt) return false;
+  if (folgenadresseIstStoWirt(wirt) || folgenadresseIstAniworldWirt(wirt)) return false;
+  // Eine frei eingestellte IP ist bei ELFIX immer ein Anbieter (s.to ueber IP).
+  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(wirt) || wirt === "localhost") return false;
+  if (/filmo|serienstream|aniworld|anicloud|bs\.to|burningseries/.test(wirt)) return false;
+  if (/(?:^|\.)(?:youtube\.com|youtu\.be|youtube-nocookie\.com)$/.test(wirt)) return false;
+  if (/(voe|filemoon|filelions|dood|mixdrop|streamtape|vidmoly|vidoza|upstream|supervideo|streamsb|streamwish|lulustream|savefiles|mp4upload|vidsrc|vidguard)/.test(wirt)) return false;
+  return true;
+}
+
 const folgenadresseSchnittstelle = {
   STO_WIRTE: FOLGENADRESSE_STO_WIRTE,
   STO_IP: FOLGENADRESSE_STO_IP,
@@ -195,7 +228,8 @@ const folgenadresseSchnittstelle = {
   lesen: folgenadresseLesen,
   kanonisch: folgenadresseKanonisch,
   filmUmzug: folgenadresseFilmUmzug,
-  werk: folgenadresseWerk
+  werk: folgenadresseWerk,
+  istFreieSeite: folgenadresseIstFreieSeite
 };
 
 if (typeof module !== "undefined" && module.exports) module.exports = folgenadresseSchnittstelle;

@@ -510,6 +510,22 @@
   .weiterTitel { color: rgba(255, 255, 255, 0.7); font-size: 13px; }
   .weiterKnoepfe { display: flex; gap: 8px; margin-top: 4px; }
 
+  /* Schlafmodus: "Bist du noch wach?" */
+  #wach {
+    position: fixed; inset: 0; z-index: 40; display: grid; place-items: center;
+    background: radial-gradient(circle at 50% 40%, rgba(20, 26, 40, 0.82), rgba(0, 0, 0, 0.94));
+    animation: wach-ein 600ms ease both;
+  }
+  @keyframes wach-ein { from { opacity: 0; } to { opacity: 1; } }
+  .wachKasten { text-align: center; max-width: 520px; padding: 24px; }
+  .wachMond { font-size: 64px; line-height: 1; animation: wach-mond 3s ease-in-out infinite; }
+  @keyframes wach-mond { 0%, 100% { transform: translateY(0) rotate(-6deg); } 50% { transform: translateY(-8px) rotate(6deg); } }
+  .wachTitel { margin: 14px 0 6px; font: 800 30px/1.2 system-ui, sans-serif; }
+  .wachText { margin: 0 0 22px; color: rgba(255, 255, 255, 0.72); font-size: 15px; }
+  .wachKnoepfe { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+  .wachKnoepfe button { padding: 12px 22px; border-radius: 999px; font-weight: 800; font-size: 15px; }
+  .wachUhr { margin-top: 16px; color: rgba(255, 255, 255, 0.5); font-size: 12px; }
+
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -524,7 +540,7 @@
   <div id="mitte">
     <!-- Der Knopf in der Mitte. Er tut dasselbe wie der in der Leiste und ist
          dort, wo der Blick ohnehin hinsieht - und wo die Maus schon steht. -->
-    <button id="mitteSpielen" type="button" title="Abspielen (Leertaste)">▶</button>
+    <button id="mitteSpielen" type="button" aria-label="Abspielen (Leertaste)">▶</button>
     <div id="puffer"></div>
     <div id="warteAufAlle" hidden>Warten auf alle …</div>
     <section id="vorbereitung" role="region" aria-labelledby="vorbereitungTitel" aria-live="polite" aria-atomic="false" hidden>
@@ -676,6 +692,19 @@
     <span class="weiterKnopfOben">Nächste Folge</span>
     <span class="weiterKnopfTitel" id="weiterKnopfTitel"></span>
   </button>
+
+  <div id="wach" hidden role="dialog" aria-modal="true" aria-labelledby="wachTitel">
+    <div class="wachKasten">
+      <div class="wachMond" aria-hidden="true">🌙</div>
+      <h2 class="wachTitel" id="wachTitel">Bist du noch wach?</h2>
+      <p class="wachText" id="wachText">Zwei Folgen liefen von selbst, ohne dass du etwas gedrückt hast.</p>
+      <div class="wachKnoepfe">
+        <button id="wachWeiter" type="button" class="betont">Ja, weiterschauen</button>
+        <button id="wachStopp" type="button">Nein, aufhören</button>
+      </div>
+      <div class="wachUhr" id="wachUhr"></div>
+    </div>
+  </div>
 
   <div id="weiter" hidden>
     <div class="weiterText">Nächste Folge in <span id="weiterZahl">8</span> s</div>

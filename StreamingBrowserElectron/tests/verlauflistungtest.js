@@ -73,4 +73,19 @@ const grenzRows = [abends, morgens].map((bis) => ({ favorite, event: {}, label: 
 const grenzKoepfe = kontext.historyKinder(grenzRows).filter((n) => n.tag === "h2");
 assert.equal(grenzKoepfe.length, 1);
 assert.equal(grenzKoepfe[0].children[0].textContent, "2 Einträge");
+// Schrittweiser Aufbau: Abschnitte zusammen ergeben genau die ganze Liste;
+// ein Tag, der im vorigen Abschnitt begann, bekommt keine zweite Ueberschrift,
+// und der Zaehler kommt trotzdem aus der ganzen Liste.
+const teil1 = kontext.historyKinder(rows, 0, 120);
+const teil2 = kontext.historyKinder(rows, 120, 240);
+assert.equal(teil1.filter((n) => n.tag === "button").length + teil2.filter((n) => n.tag === "button").length, 240);
+assert.equal(teil2[0].tag, "button", "Zeile 120 liegt mitten in einem Tag, der im ersten Abschnitt begann");
+const alleKoepfe = kontext.historyKinder(rows, 0, 240).filter((n) => n.tag === "h2").length;
+assert.equal(teil1.filter((n) => n.tag === "h2").length + teil2.filter((n) => n.tag === "h2").length, alleKoepfe);
+assert.ok([...teil1, ...teil2].filter((n) => n.tag === "h2").every((kopf) => kopf.children[0].textContent === "50 Einträge"));
+const mitten = kontext.historyKinder(rows, 25, 30);
+assert.equal(mitten[0].tag, "button", "mitten im Tag keine neue Ueberschrift");
+const quelleRenderer = quelle;
+assert.ok(/historyListeZeichnen\(gezeigt\)/.test(quelleRenderer) && /IntersectionObserver/.test(funktion("historyNachschubMarke")),
+  "Der Verlauf wird in Schritten aufgebaut");
 console.log("OK: 1000 Verlaufszeilen linear gruppiert; Tageszaehler, Wiederholungen und Tageswechsel erhalten.");

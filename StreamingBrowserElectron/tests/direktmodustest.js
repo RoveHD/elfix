@@ -181,7 +181,7 @@ pruefe("Er laesst sich in den Einstellungen abschalten",
   && oberflaeche.includes("direktModus: direktModus ? direktModus.checked"),
   "wer die Anbieterseite doch sehen will, soll sie sehen duerfen");
 pruefe("Und dann kommt auch der Direkt-Knopf wieder",
-  oberflaeche.includes('#direktButton")?.classList.toggle("is-hidden", !aufSeite || direkt || aufYoutubeSeite())'),
+  oberflaeche.includes('#direktButton")?.classList.toggle("is-hidden", !aufSeite || direkt || aufYoutubeSeite() || frei)'),
   "im Direktbetrieb waere er ein zweiter Weg zu dem, was ohnehin laeuft");
 // Zurueck, Vor, Neu laden und Stop bedienen die Anbieterseite. Ist keine zu
 // sehen, ist ein solcher Knopf ein Versprechen ohne Deckung - auf YouTube
@@ -191,6 +191,23 @@ pruefe("Die Knoepfe fuer die Seite verschwinden mit ihr",
 pruefe("Auf YouTube bleiben sie",
   oberflaeche.includes("settings.playback?.direktModus !== false && !aufYoutubeSeite()"),
   "dort gehoert der Player zur Seite");
+
+// Google ist kein Anbieter: bis 2.0.93 lief auch Google durch den
+// Direktbetrieb, wurde unsichtbar nach Hosterkacheln abgesucht und nie gezeigt.
+const folgenadresse = require("../shared/folgenadresse");
+pruefe("Freie Seiten (Google) sind keine Anbieter",
+  folgenadresse.istFreieSeite("https://Google.com") && folgenadresse.istFreieSeite("https://www.google.de/search?q=x")
+  && !folgenadresse.istFreieSeite("http://186.2.175.5/") && !folgenadresse.istFreieSeite("https://aniworld.to/")
+  && !folgenadresse.istFreieSeite("https://filmo.to/") && !folgenadresse.istFreieSeite("https://youtube.com/")
+  && !folgenadresse.istFreieSeite("https://voe.sx/e/1"));
+pruefe("Auf einer freien Seite gibt es keinen Direktbetrieb",
+  /function direktModus\(adresse = ""\)[\s\S]{0,260}folgenadresse\.istFreieSeite\(adresse\)\) return false/.test(haupt));
+pruefe("Und kein Seitenschloss, kein Popup-Riegel, kein Tor-Beobachter - nur der Werbeblocker",
+  /function shouldCancelNavigation[\s\S]{0,400}istFreierAnbieter\(provider\)[\s\S]{0,200}provider\.adblockEnabled === false/.test(haupt)
+  && /istFreierAnbieter\(provider\) \|\| isAllowedNewWindowTarget\(url, provider\)/.test(haupt)
+  && /direktModus\(provider\.startUrl \|\| ""\) \|\| istFreierAnbieter\(provider\)/.test(haupt));
+pruefe("Auf Google sind Zurueck, Vor und Neu laden da",
+  oberflaeche.includes("&& !aufYoutubeSeite() && !frei;"));
 
 const fehler = pruefungen.filter((ok) => !ok).length;
 console.log(`

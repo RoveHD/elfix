@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, WebContentsView, ipcMain: nativeIpcMain, net, session, shell, dialog, webFrameMain, Notification } = require("electron");
+const { app, BrowserWindow, Menu, Tray, WebContentsView, ipcMain: nativeIpcMain, net, session, shell, dialog, webFrameMain, Notification } = require("electron");
 const { autoUpdater } = require("electron-updater");
 const fs = require("fs");
 const path = require("path");
@@ -523,6 +523,100 @@ if (process.platform === "win32") app.setAppUserModelId("com.rovehd.elfix");
 // scrollen auf der startseite ist echt nervig").
 app.commandLine.appendSwitch("enable-smooth-scrolling");
 
+/*
+ * Der Hintergrund: ELFIX als Hochrechner fuer den Fernseher, ohne Fenster.
+ *
+ * "Anime4K from the PC soll auch funktionieren wenn elfix aus ist" (8.12.2026).
+ * Ein eigener Dienst neben der App waere ein zweites Programm mit eigener
+ * Installation und eigenem Ausweis. Stattdessen bleibt ELFIX selbst im
+ * Infobereich, wenn man das Fenster schliesst - aber nur, solange es dort
+ * etwas zu tun gibt: Hochrechner an, ein Geraeteschluessel da. Und mit
+ * "--hintergrund" startet es nach der Windows-Anmeldung gleich unsichtbar.
+ *
+ * Nur eine ELFIX-Instanz: ein zweiter Start holt das versteckte Fenster nach
+ * vorn, statt einen zweiten Hochrechner auf denselben Port zu setzen. In der
+ * Entwicklungsfassung nicht - die soll neben nichts laufen und nichts sperren.
+ */
+let hintergrundStart = process.argv.includes("--hintergrund");
+let elfixBeenden = false;
+let hintergrundSymbol = null;
+if (app.isPackaged && !app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on("second-instance", () => fensterAusDemHintergrund());
+}
+
+function hintergrundErwuenscht() {
+  return settings?.hochrechner?.enabled === true && settings?.hochrechner?.hintergrund !== false
+    && Boolean(hochrechnerZugang());
+}
+
+function hintergrundSymbolZeigen() {
+  if (hintergrundSymbol && !hintergrundSymbol.isDestroyed()) return;
+  try {
+    hintergrundSymbol = new Tray(path.join(app.getAppPath(), "build", "icon.ico"));
+  } catch (fehler) {
+    console.warn("[ELFIX HINTERGRUND] Kein Symbol im Infobereich:", fehler?.message || fehler);
+    hintergrundSymbol = null;
+    return;
+  }
+  hintergrundSymbol.setToolTip("ELFIX – rechnet im Hintergrund für den Fernseher hoch");
+  hintergrundSymbol.setContextMenu(Menu.buildFromTemplate([
+    { label: "ELFIX öffnen", click: () => fensterAusDemHintergrund() },
+    { type: "separator" },
+    { label: "Beenden", click: () => { elfixBeenden = true; app.quit(); } }
+  ]));
+  hintergrundSymbol.on("double-click", () => fensterAusDemHintergrund());
+}
+
+function hintergrundSymbolEntfernen() {
+  if (hintergrundSymbol && !hintergrundSymbol.isDestroyed()) hintergrundSymbol.destroy();
+  hintergrundSymbol = null;
+}
+
+// Fenster zu, ELFIX bleibt: nichts darf weiterlaufen, was man hoert oder was
+// das Mikrofon offen haelt. Nur der Hochrechner arbeitet weiter.
+function inDenHintergrund() {
+  pauseActivePlayback(true);
+  sprachchatFenster?.schliessen();
+  sprachsuche?.schliessen();
+  sitzungenSchliessen();
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.hide();
+  hintergrundSymbolZeigen();
+  appProtokoll.schreiben("info", "ELFIX laeuft im Hintergrund weiter (Hochrechner)");
+}
+
+function fensterAusDemHintergrund() {
+  hintergrundStart = false;
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    if (app.isReady()) createMainWindow();
+    return;
+  }
+  if (!hauptfensterBereit) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  if (!mainWindow.isVisible()) {
+    if (!mainWindow.isMaximized()) mainWindow.maximize();
+    mainWindow.show();
+  }
+  mainWindow.focus();
+  if (settings.sprachsuche?.weckwort === true) sprachsucheHolen().starten("weckwort").catch(() => {});
+  if (!hintergrundErwuenscht()) hintergrundSymbolEntfernen();
+}
+
+// Mit Windows starten - unsichtbar, nur als Hochrechner. Nur die installierte
+// Fassung traegt sich ein; die Entwicklungsfassung wuerde electron.exe in den
+// Autostart schreiben.
+function hintergrundAutostartAbgleichen() {
+  if (!app.isPackaged || process.platform !== "win32") return;
+  const soll = hintergrundErwuenscht();
+  try {
+    const ist = app.getLoginItemSettings({ args: ["--hintergrund"] }).openAtLogin;
+    if (ist !== soll) app.setLoginItemSettings({ openAtLogin: soll, args: ["--hintergrund"] });
+  } catch (fehler) {
+    console.warn("[ELFIX HINTERGRUND] Autostart:", fehler?.message || fehler);
+  }
+}
+
 app.whenReady().then(async () => {
   adblock = new AdblockEngine();
   ensureDataDir();
@@ -677,6 +771,10 @@ function startlastBeginnen() {
 }
 
 app.on("before-quit", () => {
+  // Ab hier ist Schliessen wirklich Beenden - auch fuer das Update, das die
+  // App zum Installieren zumacht.
+  elfixBeenden = true;
+  hintergrundSymbolEntfernen();
   appProtokoll.schreiben("info", "ELFIX wird beendet");
   appProtokoll.sofort();
   sprachchatFenster?.schliessen();
@@ -779,6 +877,11 @@ function createMainWindow() {
   mainWindow.webContents.on("before-input-event", (event, input) => {
     if (tastenkuerzel(input)) event.preventDefault();
   });
+  mainWindow.on("close", (ereignis) => {
+    if (elfixBeenden || !hintergrundErwuenscht()) return;
+    ereignis.preventDefault();
+    inDenHintergrund();
+  });
   mainWindow.on("closed", () => {
     sprachchatFenster?.schliessen();
     mainWindow = null;
@@ -875,6 +978,15 @@ function hauptfensterNotfalluhrStellen() {
 /** Das Hauptfenster zeigen - wenn es fertig ist und wenn es darf. */
 function hauptfensterZeigen() {
   if (!hauptfensterBereit || !startfreigabe.darfZeigen(startLauf)) return;
+  // Nach der Windows-Anmeldung bleibt das Fenster zu: ELFIX laeuft dann nur
+  // als Hochrechner. Hat sich das erledigt (kein Fernseher, Hochrechner aus),
+  // braucht es keinen Hintergrund - dann gibt es auch nichts zu tun.
+  if (hintergrundStart) {
+    if (hintergrundErwuenscht()) { hintergrundSymbolZeigen(); return; }
+    elfixBeenden = true;
+    app.quit();
+    return;
+  }
   if (!mainWindow || mainWindow.isDestroyed() || mainWindow.isVisible()) return;
   if (!mainWindow.isMaximized()) mainWindow.maximize();
   mainWindow.show();
@@ -883,6 +995,7 @@ function hauptfensterZeigen() {
 
 /** Gehoert jetzt ein Vorhang hin? Dann aufstellen und beschriften. */
 function vorhangPruefen() {
+  if (hintergrundStart) return;
   if (!startfreigabe.vorhangNoetig(startLauf, Date.now() - startBeginn)) return;
   vorhangAufstellen();
   vorhangBeschriften();
@@ -3879,7 +3992,9 @@ function getProviderView(provider) {
       return { action: "deny" };
     }
 
-    if (isAllowedNewWindowTarget(url, provider)) {
+    // Auf einer freien Seite (Google) oeffnet ein Link mit neuem Fenster einfach
+    // in derselben Ansicht - wie ein Klick auf ein Suchergebnis.
+    if (istFreierAnbieter(provider) || isAllowedNewWindowTarget(url, provider)) {
       view.webContents.loadURL(url);
     } else {
       logBlockedUrl(url, provider, "popup:block", "popup");
@@ -5571,7 +5686,7 @@ const TOR_NACHLAUF_MS = 8000;
 // documentElement, ist der Beobachter beim naechsten Mal wieder da.
 function torBeobachterEinhaengen(provider, view) {
   if (!provider || !isLiveView(view)) return Promise.resolve("");
-  if (direktModus(provider.startUrl || "")) return Promise.resolve("");
+  if (direktModus(provider.startUrl || "") || istFreierAnbieter(provider)) return Promise.resolve("");
   return view.webContents.executeJavaScript(verifizierungstor.torScript(), true)
     .catch(() => "")
     .then((ergebnis) => {
@@ -6249,6 +6364,16 @@ function sendFullscreenState() {
 // werden bewusst milder geprueft, sonst bricht der Domainwechsel eines
 // Anbieters (aniworld.to -> aniworld.sx) die App.
 function shouldCancelNavigation(url, provider, streng = false) {
+  // Freie Seite: kein Seitenschloss, kein Popup-Riegel. Nur die Filterlisten
+  // des Werbeblockers duerfen noch eine Umleitung stoppen - und nur, wenn er
+  // fuer diesen Eintrag an ist.
+  if (istFreierAnbieter(provider)) {
+    if (!settings.adblock.enabled || provider.adblockEnabled === false || !settings.adblock.blockRedirects) return false;
+    const entscheidung = shouldBlockTarget(url, provider, "mainFrame");
+    if (!entscheidung.block) return false;
+    logBlockedUrl(url, provider, `redirect:${entscheidung.rule}`, "redirect", "MAIN_FRAME_REDIRECT");
+    return true;
+  }
   if (shouldBlockProviderNavigation(url, provider)) {
     logBlockedUrl(url, provider, "site-lock", "navigation", "MAIN_FRAME_REDIRECT");
     return true;
@@ -8225,7 +8350,8 @@ function hochrechnerZugang() {
 
 function hochrechnerMelden(text = "") {
   const status = { ...(hochrechner ? hochrechner.status() : { zustand: "aus", grund: "" }),
-    an: settings.hochrechner?.enabled === true, fortschritt: text, schluessel: Boolean(hochrechnerZugang()) };
+    an: settings.hochrechner?.enabled === true, fortschritt: text, schluessel: Boolean(hochrechnerZugang()),
+    hintergrund: settings.hochrechner?.hintergrund !== false };
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("hochrechner:status", status);
   return status;
 }
@@ -8233,6 +8359,7 @@ function hochrechnerMelden(text = "") {
 function syncHochrechner() {
   hochrechnerLauf = hochrechnerLauf.then(async () => {
     const soll = settings.hochrechner?.enabled === true && Boolean(hochrechnerZugang());
+    hintergrundAutostartAbgleichen();
     if (!soll) {
       if (hochrechner) await hochrechner.ausschalten();
       hochrechnerMelden();
@@ -8250,8 +8377,15 @@ function syncHochrechner() {
 }
 
 ipcMain.handle("hochrechner:status", () => hochrechnerMelden());
+ipcMain.handle("hochrechner:hintergrund", async (_event, an) => {
+  settings.hochrechner = { ...(settings.hochrechner || {}), hintergrund: Boolean(an) };
+  saveSettings();
+  hintergrundAutostartAbgleichen();
+  if (!hintergrundErwuenscht()) hintergrundSymbolEntfernen();
+  return hochrechnerMelden();
+});
 ipcMain.handle("hochrechner:schalten", async (_event, an) => {
-  settings.hochrechner = { enabled: Boolean(an), gewaehlt: true };
+  settings.hochrechner = { ...(settings.hochrechner || {}), enabled: Boolean(an), gewaehlt: true };
   saveSettings();
   await syncHochrechner();
   return hochrechnerMelden();
@@ -11700,7 +11834,7 @@ ipcMain.handle("spieler:upscaling-setzen", (ereignis, id, an, aufloesung) => {
   if (an && spielerUpscalingVerfahren() === "rtx"
     && settings.playback?.rtxVideoLicense !== "2024-02-23") return { ok: false, grund: "rtx-lizenz" };
   const zielGeaendert = settings.playback?.videoUpscalingResolution !== aufloesung;
-  settings.playback = { ...(settings.playback || {}), videoUpscaling: an, videoUpscalingResolution: aufloesung };
+  settings.playback = { ...(settings.playback || {}), videoUpscaling: an, videoUpscalingGewaehlt: true, videoUpscalingResolution: aufloesung };
   saveSettings();
   if (!an || zielGeaendert) spielerRtxStop();
   spielerUpscalingStatus = null;
@@ -12187,6 +12321,7 @@ function spielerAuftrag() {
      * ohne Wirkung.
      */
     weiterZaehler: spielerZaehler(),
+    schlafmodus: settings.playback?.schlafmodus !== false,
     // Ab wann der Knopf zur naechsten Folge ueberhaupt dasteht. Dieselbe
     // Schwelle wie am alten Knopf in der Anbieterseite - die Zahl steht an
     // einer Stelle, damit beide Wege nicht auseinanderlaufen.
@@ -12924,7 +13059,18 @@ function watchpartyZustandUebernehmen(url) {
  */
 function direktModus(adresse = "") {
   if (settings.playback?.direktModus === false) return false;
+  // Google und andere freie Seiten sind keine Anbieter: dort gibt es keine
+  // Hosterkacheln, die Seite soll einfach sichtbar sein.
+  if (adresse && folgenadresse.istFreieSeite(adresse)) return false;
   return !(adresse && youtube.istYoutubeUrl(adresse));
+}
+
+// Ein Eintrag wie "Google": keine Streaming-Seite. Dort greift nichts von ELFIX
+// ausser dem Werbeblocker - kein Seitenschloss, kein Popup-Riegel, kein
+// Verifizierungs-Beobachter, kein Direktbetrieb.
+function istFreierAnbieter(provider) {
+  return Boolean(provider) && folgenadresse.istFreieSeite(provider.startUrl || "")
+    && !isStoProviderLike(provider) && !isAniWorldProvider(provider) && !isFilmoProvider(provider);
 }
 
 /**
@@ -18347,11 +18493,18 @@ function normalizeSettings(raw) {
       // Von Haus aus aus: wer Filler schauen will, soll sie nicht suchen
       // muessen. Wirkt nur bei Anime, zu denen AnimeFillerList etwas weiss.
       fillerUeberspringen: raw?.playback?.fillerUeberspringen === true,
+      // "Bist du noch wach?" nach zwei Folgen ohne Eingabe - von Haus aus an.
+      schlafmodus: (raw?.playback?.schlafmodus ?? settings?.playback?.schlafmodus) !== false,
       // Von Haus aus an. Der Knopf kann nichts tun, bevor man ihm das Intro
       // zweimal selbst gezeigt hat - und er springt nie von allein.
       introSkip: raw?.playback?.introSkip !== false,
       skipSegments: raw?.playback?.skipSegments !== false,
-      videoUpscaling: raw?.playback?.videoUpscaling === true,
+      // Von Haus aus an. Wer den Schalter einmal selbst bedient hat, behaelt
+      // seine Wahl; alte Einstellungen ohne diese Spur ziehen das neue Standard-An.
+      videoUpscalingGewaehlt: (raw?.playback?.videoUpscalingGewaehlt ?? settings?.playback?.videoUpscalingGewaehlt) === true,
+      videoUpscaling: (raw?.playback?.videoUpscalingGewaehlt ?? settings?.playback?.videoUpscalingGewaehlt) === true
+        ? raw?.playback?.videoUpscaling === true
+        : true,
       videoUpscalingMethod: ["auto", "rtx", "anime4k", "fsr1"].includes(raw?.playback?.videoUpscalingMethod) ? raw.playback.videoUpscalingMethod : "auto",
       // "auto" richtet sich im Player nach dem Monitor (1440p oder 4K).
       videoUpscalingResolution: [1440, 2160].includes(raw?.playback?.videoUpscalingResolution) ? raw.playback.videoUpscalingResolution : "auto",
@@ -18433,7 +18586,9 @@ function normalizeSettings(raw) {
     hochrechner: (() => {
       const quelle = raw?.hochrechner ?? settings?.hochrechner ?? {};
       const gewaehlt = quelle.gewaehlt === true;
-      return { enabled: gewaehlt ? quelle.enabled === true : true, gewaehlt };
+      // "hintergrund": weiterarbeiten, wenn das Fenster zu ist, und mit
+      // Windows starten. Von Haus aus an (8.12.2026).
+      return { enabled: gewaehlt ? quelle.enabled === true : true, gewaehlt, hintergrund: quelle.hintergrund !== false };
     })(),
     fern: {
       // Wie der Geraeteschluessel: der Code gehoert nicht ins
@@ -18564,7 +18719,7 @@ function defaultSettings() {
     playback: {
       introSkip: true,
       skipSegments: true,
-      videoUpscaling: false,
+      videoUpscaling: true,
       videoUpscalingMethod: "auto",
       videoUpscalingResolution: "auto",
       rtxVideoQuality: 2,

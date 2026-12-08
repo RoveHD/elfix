@@ -846,7 +846,12 @@ function spielenZeichnen() {
         + '</svg>';
       knopf.setAttribute("data-play-state", zustand);
     }
-    knopf.title = beschreibung;
+    // Der grosse Knopf in der Mitte bekommt keinen nativen Tooltip: der blieb
+    // als Kaestchen mitten im Bild stehen, wenn die Maus still auf dem Knopf
+    // lag und der Knopf ausgeblendet wurde (8.12.2026). Vorgelesen wird er
+    // weiterhin ueber aria-label.
+    if (knopf === knopfMitte) knopf.removeAttribute("title");
+    else knopf.title = beschreibung;
     knopf.setAttribute("aria-label", beschreibung);
     knopf.setAttribute("aria-busy", String(startAusstehend));
   }
@@ -2599,10 +2604,69 @@ function weiterAnbieten() {
     if (weiterRest <= 0) {
       const ziel = naechste?.url || "";
       weiterAbbrechen();
+      // Schlafmodus: nach zwei Folgen ohne Eingabe erst fragen.
+      if (schlafFragen(ziel)) return;
+      schlafFolgenOhneEingabe += 1;
       folgeWechseln(ziel);
     }
   }, 1000);
   weiterKnopfZeigen();
+}
+
+/*
+ * Schlafmodus (8.12.2026: "fragt ob du noch wach bist").
+ *
+ * Gezaehlt werden Folgen, die von selbst angefangen haben, ohne dass dazwischen
+ * eine Taste, ein Klick oder das Mausrad kam. Ab zwei fragt der Player vor der
+ * naechsten, statt die Nacht durchzuspielen. Kommt keine Antwort, bleibt es
+ * beim Ende der Folge - die Stelle ist gespeichert, "Weiterschauen" geht morgen
+ * da weiter. In einer Watchparty nie: dort entscheidet die Runde.
+ */
+const SCHLAF_NACH_FOLGEN = 2;
+const SCHLAF_FRIST_S = 60;
+let schlafFolgenOhneEingabe = 0;
+let schlafUhr = 0;
+
+function schlafEingabe() {
+  schlafFolgenOhneEingabe = 0;
+}
+for (const art of ["keydown", "pointerdown", "wheel"]) {
+  window.addEventListener(art, schlafEingabe, { capture: true, passive: true });
+}
+
+function schlafFragen(ziel) {
+  if (!auftrag?.schlafmodus || inRunde || !ziel) return false;
+  if (schlafFolgenOhneEingabe < SCHLAF_NACH_FOLGEN) return false;
+  const kasten = document.getElementById("wach");
+  if (!kasten) return false;
+  kasten.hidden = false;
+  document.getElementById("wachWeiter")?.focus();
+  let rest = SCHLAF_FRIST_S;
+  const uhr = document.getElementById("wachUhr");
+  const zeigen = () => { if (uhr) uhr.textContent = `Ohne Antwort ist in ${rest} s Schluss für heute.`; };
+  zeigen();
+  clearInterval(schlafUhr);
+  schlafUhr = setInterval(() => {
+    rest -= 1;
+    zeigen();
+    if (rest <= 0) {
+      clearInterval(schlafUhr);
+      if (uhr) uhr.textContent = "Gute Nacht 😴 – die Stelle ist gespeichert.";
+      document.getElementById("wachText").textContent = "Wenn du wieder da bist, drück einfach „Ja, weiterschauen“.";
+    }
+  }, 1000);
+  document.getElementById("wachWeiter").onclick = () => {
+    clearInterval(schlafUhr);
+    kasten.hidden = true;
+    schlafFolgenOhneEingabe = 0;
+    folgeWechseln(ziel);
+  };
+  document.getElementById("wachStopp").onclick = () => {
+    clearInterval(schlafUhr);
+    kasten.hidden = true;
+    beenden("schlafmodus");
+  };
+  return true;
 }
 
 /*

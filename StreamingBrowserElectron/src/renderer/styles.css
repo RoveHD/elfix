@@ -2435,12 +2435,28 @@ h1 {
   max-width: 980px;
 }
 
-/* Suchfeld und Filtermarken ueber dem Verlauf. */
+/* Suchfeld und Filtermarken ueber dem Verlauf. Sie bleiben beim Scrollen
+   oben angeheftet; der eigene Hintergrund verdeckt die Zeilen darunter. Kein
+   backdrop-filter - der kostete bei jedem Scrollbild den ganzen Hintergrund.
+   top: Chromium misst ab der Innenkante des Abstands der Ansicht; minus den
+   Abstand heftet die Leiste buendig an die Oberkante. */
 .history-tools {
+  position: sticky;
+  top: calc(-34px * var(--spacing-scale));
+  z-index: 5;
   display: grid;
   gap: 12px;
-  margin-bottom: 20px;
-  max-width: 980px;
+  margin: 0 calc(-12px) 14px;
+  padding: 12px;
+  max-width: calc(980px + 24px);
+  border-radius: 0 0 16px 16px;
+  background: color-mix(in srgb, var(--bg-app), transparent 3%);
+  box-shadow: 0 10px 22px -14px rgba(0, 0, 0, 0.75);
+}
+
+/* Unsichtbare Marke am Listenende: kommt sie in Sicht, folgen weitere Zeilen. */
+.history-nachschub {
+  height: 1px;
 }
 
 .history-search {
@@ -2545,16 +2561,20 @@ h1 {
   gap: 18px;
   border-radius: var(--card-radius);
   padding: 14px 18px;
-  background: linear-gradient(135deg, color-mix(in srgb, var(--bg-card), white 5%), color-mix(in srgb, var(--bg-card), #000 14%));
+  /* Flache Flaeche mit feiner Kante statt Verlauf und grossem Schatten: bei
+     tausend Zeilen war das Zeichnen der Schatten der teuerste Teil. */
+  background: color-mix(in srgb, var(--bg-card), white 3%);
+  border: 1px solid rgba(255, 255, 255, 0.05);
   color: var(--text);
   text-align: left;
-  box-shadow: var(--shadow);
+  transition: background-color 120ms ease, border-color 120ms ease;
 }
 
 .history-row:hover,
 .history-row:focus-visible {
   outline: 0;
-  filter: brightness(var(--hover-brightness));
+  background: color-mix(in srgb, var(--bg-card), white 9%);
+  border-color: rgba(var(--accent-rgb), 0.45);
 }
 
 .history-row span,
@@ -9039,4 +9059,245 @@ button:focus-visible,
   color: rgb(250 166 26);
   font-size: 0.7rem;
   font-weight: 800;
+}
+
+/* ------------------------------------------------------------------------
+   Einstellungen, aufgeraeumt (8.12.2026: "alles random platziert und viel
+   Text"). Jede Seite ist eine Folge gleich gebauter Gruppen, jede Gruppe eine
+   Liste mit feinen Trennlinien. Eine Zeile: links Titel und eine kurze Zeile
+   Erklaerung, rechts das Bedienelement - Schalter, Auswahl, Feld oder Knopf.
+   Laengere Erklaerungen stehen eingeklappt unter "Mehr dazu".
+   Aussehen und Anbieter haben ihren eigenen Aufbau und bleiben aussen vor.
+   ------------------------------------------------------------------------ */
+.settings-modal .settings-page:not([data-page="appearance"]):not([data-page="providers"]) {
+  max-width: 880px;
+}
+
+.settings-modal .settings-head p {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.settings-modal .settings-page:not([data-page="appearance"]) .settings-group {
+  padding: 4px 18px;
+  margin-bottom: 16px;
+  border-radius: 14px;
+}
+
+.settings-modal .settings-page:not([data-page="appearance"]) .settings-group-head {
+  padding: 14px 0 10px;
+}
+
+.settings-modal .settings-page:not([data-page="appearance"]) .settings-group-head h4 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.settings-modal .settings-page:not([data-page="appearance"]) .settings-group-head p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.settings-modal .settings-page:not([data-page="appearance"]) .settings-group .settings-section-grid {
+  gap: 0;
+}
+
+.settings-modal .settings-page:not([data-page="appearance"]) .settings-group .settings-section-grid > .setting-row,
+.settings-modal .settings-page:not([data-page="appearance"]) .settings-group .settings-section-grid > .sponsorblock-kategorie,
+.settings-modal .settings-page:not([data-page="appearance"]) .settings-group .settings-section-grid > .setting-block,
+.settings-modal .settings-page:not([data-page="appearance"]) .settings-group .settings-section-grid > div > .setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  min-height: 56px;
+  margin: 0;
+  padding: 12px 0;
+  border: 0;
+  border-top: 1px solid color-mix(in srgb, var(--border-color), transparent 20%);
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+}
+
+.settings-modal .settings-page:not([data-page="appearance"]) .settings-group .settings-section-grid > .setting-block {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+
+/* Ohne Gruppenkopf braucht die erste Zeile keine Linie ueber sich. */
+.settings-modal .settings-group > .settings-section-grid:first-child > :first-child {
+  border-top: 0;
+}
+
+.settings-modal .settings-page:not([data-page="appearance"]) .setting-row > span,
+.settings-modal .settings-page:not([data-page="appearance"]) .sponsorblock-kategorie > span {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.settings-modal .settings-page:not([data-page="appearance"]) .setting-row strong,
+.settings-modal .settings-page:not([data-page="appearance"]) .sponsorblock-kategorie strong {
+  color: var(--text);
+  font-size: 14.5px;
+  font-weight: 700;
+}
+
+.settings-modal .settings-page:not([data-page="appearance"]) .setting-row small {
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+/* Rechts: Auswahl, Feld oder Knopf in gleicher Breite und Hoehe. */
+.settings-modal .settings-page:not([data-page="appearance"]) .setting-row > select,
+.settings-modal .settings-page:not([data-page="appearance"]) .setting-row > input:not([type="checkbox"]),
+.settings-modal .settings-page:not([data-page="appearance"]) .sponsorblock-kategorie > select {
+  flex: 0 0 260px;
+  width: 260px;
+  min-height: 38px;
+  padding: 8px 12px;
+}
+
+.settings-modal .settings-page:not([data-page="appearance"]) .setting-row > .soft-action {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* Haken werden zu Schaltern - rechts, wie alle anderen Bedienelemente. */
+.settings-modal .settings-page:not([data-page="appearance"]) .check.setting-row {
+  flex-direction: row-reverse;
+  cursor: pointer;
+}
+
+.settings-modal .settings-page:not([data-page="appearance"]) .check.setting-row input[type="checkbox"] {
+  flex: 0 0 44px;
+  width: 44px;
+  min-width: 44px;
+  height: 26px;
+  aspect-ratio: auto;
+  margin: 0;
+  border-radius: 999px;
+  display: block;
+  position: relative;
+  background: color-mix(in srgb, var(--bg-input), white 6%);
+  box-shadow: none;
+}
+
+.settings-modal .settings-page:not([data-page="appearance"]) .check.setting-row input[type="checkbox"]::after {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fff;
+  opacity: 0.9;
+  transform: none;
+  -webkit-mask: none;
+  mask: none;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  transition: transform calc(160ms * var(--animation-speed)) ease;
+}
+
+.settings-modal .settings-page:not([data-page="appearance"]) .check.setting-row input[type="checkbox"]:checked {
+  background: var(--accent);
+  box-shadow: none;
+}
+
+.settings-modal .settings-page:not([data-page="appearance"]) .check.setting-row input[type="checkbox"]:checked::after {
+  opacity: 1;
+  transform: translateX(18px);
+}
+
+.settings-modal .settings-page:not([data-page="appearance"]) .check.setting-row input[type="checkbox"]:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* "Mehr dazu": eingeklappt, damit die Seite beim ersten Blick kurz bleibt. */
+.settings-modal details.setting-info {
+  padding: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.settings-modal details.setting-info > summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 12px 0;
+  color: var(--text-secondary);
+  font-weight: 700;
+  border-top: 1px solid color-mix(in srgb, var(--border-color), transparent 20%);
+}
+
+.settings-modal details.setting-info.settings-group > summary {
+  border-top: 0;
+  padding: 14px 0;
+}
+
+.settings-modal details.setting-info > summary::-webkit-details-marker {
+  display: none;
+}
+
+.settings-modal details.setting-info > summary::before {
+  content: "▸";
+  display: inline-block;
+  width: 16px;
+  color: var(--muted);
+  transition: transform calc(150ms * var(--animation-speed)) ease;
+}
+
+.settings-modal details.setting-info[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.settings-modal details.setting-info > p {
+  margin: 0 0 12px;
+}
+
+.settings-modal details.setting-info .tasten-raster {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 18px;
+  padding-bottom: 14px;
+}
+
+.settings-modal .settings-group > textarea {
+  margin: 0 0 16px;
+}
+
+/* Die Uebersicht: gleichmaessige Kacheln statt einer langen Spalte. */
+.settings-modal .settings-home-grid {
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 900px) {
+  .settings-modal .settings-page:not([data-page="appearance"]) .setting-row > select,
+  .settings-modal .settings-page:not([data-page="appearance"]) .setting-row > input:not([type="checkbox"]),
+  .settings-modal .settings-page:not([data-page="appearance"]) .sponsorblock-kategorie > select {
+    flex-basis: 180px;
+    width: 180px;
+  }
+}
+
+/* "hidden" muss gegen das display:flex der Zeilen gewinnen (RTX-Stufe und
+   -Lizenz erscheinen nur beim Verfahren RTX). */
+.settings-modal .setting-row[hidden],
+.settings-modal [hidden] > .setting-row,
+.settings-modal div[hidden] {
+  display: none !important;
 }

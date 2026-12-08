@@ -649,6 +649,7 @@ final class DirektSpieler {
         // Regel gilt fuer die Flaeche, nicht fuer die einzelne Schaltflaeche.
         ansicht = new FrameLayout(activity) {
             @Override public boolean dispatchTouchEvent(MotionEvent ereignis) {
+                if (ereignis.getActionMasked() == MotionEvent.ACTION_DOWN) schlafFolgenOhneEingabe = 0;
                 if (ereignis.getActionMasked() == MotionEvent.ACTION_DOWN) {
                     // Was beim Aufsetzen des Fingers galt, entscheidet weiter
                     // unten der Tipp aufs Bild. Ohne diesen Merker weckt der
@@ -2772,13 +2773,41 @@ final class DirektSpieler {
                         : "Nächste Folge in " + rest + " s\n" + naechsterTitel);
                     if (jetzt >= zaehlerEnde) {
                         endeAbgesagt = true;
-                        umgebung.naechste();
+                        // Schlafmodus: nach zwei Folgen ohne jede Eingabe erst
+                        // fragen (8.12.2026) - nie in einer Runde.
+                        if (Folgen.schlafmodusAn(activity) && !umgebung.inRunde()
+                            && schlafFolgenOhneEingabe >= SCHLAF_NACH_FOLGEN) {
+                            schlafFragen();
+                        } else {
+                            schlafFolgenOhneEingabe += 1;
+                            umgebung.naechste();
+                        }
                     }
                 }
             }
             handler.postDelayed(this, 1000);
         }
     };
+
+    /** Folgen, die von selbst anfingen, ohne Taste oder Beruehrung dazwischen. */
+    private static int schlafFolgenOhneEingabe;
+    private static final int SCHLAF_NACH_FOLGEN = 2;
+
+    private void schlafFragen() {
+        zaehlerEnde = 0;
+        weiterKarte.setVisibility(View.GONE);
+        // Die Knoepfe des Zaehlers weg, der Kasten selbst bleibt fuer die Frage.
+        kastenKnoepfe.removeAllViews();
+        status("");
+        hinweis.setText("🌙 Bist du noch wach?\nZwei Folgen liefen von selbst, ohne dass du etwas gedrückt hast.");
+        kastenKnopf("Ja, weiterschauen", () -> {
+            schlafFolgenOhneEingabe = 0;
+            umgebung.naechste();
+        });
+        kastenKnopf("Nein, aufhören", () -> umgebung.schliessen());
+        kasten.setVisibility(View.VISIBLE);
+        if (kastenKnoepfe.getChildCount() > 0) kastenKnoepfe.getChildAt(0).requestFocus();
+    }
 
     void speichern() {
         if (player == null || player.getDuration() <= 0) return;
@@ -3530,6 +3559,7 @@ final class DirektSpieler {
      * bewusst ausgewaehlte andere Knoepfe und Menues bleiben bestaetigbar.
      */
     boolean taste(KeyEvent event) {
+        schlafFolgenOhneEingabe = 0;
         // Der offene Chat besitzt Steuerkreuz und OK vollständig. Die Activity reicht die Taste
         // danach an seinen sichtbaren Fokus weiter, statt Play/Pause im Bild umzuschalten.
         if (chat.istOffen()) return false;
