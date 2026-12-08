@@ -184,8 +184,34 @@ function encoderArgumente(encoder, { gpu = 0, bitrate = "15M", gop = 96 } = {}) 
   return ["-c:v", "hevc_vulkan", ...rate];
 }
 
+/*
+ * Der Bildteil der ffmpeg-Zeile. Im Vergleichsmodus (8.12.2026: "will direkten
+ * Vergleich sehen") wird dasselbe Bild zweimal gerechnet - links normal
+ * vergroessert (Lanczos), rechts mit Anime4K - und nebeneinander gesetzt,
+ * beschriftet und mit einem Strich in der Mitte. So sieht man den Unterschied
+ * auf dem eigenen Fernseher, ohne dort etwas zu aendern.
+ */
+function bildArgumente({ ziel, shaderDatei, encoder, vergleich = false }) {
+  const format = encoder === "hevc_vulkan" ? "nv12" : "yuv420p";
+  const hochladen = encoder === "hevc_vulkan" ? ",hwupload" : "";
+  const shader = `custom_shader_path='${String(shaderDatei).replace(/\\/g, "/").replace(/:/g, "\\:")}'`;
+  const anime4k = `libplacebo=w=${ziel.breite}:h=${ziel.hoehe}:${shader}:format=${format}`;
+  if (!vergleich) return ["-map", "0:v:0", "-map", "0:a:0?", "-vf", `${anime4k}${hochladen}`];
+  const halb = Math.round(ziel.breite / 4) * 2;
+  const schrift = Math.round(ziel.hoehe / 22);
+  const marke = (text, x) => `drawtext=fontfile='C\\:/Windows/Fonts/arialbd.ttf':text='${text}':x=${x}:y=${schrift}`
+    + `:fontsize=${schrift}:fontcolor=white:box=1:boxcolor=black@0.55:boxborderw=${Math.round(schrift / 3)}`;
+  const graph = [
+    "[0:v]split=2[o][a]",
+    `[o]scale=${ziel.breite}:${ziel.hoehe}:flags=lanczos,format=${format},crop=${halb}:${ziel.hoehe}:0:0,${marke("Original", schrift)}[l]`,
+    `[a]${anime4k},crop=${ziel.breite - halb}:${ziel.hoehe}:${halb}:0,${marke("Anime4K", `w-tw-${schrift}`)}[r]`,
+    `[l][r]hstack=inputs=2,drawbox=x=${halb - 3}:y=0:w=6:h=${ziel.hoehe}:color=white@0.9:t=fill${hochladen}[v]`
+  ].join(";");
+  return ["-filter_complex", graph, "-map", "[v]", "-map", "0:a:0?"];
+}
+
 function ffmpegArgumente({ quelle, referer, agent, ab = 0, ziel, shaderDatei, ordner, gpu = 0,
-  vulkan = "", bitrate = "15M", praefix = "stueck", encoder = "hevc_nvenc" }) {
+  vulkan = "", bitrate = "15M", praefix = "stueck", encoder = "hevc_nvenc", vergleich = false }) {
   const start = ab * STUECK_S;
   const kopf = [referer ? `Referer: ${referer}` : "", agent ? `User-Agent: ${agent}` : ""]
     .filter(Boolean).map((zeile) => `${zeile}\r\n`).join("");
@@ -205,8 +231,7 @@ function ffmpegArgumente({ quelle, referer, agent, ab = 0, ziel, shaderDatei, or
     "-i", quelle,
     "-init_hw_device", vulkan ? `vulkan=vk:${vulkan}` : "vulkan=vk",
     "-filter_hw_device", "vk",
-    "-map", "0:v:0", "-map", "0:a:0?",
-    "-vf", `libplacebo=w=${ziel.breite}:h=${ziel.hoehe}:custom_shader_path='${String(shaderDatei).replace(/\\/g, "/").replace(/:/g, "\\:")}':format=${encoder === "hevc_vulkan" ? "nv12" : "yuv420p"}${encoder === "hevc_vulkan" ? ",hwupload" : ""}`,
+    ...bildArgumente({ ziel, shaderDatei, encoder, vergleich }),
     ...encoderArgumente(encoder, { gpu, bitrate }),
     "-force_key_frames", `expr:gte(t,n_forced*${STUECK_S})`,
     "-c:a", "aac", "-b:a", "192k", "-ac", "2",
@@ -220,6 +245,181 @@ function ffmpegArgumente({ quelle, referer, agent, ab = 0, ziel, shaderDatei, or
     "-hls_segment_filename", path.join(ordner, `${praefix}%05d.ts`),
     path.join(ordner, `ffmpeg-${ab}.m3u8`)
   ];
+}
+
+/* ------------------------------------------------------------ AnimeJaNai */
+
+/*
+ * AnimeJaNai V3.1 als zweites Verfahren neben Anime4K (8.12.2026: "mach noch
+ * AnimeJanai v3 als alternative"). Kein Shader, sondern ein Netz (SPAN), das
+ * libaji mit eigenen CUDA-Kerneln rechnet - ohne TensorRT, nur mit dem
+ * NVIDIA-Treiber, ab RTX 30. Gemessen auf der RTX 4070, 60 s Black Torch
+ * 1080p -> 2160p samt NVENC: Performance 13,8 s, Balanced 26,6 s. In der Kette
+ * unten (Quelle -> aji_encode -> HLS) kamen 12 Stuecke Balanced in 32 s.
+ *
+ * Beide Pakete sind festgenagelt (Fassung und SHA-256), geladen wird erst,
+ * wenn jemand AnimeJaNai waehlt. aji_encode nutzt dieselben ffmpeg-DLLs wie
+ * der BtbN-Build (avcodec-63 ...), er laeuft mit dessen bin-Ordner im PATH.
+ */
+const ANIMEJANAI = {
+  laufzeit: {
+    adresse: "https://github.com/the-database/animejanai-inference/releases/download/v0.35.1/aji-windows-x64.zip",
+    sha256: "e113f45eb0d651941aa2c949f06954613dcc0a948227951467b9d54a8d47fed7",
+    mb: 58,
+    // Mehr braucht der CUDA-Weg nicht; aji_trt/aji_dml/aji_vk blieben ungenutzt.
+    dateien: ["aji.dll", "aji_cuda.dll", "aji_encode.exe"]
+  },
+  modelle: {
+    adresse: "https://github.com/the-database/mpv-AnimeJaNai/releases/download/3.13.0/mpv-upscale-2x_animejanai-overlay-3.13.0.7z",
+    sha256: "c502309c67fd09091c42134cc192661a0ef7c0136b9f5e34a72b5e8b8fedfa52",
+    mb: 126,
+    innen: "animejanai/onnx/"
+  },
+  // Stufe -> Steckplatz in animejanai.conf und Modell.
+  stufen: {
+    performance: { slot: 1, titel: "Performance", modell: "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16" },
+    balanced: { slot: 2, titel: "Balanced", modell: "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16" }
+  }
+};
+const VERFAHREN = ["anime4k", "animejanai"];
+
+function verfahrenNormalisieren(wert) {
+  return VERFAHREN.includes(wert) ? wert : "anime4k";
+}
+
+function ajiStufe(wert) {
+  return ANIMEJANAI.stufen[wert] ? wert : "balanced";
+}
+
+/** animejanai.conf: Backend CUDA (ohne TensorRT faellt libaji auf die eigenen Kernel). */
+function ajiKonfiguration() {
+  const zeilen = ["[global]", "config_version=2", "backend=cuda", "logging=no"];
+  for (const stufe of Object.values(ANIMEJANAI.stufen)) {
+    zeilen.push(`[slot_${stufe.slot}]`, `profile_name=ELFIX ${stufe.titel}`, "chain_1_max_fps=61",
+      `chain_1_model_1_name=${stufe.modell}`);
+  }
+  return `${zeilen.join("\n")}\n`;
+}
+
+/** "24000/1001" oder "25" -> Bilder je Sekunde; Unsinn -> 0. */
+function bildrate(text) {
+  const [zaehler, nenner = "1"] = String(text || "").trim().split("/");
+  const wert = Number(zaehler) / Number(nenner);
+  return Number.isFinite(wert) && wert > 1 && wert < 241 ? wert : 0;
+}
+
+/**
+ * AnimeJaNai verdoppelt immer. Passt das Doppelte nicht aufs Bild (1080p auf
+ * einem 1080p-Fernseher), rechnet aji_encode danach auf die Bildhoehe zurueck -
+ * das Netz bereinigt dann nur.
+ */
+function ajiZiel(quelleBreite, quelleHoehe, bildBreite, bildHoehe) {
+  const doppelt = zielGroesse(quelleBreite, quelleHoehe, quelleBreite * 2, quelleHoehe * 2);
+  const bild = zielGroesse(quelleBreite, quelleHoehe, bildBreite, bildHoehe);
+  if (!doppelt || !bild) return null;
+  return bild.hoehe < doppelt.hoehe ? { ...bild, zurueck: bild.hoehe } : doppelt;
+}
+
+/**
+ * Die drei Aufrufe der AnimeJaNai-Kette ab Stueck {@code ab}:
+ * 1. ffmpeg holt die Quelle (dieselben Sicherungen wie bei Anime4K), springt
+ *    genau und gibt Rohbilder plus PCM-Ton als NUT auf stdout. (AAC als Kopie
+ *    verlor die Kennung - aji_encode brach mit "unable to determine
+ *    samplerate" ab.)
+ * 2. aji_encode liest stdin, rechnet AnimeJaNai und kodiert mit NVENC. Er
+ *    schreibt Matroska in eine benannte Pipe: auf "pipe:1" lehnt er ab (kein
+ *    Format zur Endung), "pipe:1.mkv" kennt das pipe-Protokoll nicht.
+ * 3. ffmpeg kopiert das Bild in die HLS-Stuecke und kodiert den Ton.
+ * Stueckgrenzen: aji_encode kann keine Schluesselbilder nach Zeit erzwingen,
+ * also eine feste GOP von 4 s in Bildern - dafuer die Bildrate der Quelle.
+ */
+function ajiArgumente({ quelle, referer, agent, ab = 0, rohr, ordner, ajiOrdner, stufe = "balanced", fps = 24,
+  zurueck = 0, bitrate = "15M", praefix = "stueck", linien = null }) {
+  const start = ab * STUECK_S;
+  const kopf = [referer ? `Referer: ${referer}` : "", agent ? `User-Agent: ${agent}` : ""]
+    .filter(Boolean).map((zeile) => `${zeile}\r\n`).join("");
+  const gop = Math.max(1, Math.round(STUECK_S * (fps || 24)));
+  const holen = [
+    "-hide_banner", "-nostdin", "-loglevel", "warning",
+    ...(kopf ? ["-headers", kopf] : []),
+    "-rw_timeout", "6000000", "-http_persistent", "0", "-seg_max_retry", "5",
+    "-reconnect", "1", "-reconnect_on_network_error", "1", "-reconnect_delay_max", "5",
+    ...(start > 0 ? ["-ss", String(start)] : []),
+    "-i", quelle,
+    "-map", "0:v:0", "-map", "0:a:0?", "-c:v", "rawvideo", "-pix_fmt", "yuv420p", "-c:a", "pcm_s16le",
+    "-f", "nut", "pipe:1"
+  ];
+  const rechnen = [
+    "--input", "pipe:0", "--output", rohr, "--overwrite",
+    "--conf", path.join(ajiOrdner, "animejanai.conf"), "--slot", String(ANIMEJANAI.stufen[ajiStufe(stufe)].slot),
+    "--model-dir", path.join(ajiOrdner, "onnx"), "--backend", "cuda",
+    "--vcodec", "hevc_nvenc", "--pix-fmt", "yuv420p",
+    // Mit dunklen Linien kodiert das letzte Glied neu: hier nur schnell und
+    // fast verlustfrei, die Stueckgrenzen setzt dann -force_key_frames.
+    "--vquality", linien ? "-preset p1 -rc constqp -qp 18"
+      : `-preset p4 -tune hq -forced-idr 1 -no-scenecut 1 -g ${gop} -b:v ${bitrate} -maxrate ${bitrate} -bufsize ${bitrate}`,
+    ...(zurueck ? ["--final-resize-height", String(zurueck)] : []),
+    "--progress", "none", "--no-subs", "--no-chapters"
+  ];
+  const stuecke = [
+    "-hide_banner", "-nostdin", "-loglevel", "warning", "-stats_period", "2", "-progress", "pipe:1",
+    ...(linien ? ["-init_hw_device", linien.vulkan ? `vulkan=vk:${linien.vulkan}` : "vulkan=vk", "-filter_hw_device", "vk"] : []),
+    "-i", "pipe:0",
+    "-map", "0:v:0", "-map", "0:a:0?",
+    ...(linien ? [
+      "-vf", `libplacebo=w=${linien.ziel.breite}:h=${linien.ziel.hoehe}:custom_shader_path='${String(linien.shaderDatei).replace(/\\/g, "/").replace(/:/g, "\\:")}':format=yuv420p`,
+      ...encoderArgumente("hevc_nvenc", { gpu: linien.gpu || 0, bitrate }),
+      "-force_key_frames", `expr:gte(t,n_forced*${STUECK_S})`
+    ] : ["-c:v", "copy"]),
+    "-tag:v", "hvc1",
+    "-c:a", "aac", "-b:a", "192k", "-ac", "2",
+    ...(start > 0 ? ["-output_ts_offset", String(start)] : []),
+    "-muxdelay", "0", "-muxpreload", "0",
+    "-f", "hls", "-hls_time", String(STUECK_S), "-hls_list_size", "0",
+    "-hls_flags", "temp_file+independent_segments", "-start_number", String(ab),
+    "-hls_segment_type", "mpegts",
+    "-hls_segment_filename", path.join(ordner, `${praefix}%05d.ts`),
+    path.join(ordner, `ffmpeg-${ab}.m3u8`)
+  ];
+  return { holen, rechnen, stuecke };
+}
+
+/*
+ * Dunkle Linien nach AnimeJaNai (8.12.2026: "ich mag die dunklen Linien von
+ * Anime4K, aber auch das AnimeJaNai"). AnimeJaNai glaettet einen vorgeschalteten
+ * Anime4K-Restore wieder weg, also danach: Helligkeit minus ihr Weichgezeichnetes
+ * (Difference of Gaussians) ist an dunklen Linien negativ - genau dort wird
+ * abgedunkelt, sonst nirgends. Dieselbe Idee wie Anime4K Darken; die Breite
+ * waechst mit der Bildhoehe. Gemessen mit Performance 2,1-fache Echtzeit,
+ * Balanced 1,4-fach (RTX 4070, 1080p -> 2160p).
+ */
+function abdunkelnGlsl(staerke = 1.5) {
+  const sigma = "(1.0 * HOOKED_size.y / 1080.0)";
+  const unschaerfe = (achse, quelle) => [
+    `float g(float x) { return exp(-0.5 * x * x / (${sigma} * ${sigma})); }`,
+    "float weich() {",
+    `    int r = int(ceil(${sigma} * 2.0));`,
+    "    float summe = 0.0, gewicht = 0.0;",
+    "    for (int i = -r; i <= r; i++) {",
+    "        float w = g(float(i));",
+    `        summe += w * ${quelle}_texOff(${achse === "x" ? "vec2(float(i), 0.0)" : "vec2(0.0, float(i))"}).x;`,
+    "        gewicht += w;",
+    "    }",
+    "    return summe / gewicht;",
+    "}"
+  ].join("\n");
+  return [
+    "//!DESC ELFIX Linien abdunkeln: Helligkeit", "//!HOOK MAIN", "//!BIND HOOKED", "//!SAVE LINIENLUMA", "//!COMPONENTS 1",
+    "vec4 hook() { return vec4(dot(HOOKED_tex(HOOKED_pos).rgb, vec3(0.299, 0.587, 0.114)), 0.0, 0.0, 0.0); }", "",
+    "//!DESC ELFIX Linien abdunkeln: weich X", "//!HOOK MAIN", "//!BIND HOOKED", "//!BIND LINIENLUMA", "//!SAVE LINIENX", "//!COMPONENTS 1",
+    unschaerfe("x", "LINIENLUMA"), "vec4 hook() { return vec4(weich(), 0.0, 0.0, 0.0); }", "",
+    "//!DESC ELFIX Linien abdunkeln: weich Y und Maske", "//!HOOK MAIN", "//!BIND HOOKED", "//!BIND LINIENLUMA", "//!BIND LINIENX",
+    "//!SAVE LINIENMASKE", "//!COMPONENTS 1",
+    unschaerfe("y", "LINIENX"),
+    `vec4 hook() { return vec4(clamp((LINIENLUMA_tex(LINIENLUMA_pos).x - weich()) * ${staerke.toFixed(2)}, -0.3, 0.0), 0.0, 0.0, 0.0); }`, "",
+    "//!DESC ELFIX Linien abdunkeln: anwenden", "//!HOOK MAIN", "//!BIND HOOKED", "//!BIND LINIENMASKE",
+    "vec4 hook() { vec4 f = HOOKED_tex(HOOKED_pos); return vec4(f.rgb + LINIENMASKE_tex(LINIENMASKE_pos).x, f.a); }", ""
+  ].join("\n");
 }
 
 /** Hersteller aus dem Kartennamen - fuer die Wahl des Encoders. */
@@ -298,5 +498,6 @@ module.exports = {
   shaderStufen, stufen, glsl, zielGroesse,
   besteVariante, laufzeit, playlist, ffmpegArgumente, encoderArgumente, hersteller, ENCODER_JE_HERSTELLER,
   zugangPruefen, istHeimnetz, suchAntwort,
-  hosterAusSeite, hosterWaehlen
+  hosterAusSeite, hosterWaehlen,
+  ANIMEJANAI, VERFAHREN, verfahrenNormalisieren, ajiStufe, ajiKonfiguration, bildrate, ajiZiel, ajiArgumente, abdunkelnGlsl
 };

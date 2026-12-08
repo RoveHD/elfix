@@ -617,17 +617,21 @@
           </section>
 
           <section class="settings-group">
-            <div class="settings-group-head"><h4>Hochrechner für den Fernseher</h4><p>Dieser PC rechnet Anime mit Anime4K hoch und schickt das Bild an den Fernseher.</p></div>
+            <div class="settings-group-head"><h4>Hochrechner für den Fernseher</h4><p>Dieser PC rechnet Anime hoch und schickt das Bild an den Fernseher.</p></div>
             <div class="settings-section-grid">
               <div class="setting-row">
                 <span><strong>Anime für den Fernseher hochrechnen</strong><small id="hochrechnerStatus">Aus.</small></span>
                 <button type="button" class="soft-action" id="hochrechnerSchalter">Einschalten</button>
               </div>
+              <label class="setting-row setting-feld"><span><strong>Verfahren</strong><small id="hochrechnerVerfahrenHinweis">Anime4K schärft die Linien. AnimeJaNai entfernt zusätzlich Blockartefakte und Rauschen (NVIDIA ab RTX 30).</small></span>
+                <select id="hochrechnerVerfahren"><option value="anime4k">Anime4K</option><option value="animejanai:balanced">AnimeJaNai V3.1 Balanced</option><option value="animejanai:performance">AnimeJaNai V3.1 Performance</option></select>
+              </label>
+              <label class="check setting-row" id="hochrechnerLinienZeile"><input id="hochrechnerLinien" type="checkbox" checked><span><strong>Dunkle Linien wie Anime4K</strong><small>Nur bei AnimeJaNai: dunkelt danach die Linien ab, der Rest bleibt sauber.</small></span></label>
               <label class="check setting-row"><input id="hochrechnerHintergrund" type="checkbox" checked><span><strong>Auch wenn ELFIX geschlossen ist</strong><small>Schließen legt ELFIX in den Infobereich, und es startet unsichtbar mit Windows.</small></span></label>
             </div>
             <details class="setting-info">
               <summary>Mehr dazu</summary>
-              <p>NVIDIA, AMD oder Intel. Beim ersten Einschalten lädt ELFIX ffmpeg nach (ca. 90 MB), und Windows fragt einmal, ob ELFIX im privaten Netzwerk erreichbar sein darf. Nur Geräte mit deinem Schlüssel kommen dran. Beenden lässt sich der Hintergrund über das ELFIX-Symbol im Infobereich.</p>
+              <p>NVIDIA, AMD oder Intel. Beim ersten Einschalten lädt ELFIX ffmpeg nach (ca. 90 MB), für AnimeJaNai beim ersten Wählen noch einmal ca. 185 MB (Rechenprogramm und Modelle von the-database auf GitHub). und Windows fragt einmal, ob ELFIX im privaten Netzwerk erreichbar sein darf. Nur Geräte mit deinem Schlüssel kommen dran. Beenden lässt sich der Hintergrund über das ELFIX-Symbol im Infobereich.</p>
             </details>
           </section>
 

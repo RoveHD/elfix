@@ -3748,10 +3748,12 @@ final class DirektSpieler {
     /** @param animation die Folgenseite nennt Animation/Anime als Genre */
     /** Der Strom kommt vom Hochrechner des Rechners: Anime4K ist schon eingerechnet. */
     private int[] hochrechnerGroessen = null;
+    private String hochrechnerVerfahren = "Anime4K Qualität";
 
     /** Breite/Hoehe von Quelle und Ziel; Ziel 0 heisst: eigene Quelle, kein Rechner. */
-    void vomHochrechner(int quelleBreite, int quelleHoehe, int zielBreite, int zielHoehe) {
+    void vomHochrechner(int quelleBreite, int quelleHoehe, int zielBreite, int zielHoehe, String verfahren) {
         hochrechnerGroessen = zielBreite > 0 ? new int[] { quelleBreite, quelleHoehe, zielBreite, zielHoehe } : null;
+        hochrechnerVerfahren = verfahren == null || verfahren.isEmpty() ? "Anime4K Qualität" : verfahren;
     }
 
     /** Spielt dieser Player gerade den Strom des PCs? */
@@ -3994,7 +3996,7 @@ final class DirektSpieler {
             int[] g = hochrechnerGroessen;
             String eingang = aufloesung(g[0], g[1]);
             String ausgang = aufloesung(g[2], g[3]);
-            upscalingInfo.setText("Anime4K Qualität vom PC"
+            upscalingInfo.setText(hochrechnerVerfahren + " vom PC"
                 + (eingang.isEmpty() ? "" : " · " + eingang + (ausgang.equals(eingang) ? " (bereinigt)" : " → " + ausgang)));
             upscalingInfo.setVisibility(View.VISIBLE);
             return;

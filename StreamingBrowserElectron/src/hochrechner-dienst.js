@@ -19,6 +19,7 @@ const crypto = require("node:crypto");
 const dgram = require("node:dgram");
 const fs = require("node:fs");
 const http = require("node:http");
+const net = require("node:net");
 const path = require("node:path");
 const { spawn, execFile } = require("node:child_process");
 const regeln = require("./hochrechner");
@@ -94,6 +95,95 @@ async function ffmpegKann(exe) {
   const enc = await ausfuehren(exe, ["-hide_banner", "-encoders"]);
   if (!/\bhevc_(?:nvenc|amf|qsv|vulkan)\b/.test(enc.text)) return { ok: false, grund: "ffmpeg ohne GPU-Encoder" };
   return { ok: true };
+}
+
+/* ------------------------------------------------------- AnimeJaNai holen */
+
+/** Ein festgenageltes Paket laden und gegen seine SHA-256 pruefen. */
+async function paketLaden(abruf, paket, datei, fortschritt, name) {
+  fortschritt(`Lade ${name} (${paket.mb} MB) …`);
+  const antwort = await abruf(paket.adresse, { headers: { "user-agent": "ELFIX" } });
+  if (!antwort.ok) throw new Error(`${name}: Download antwortet ${antwort.status}`);
+  const roh = Buffer.from(await antwort.arrayBuffer());
+  if (crypto.createHash("sha256").update(roh).digest("hex") !== paket.sha256) {
+    throw new Error(`Pruefsumme von ${name} stimmt nicht - nichts entpackt`);
+  }
+  fs.writeFileSync(datei, roh);
+}
+
+/**
+ * AnimeJaNai bereitstellen: Rechenprogramm (aji_encode mit CUDA-Teil) und die
+ * beiden HD-V3.1-Modelle, dann ein kurzer Probelauf auf der Karte. Geht der
+ * nicht (keine NVIDIA ab RTX 30, Treiber zu alt), bleibt es bei Anime4K.
+ */
+async function animejanaiBereitstellen(ordner, { abruf = fetch, fortschritt = () => {}, ffmpegExe } = {}) {
+  const bin = path.join(ordner, "bin");
+  const onnx = path.join(ordner, "onnx");
+  const tmp = path.join(ordner, "entpackt");
+  fs.mkdirSync(ordner, { recursive: true });
+  const { laufzeit, modelle, stufen } = regeln.ANIMEJANAI;
+  if (!laufzeit.dateien.every((n) => fs.existsSync(path.join(bin, n)))) {
+    const zip = path.join(ordner, "aji.zip");
+    await paketLaden(abruf, laufzeit, zip, fortschritt, "AnimeJaNai");
+    fortschritt("Entpacke AnimeJaNai …");
+    fs.rmSync(tmp, { recursive: true, force: true });
+    const ps = await ausfuehren("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+      `Expand-Archive -LiteralPath '${zip.replace(/'/g, "''")}' -DestinationPath '${tmp.replace(/'/g, "''")}' -Force`], 180000);
+    if (ps.fehler) throw new Error("AnimeJaNai: Entpacken fehlgeschlagen");
+    fs.rmSync(bin, { recursive: true, force: true });
+    fs.mkdirSync(bin, { recursive: true });
+    for (const name of laufzeit.dateien) fs.renameSync(path.join(tmp, name), path.join(bin, name));
+    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(zip, { force: true });
+  }
+  const modellDateien = Object.values(stufen).map((s) => `${s.modell}.onnx`);
+  if (!modellDateien.every((n) => fs.existsSync(path.join(onnx, n)))) {
+    const archiv = path.join(ordner, "modelle.7z");
+    await paketLaden(abruf, modelle, archiv, fortschritt, "die AnimeJaNai-Modelle");
+    fortschritt("Entpacke die Modelle …");
+    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.mkdirSync(tmp, { recursive: true });
+    // Das tar von Windows (libarchive) liest 7z; nur die beiden Modelle.
+    const tar = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe");
+    const aus = await ausfuehren(tar, ["-xf", archiv, "-C", tmp, ...modellDateien.map((n) => `${modelle.innen}${n}`)], 180000);
+    if (aus.fehler) throw new Error("AnimeJaNai-Modelle: Entpacken fehlgeschlagen");
+    fs.mkdirSync(onnx, { recursive: true });
+    for (const name of modellDateien) fs.renameSync(path.join(tmp, modelle.innen, name), path.join(onnx, name));
+    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(archiv, { force: true });
+  }
+  fs.writeFileSync(path.join(ordner, "animejanai.conf"), regeln.ajiKonfiguration());
+  const exe = path.join(bin, "aji_encode.exe");
+  const umgebung = { ...process.env, PATH: `${path.dirname(ffmpegExe)}${path.delimiter}${process.env.PATH || ""}` };
+  fortschritt("Probelauf AnimeJaNai …");
+  const probe = await ajiProbe(exe, ffmpegExe, ordner, umgebung);
+  if (!probe.ok) throw new Error(probe.grund);
+  return { exe, ordner, umgebung };
+}
+
+/** Zwei Sekunden Testbild durch aji_encode - prueft Karte, Treiber, Modell und NVENC. */
+async function ajiProbe(exe, ffmpegExe, ordner, umgebung) {
+  const eingang = path.join(ordner, "probe-ein.mkv");
+  const ausgang = path.join(ordner, "probe-aus.mkv");
+  try {
+    const bild = await ausfuehren(ffmpegExe, ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi",
+      "-i", "testsrc2=s=640x360:r=24", "-t", "2", "-c:v", "ffv1", eingang], 30000);
+    if (bild.fehler) return { ok: false, grund: "AnimeJaNai-Probe: kein Testbild" };
+    const lauf = await new Promise((fertig) => {
+      execFile(exe, ["--input", eingang, "--output", ausgang, "--overwrite", "--conf", path.join(ordner, "animejanai.conf"),
+        "--slot", "1", "--model-dir", path.join(ordner, "onnx"), "--backend", "cuda", "--vcodec", "hevc_nvenc",
+        "--pix-fmt", "yuv420p", "--progress", "none"], { timeout: 180000, windowsHide: true, env: umgebung, maxBuffer: 4 * 1024 * 1024 },
+      (fehler, aus, err) => fertig({ fehler, text: `${aus || ""}\n${err || ""}` }));
+    });
+    if (lauf.fehler || !fs.existsSync(ausgang) || fs.statSync(ausgang).size < 1000) {
+      const zeile = lauf.text.split(/\r?\n/).map((z) => z.trim()).filter((z) => z && !/^\[aji:\d\] backend cuda \(aji_trt\)/.test(z)).pop();
+      return { ok: false, grund: `AnimeJaNai laeuft auf dieser Karte nicht (braucht NVIDIA ab RTX 30)${zeile ? `: ${zeile.slice(0, 160)}` : ""}` };
+    }
+    return { ok: true };
+  } finally {
+    fs.rmSync(eingang, { force: true });
+    fs.rmSync(ausgang, { force: true });
+  }
 }
 
 /**
@@ -241,11 +331,51 @@ class Hochrechner {
     this.suche = null;
     this.zustand = "aus";
     this.grund = "";
+    // Gewuenschtes Verfahren; AnimeJaNai gilt erst, wenn es bereitsteht.
+    this.wunsch = { verfahren: "anime4k", stufe: "balanced", linien: true };
+    this.aji = null;
+    this.ajiGrund = "";
+    this.ajiLaeuft = null;
+  }
+
+  verfahrenAktiv() {
+    return this.wunsch.verfahren === "animejanai" && this.aji ? "animejanai" : "anime4k";
   }
 
   status() {
     return { zustand: this.zustand, grund: this.grund, gpu: this.gpu?.name || "", port: regeln.PORT,
+      verfahren: this.verfahrenAktiv(), wunsch: this.wunsch.verfahren, stufe: this.wunsch.stufe, linien: this.wunsch.linien,
+      verfahrenGrund: this.wunsch.verfahren === "animejanai" ? this.ajiGrund : "",
       sitzungen: [...this.sitzungen.values()].map((s) => ({ titel: s.titel, ab: s.lauf?.ab ?? null })) };
+  }
+
+  /**
+   * Verfahren waehlen. AnimeJaNai wird bei Bedarf geladen und probiert; bis
+   * dahin (oder wenn es nicht geht) rechnet Anime4K weiter. Laufende
+   * Sitzungen behalten ihr Verfahren - die naechste Folge nimmt das neue.
+   */
+  async verfahrenSetzen({ verfahren, stufe, linien = true } = {}, fortschritt = () => {}) {
+    this.wunsch = { verfahren: regeln.verfahrenNormalisieren(verfahren), stufe: regeln.ajiStufe(stufe), linien: linien !== false };
+    if (this.wunsch.verfahren === "animejanai" && this.zustand === "bereit") await this.ajiVorbereiten(fortschritt);
+    return this.status();
+  }
+
+  ajiVorbereiten(fortschritt = () => {}) {
+    if (this.aji) return Promise.resolve(this.aji);
+    if (this.ajiLaeuft) return this.ajiLaeuft;
+    this.ajiGrund = "";
+    this.ajiLaeuft = (async () => {
+      if (this.gpu?.hersteller !== "nvidia") throw new Error("AnimeJaNai braucht eine NVIDIA-Karte ab RTX 30");
+      this.aji = await animejanaiBereitstellen(path.join(this.ordner, "animejanai"),
+        { abruf: this.abruf, fortschritt, ffmpegExe: this.exe });
+      this.log("[ELFIX HOCHRECHNER] AnimeJaNai bereit");
+      return this.aji;
+    })().catch((fehler) => {
+      this.ajiGrund = String(fehler.message || fehler);
+      this.log(`[ELFIX HOCHRECHNER] AnimeJaNai nicht bereit: ${this.ajiGrund} - weiter mit Anime4K`);
+      return null;
+    }).finally(() => { this.ajiLaeuft = null; });
+    return this.ajiLaeuft;
   }
 
   async einschalten(fortschritt = () => {}) {
@@ -268,6 +398,8 @@ class Hochrechner {
         if (!frei) this.grund = "Windows-Firewall: keine Freigabe – der Fernseher erreicht den PC vermutlich nicht.";
       }
       this.log(`[ELFIX HOCHRECHNER] bereit auf Port ${regeln.PORT} mit ${this.gpu.name} (${this.gpu.encoder})`);
+      // Anime4K laeuft schon; AnimeJaNai kommt dazu, sobald es geladen ist.
+      if (this.wunsch.verfahren === "animejanai") await this.ajiVorbereiten(fortschritt);
     } catch (fehler) {
       this.zustand = "fehler";
       this.grund = String(fehler.message || fehler);
@@ -356,17 +488,36 @@ class Hochrechner {
     if (this.zustand !== "bereit") throw new Error("Hochrechner nicht bereit");
     if (!/^https?:\/\//.test(String(url || ""))) throw new Error("Folgenadresse fehlt");
     const quelle = await quelleAufloesen(this.abruf, url, fassung);
-    const ziel = regeln.zielGroesse(quelle.breite || 1920, quelle.hoehe || 1080,
-      Number(bild.breite) || 3840, Number(bild.hoehe) || 2160);
-    const namen = regeln.stufen(ziel.breite, ziel.hoehe, quelle.breite || ziel.breite, quelle.hoehe || ziel.hoehe);
-    const shaderDatei = path.join(this.shaderOrdner, `${namen.join("-")}.glsl`);
-    if (!fs.existsSync(shaderDatei)) fs.writeFileSync(shaderDatei, regeln.glsl(namen));
+    const bildBreite = Number(bild.breite) || 3840;
+    const bildHoehe = Number(bild.hoehe) || 2160;
+    let ziel, namen, shaderDatei = "", verfahren;
+    if (this.verfahrenAktiv() === "animejanai") {
+      const stufe = regeln.ANIMEJANAI.stufen[this.wunsch.stufe];
+      const linien = this.wunsch.linien;
+      // Mit dunklen Linien setzt das letzte Glied die Schluesselbilder selbst -
+      // die Bildrate braucht es nur fuer die feste GOP ohne sie.
+      const fps = linien ? 24 : await this.bildrateHolen(quelle);
+      ziel = regeln.ajiZiel(quelle.breite || 1920, quelle.hoehe || 1080, bildBreite, bildHoehe);
+      namen = [`AnimeJaNai V3.1 ${stufe.titel}${linien ? " + dunkle Linien" : ""}`];
+      if (linien) {
+        shaderDatei = path.join(this.shaderOrdner, "abdunkeln.glsl");
+        fs.writeFileSync(shaderDatei, regeln.abdunkelnGlsl());
+      }
+      verfahren = { art: "animejanai", stufe: this.wunsch.stufe, fps, zurueck: ziel.zurueck || 0, titel: namen[0], linien };
+      ziel = { breite: ziel.breite, hoehe: ziel.hoehe };
+    } else {
+      ziel = regeln.zielGroesse(quelle.breite || 1920, quelle.hoehe || 1080, bildBreite, bildHoehe);
+      namen = regeln.stufen(ziel.breite, ziel.hoehe, quelle.breite || ziel.breite, quelle.hoehe || ziel.hoehe);
+      shaderDatei = path.join(this.shaderOrdner, `${namen.join("-")}.glsl`);
+      if (!fs.existsSync(shaderDatei)) fs.writeFileSync(shaderDatei, regeln.glsl(namen));
+      verfahren = { art: "anime4k", titel: "Anime4K Qualität" };
+    }
     // Hoechstens zwei Sitzungen: eine neue Folge beendet die aelteste.
     while (this.sitzungen.size >= 2) this.sitzungBeenden([...this.sitzungen.keys()][0]);
     const id = crypto.randomBytes(8).toString("hex");
     const ordner = path.join(this.ordner, "sitzungen", id);
     fs.mkdirSync(ordner, { recursive: true });
-    const sitzung = { id, ordner, quelle, ziel, shaderDatei, titel: String(titel || url).slice(0, 120),
+    const sitzung = { id, ordner, quelle, ziel, shaderDatei, verfahren, titel: String(titel || url).slice(0, 120),
       lauf: null, zuletzt: Date.now() };
     this.sitzungen.set(id, sitzung);
     this.laufStarten(sitzung, Math.max(0, Math.floor((Number(start) || 0) / regeln.STUECK_S)));
@@ -375,14 +526,29 @@ class Hochrechner {
     }, 15000);
     this.log(`[ELFIX HOCHRECHNER] ${sitzung.titel}: ${quelle.hoster} ${quelle.breite}x${quelle.hoehe} -> ${ziel.breite}x${ziel.hoehe} (${namen.join(" + ")})`);
     return { id, playlist: `/s/${id}/index.m3u8`, dauer: quelle.dauer, ziel, quelle: { breite: quelle.breite, hoehe: quelle.hoehe },
-      hoster: quelle.hoster, sprache: quelle.sprache, stufen: namen };
+      hoster: quelle.hoster, sprache: quelle.sprache, stufen: namen, verfahren: verfahren.titel };
+  }
+
+  /** Bildrate der Quelle fuer die feste GOP der AnimeJaNai-Kette; 24, wenn unbekannt. */
+  async bildrateHolen(quelle) {
+    const ffprobe = path.join(path.dirname(this.exe), "ffprobe.exe");
+    const kopf = `Referer: ${quelle.referer}\r\nUser-Agent: ${AGENT}\r\n`;
+    const aus = await ausfuehren(ffprobe, ["-v", "error", "-headers", kopf, "-rw_timeout", "6000000",
+      "-select_streams", "v:0", "-show_entries", "stream=avg_frame_rate,r_frame_rate", "-of", "json", quelle.adresse], 20000);
+    try {
+      const strom = JSON.parse(aus.text.slice(aus.text.indexOf("{"))).streams?.[0] || {};
+      return regeln.bildrate(strom.avg_frame_rate) || regeln.bildrate(strom.r_frame_rate) || 24;
+    } catch {
+      return 24;
+    }
   }
 
   laufStarten(sitzung, ab) {
     if (sitzung.lauf?.prozess) sitzung.lauf.prozess.kill("SIGKILL");
+    if (sitzung.verfahren?.art === "animejanai") return this.ajiLaufStarten(sitzung, ab);
     const argumente = regeln.ffmpegArgumente({ quelle: sitzung.quelle.adresse, referer: sitzung.quelle.referer,
       agent: AGENT, ab, ziel: sitzung.ziel, shaderDatei: sitzung.shaderDatei, ordner: sitzung.ordner,
-      gpu: this.gpu.nvenc, vulkan: this.gpu.vulkan, encoder: this.gpu.encoder });
+      gpu: this.gpu.nvenc, vulkan: this.gpu.vulkan, encoder: this.gpu.encoder, vergleich: this.vergleich === true });
     const prozess = spawn(this.exe, argumente, { windowsHide: true });
     const lauf = { ab, prozess, fehler: "", ende: false, bilder: 0, bilderAm: Date.now() };
     prozess.stderr.on("data", (teil) => { lauf.fehler = `${lauf.fehler}${teil}`.slice(-2000); });
@@ -405,6 +571,72 @@ class Hochrechner {
       if (code && sitzung.lauf === lauf) this.log(`[ELFIX HOCHRECHNER] ffmpeg endete mit ${code}: ${lauf.fehler.split("\n").slice(-3).join(" | ")}`);
     });
     sitzung.lauf = lauf;
+  }
+
+  /*
+   * Die AnimeJaNai-Kette (regeln.ajiArgumente): holen | aji_encode -> Pipe ->
+   * stuecke. Nach aussen sieht sie aus wie ein ffmpeg-Lauf: ein Lauf-Objekt
+   * mit prozess.kill(), Bildzaehler aus -progress des letzten Gliedes und
+   * ende/code, sobald das letzte Glied endet. Bricht ein Glied mit Fehler ab,
+   * werden die anderen mitbeendet.
+   */
+  ajiLaufStarten(sitzung, ab) {
+    const v = sitzung.verfahren;
+    const rohr = path.join("\\\\.\\pipe\\", `elfix-aji-${sitzung.id}-${ab}-${Date.now()}.mkv`);
+    const argumente = regeln.ajiArgumente({ quelle: sitzung.quelle.adresse, referer: sitzung.quelle.referer, agent: AGENT,
+      ab, rohr, ordner: sitzung.ordner, ajiOrdner: this.aji.ordner, stufe: v.stufe, fps: v.fps, zurueck: v.zurueck,
+      linien: v.linien ? { ziel: sitzung.ziel, shaderDatei: sitzung.shaderDatei, vulkan: this.gpu.vulkan, gpu: this.gpu.nvenc } : null });
+    const glieder = [];
+    let server = null;
+    const lauf = { ab, fehler: "", ende: false, bilder: 0, bilderAm: Date.now(), abgebrochen: false };
+    const alleBeenden = () => {
+      lauf.abgebrochen = true;
+      for (const p of glieder) { try { p.kill("SIGKILL"); } catch { /* schon weg */ } }
+      try { server?.close(); } catch { /* schon zu */ }
+    };
+    lauf.prozess = { kill: alleBeenden };
+    const merken = (name, teil) => { lauf.fehler = `${lauf.fehler}${String(teil).replace(/^/gm, `${name}: `)}`.slice(-2000); };
+    sitzung.lauf = lauf;
+
+    server = net.createServer((verbindung) => {
+      const stuecke = glieder[2];
+      verbindung.on("error", () => {});
+      stuecke?.stdin.on("error", () => {});
+      if (stuecke) verbindung.pipe(stuecke.stdin);
+      else verbindung.destroy();
+    });
+    server.on("error", (f) => { merken("pipe", f.message); alleBeenden(); lauf.ende = true; lauf.code = 1; });
+    server.listen(rohr, () => {
+      if (lauf.abgebrochen) return;
+      const holen = spawn(this.exe, argumente.holen, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+      const rechnen = spawn(this.aji.exe, argumente.rechnen, { windowsHide: true, env: this.aji.umgebung,
+        stdio: [holen.stdout, "ignore", "pipe"] });
+      const stuecke = spawn(this.exe, argumente.stuecke, { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+      glieder.push(holen, rechnen, stuecke);
+      holen.stderr.on("data", (t) => merken("quelle", t));
+      rechnen.stderr.on("data", (t) => merken("animejanai", t));
+      stuecke.stderr.on("data", (t) => merken("stuecke", t));
+      stuecke.stdout.on("data", (teil) => {
+        const zaehler = /frame=(\d+)/g;
+        let treffer, bilder = lauf.bilder;
+        while ((treffer = zaehler.exec(String(teil)))) bilder = Number(treffer[1]);
+        if (bilder > lauf.bilder) { lauf.bilder = bilder; lauf.bilderAm = Date.now(); }
+      });
+      for (const p of [holen, rechnen]) {
+        p.on("error", (f) => { merken("start", f.message); alleBeenden(); });
+        p.on("exit", (code) => { if (code && !lauf.abgebrochen) alleBeenden(); });
+      }
+      stuecke.on("error", (f) => { merken("start", f.message); alleBeenden(); });
+      stuecke.on("exit", (code) => {
+        lauf.ende = true;
+        lauf.code = code;
+        const fehlerhaft = code || glieder.some((p) => p.exitCode);
+        alleBeenden();
+        if (fehlerhaft && sitzung.lauf === lauf) {
+          this.log(`[ELFIX HOCHRECHNER] AnimeJaNai-Kette endete: ${lauf.fehler.split("\n").slice(-3).join(" | ")}`);
+        }
+      });
+    });
   }
 
   stueckDatei(sitzung, nummer) {
@@ -499,5 +731,5 @@ class Hochrechner {
   }
 }
 
-module.exports = { Hochrechner, ffmpegBereitstellen, ffmpegKann, gpuWaehlen, quelleAufloesen,
+module.exports = { Hochrechner, ffmpegBereitstellen, ffmpegKann, gpuWaehlen, quelleAufloesen, animejanaiBereitstellen,
   firewallVorhanden, firewallFreigeben, FIREWALL_NAME };

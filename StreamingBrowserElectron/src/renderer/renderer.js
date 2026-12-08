@@ -344,6 +344,11 @@ const geraeteSyncNow = document.querySelector("#geraeteSyncNow");
 const hochrechnerStatus = document.querySelector("#hochrechnerStatus");
 const hochrechnerSchalter = document.querySelector("#hochrechnerSchalter");
 const hochrechnerHintergrund = document.querySelector("#hochrechnerHintergrund");
+const hochrechnerVerfahren = document.querySelector("#hochrechnerVerfahren");
+const hochrechnerVerfahrenHinweis = document.querySelector("#hochrechnerVerfahrenHinweis");
+const hochrechnerLinien = document.querySelector("#hochrechnerLinien");
+const hochrechnerLinienZeile = document.querySelector("#hochrechnerLinienZeile");
+const HOCHRECHNER_VERFAHREN_TEXT = "Anime4K schärft die Linien. AnimeJaNai entfernt zusätzlich Blockartefakte und Rauschen (NVIDIA ab RTX 30).";
 let hochrechnerZuletzt = null;
 
 function hochrechnerZeigen(status) {
@@ -356,12 +361,24 @@ function hochrechnerZeigen(status) {
   if (!s.schluessel) text = "Braucht einen Abgleich-Schlüssel – er ist zugleich der Ausweis des Fernsehers.";
   else if (!s.an) text = "Aus. Der Fernseher rechnet selbst – auf schwachen Geräten ohne Anime4K.";
   else if (s.zustand === "startet") text = s.fortschritt || "Startet …";
+  else if (s.zustand === "bereit" && s.fortschritt) text = s.fortschritt;
   else if (s.zustand === "bereit") {
     const laufend = (s.sitzungen || []).map((x) => x.titel).filter(Boolean);
-    text = `Bereit mit ${s.gpu}.` + (laufend.length ? ` Rechnet gerade: ${laufend.join(", ")}.` : " Wartet auf den Fernseher.");
+    const verfahren = s.verfahren === "animejanai" ? "AnimeJaNai" : "Anime4K";
+    text = `Bereit mit ${s.gpu} (${verfahren}).` + (laufend.length ? ` Rechnet gerade: ${laufend.join(", ")}.` : " Wartet auf den Fernseher.");
   } else if (s.zustand === "fehler") text = `Geht nicht: ${s.grund}`;
   else text = "Aus.";
   hochrechnerStatus.textContent = text;
+  if (hochrechnerVerfahren && document.activeElement !== hochrechnerVerfahren) {
+    hochrechnerVerfahren.value = s.wunsch === "animejanai" ? `animejanai:${s.stufe || "balanced"}` : "anime4k";
+  }
+  if (hochrechnerLinien) hochrechnerLinien.checked = s.linien !== false;
+  if (hochrechnerLinienZeile) hochrechnerLinienZeile.hidden = s.wunsch !== "animejanai";
+  if (hochrechnerVerfahrenHinweis) {
+    // Gewaehlt, aber nicht bereit: sagen, warum Anime4K weiterrechnet.
+    hochrechnerVerfahrenHinweis.textContent = s.wunsch === "animejanai" && s.verfahrenGrund
+      ? `${s.verfahrenGrund} – solange rechnet Anime4K.` : HOCHRECHNER_VERFAHREN_TEXT;
+  }
   if (hochrechnerHintergrund) {
     hochrechnerHintergrund.checked = s.hintergrund !== false;
     hochrechnerHintergrund.disabled = !s.an;
@@ -896,6 +913,12 @@ function bindEvents() {
     hochrechnerSchalter.disabled = true;
     hochrechnerZeigen(await api.setHochrechner(!hochrechnerZuletzt?.an));
   });
+  const hochrechnerVerfahrenSenden = async () => {
+    const [verfahren, stufe] = hochrechnerVerfahren.value.split(":");
+    hochrechnerZeigen(await api.setHochrechnerVerfahren?.({ verfahren, stufe, linien: hochrechnerLinien?.checked !== false }));
+  };
+  hochrechnerVerfahren?.addEventListener("change", hochrechnerVerfahrenSenden);
+  hochrechnerLinien?.addEventListener("change", hochrechnerVerfahrenSenden);
   hochrechnerHintergrund?.addEventListener("change", async () => {
     hochrechnerZeigen(await api.setHochrechnerHintergrund?.(hochrechnerHintergrund.checked));
   });

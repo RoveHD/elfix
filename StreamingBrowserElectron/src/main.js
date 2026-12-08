@@ -8363,7 +8363,10 @@ function hochrechnerZugang() {
 function hochrechnerMelden(text = "") {
   const status = { ...(hochrechner ? hochrechner.status() : { zustand: "aus", grund: "" }),
     an: settings.hochrechner?.enabled === true, fortschritt: text, schluessel: Boolean(hochrechnerZugang()),
-    hintergrund: settings.hochrechner?.hintergrund !== false };
+    hintergrund: settings.hochrechner?.hintergrund !== false,
+    wunsch: settings.hochrechner?.verfahren === "animejanai" ? "animejanai" : "anime4k",
+    stufe: settings.hochrechner?.stufe === "performance" ? "performance" : "balanced",
+    linien: settings.hochrechner?.linien !== false };
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("hochrechner:status", status);
   return status;
 }
@@ -8381,7 +8384,14 @@ function syncHochrechner() {
       hochrechner = new Hochrechner({ ordner: HOCHRECHNER_DIR, zugang: hochrechnerZugang,
         log: (text) => console.log(text), programm: app.isPackaged ? process.execPath : "" });
     }
-    if (hochrechner.status().zustand === "bereit") { hochrechnerMelden(); return; }
+    const verfahren = { verfahren: settings.hochrechner?.verfahren, stufe: settings.hochrechner?.stufe,
+      linien: settings.hochrechner?.linien !== false };
+    if (hochrechner.status().zustand === "bereit") {
+      await hochrechner.verfahrenSetzen(verfahren, (text) => hochrechnerMelden(text));
+      hochrechnerMelden();
+      return;
+    }
+    await hochrechner.verfahrenSetzen(verfahren);
     await hochrechner.einschalten((text) => hochrechnerMelden(text));
     hochrechnerMelden();
   }).catch((fehler) => console.warn("[ELFIX HOCHRECHNER]", fehler?.message || fehler));
@@ -8394,6 +8404,15 @@ ipcMain.handle("hochrechner:hintergrund", async (_event, an) => {
   saveSettings();
   hintergrundAutostartAbgleichen();
   if (!hintergrundErwuenscht()) hintergrundSymbolEntfernen();
+  return hochrechnerMelden();
+});
+ipcMain.handle("hochrechner:verfahren", async (_event, wahl = {}) => {
+  settings.hochrechner = { ...(settings.hochrechner || {}),
+    verfahren: wahl?.verfahren === "animejanai" ? "animejanai" : "anime4k",
+    stufe: wahl?.stufe === "performance" ? "performance" : "balanced",
+    linien: wahl?.linien !== false };
+  saveSettings();
+  await syncHochrechner();
   return hochrechnerMelden();
 });
 ipcMain.handle("hochrechner:schalten", async (_event, an) => {
@@ -18617,7 +18636,13 @@ function normalizeSettings(raw) {
       const gewaehlt = quelle.gewaehlt === true;
       // "hintergrund": weiterarbeiten, wenn das Fenster zu ist, und mit
       // Windows starten. Von Haus aus an (8.12.2026).
-      return { enabled: gewaehlt ? quelle.enabled === true : true, gewaehlt, hintergrund: quelle.hintergrund !== false };
+      // "verfahren": Anime4K oder AnimeJaNai V3.1 (8.12.2026), "stufe" fuer
+      // AnimeJaNai: balanced oder performance.
+      return { enabled: gewaehlt ? quelle.enabled === true : true, gewaehlt, hintergrund: quelle.hintergrund !== false,
+        verfahren: quelle.verfahren === "animejanai" ? "animejanai" : "anime4k",
+        stufe: quelle.stufe === "performance" ? "performance" : "balanced",
+        // AnimeJaNai plus dunkle Linien wie Anime4K - von Haus aus an.
+        linien: quelle.linien !== false };
     })(),
     fern: {
       // Wie der Geraeteschluessel: der Code gehoert nicht ins

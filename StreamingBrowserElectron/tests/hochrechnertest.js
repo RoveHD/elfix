@@ -133,7 +133,7 @@ pruefe("Kein ffmpeg ueberlebt die App", /hochrechner\?\.ausschalten\(\)/.test(ma
 // Von Haus aus an (2.0.93); nur eine eigene Wahl haelt ihn aus - das false
 // frueherer Fassungen zaehlt nicht als Wahl.
 pruefe("Hochrechner von Haus aus an, eigene Wahl bleibt",
-  /return \{ enabled: gewaehlt \? quelle\.enabled === true : true, gewaehlt, hintergrund: quelle\.hintergrund !== false \};/.test(main)
+  /return \{ enabled: gewaehlt \? quelle\.enabled === true : true, gewaehlt, hintergrund: quelle\.hintergrund !== false,/.test(main)
   && /settings\.hochrechner = \{ \.\.\.\(settings\.hochrechner \|\| \{\}\), enabled: Boolean\(an\), gewaehlt: true \};/.test(main));
 // Weiterarbeiten bei geschlossenem Fenster (2.0.94): nur mit Hochrechner und
 // Schluessel, Autostart nur in der installierten Fassung.
@@ -145,6 +145,53 @@ const dienst = fs.readFileSync(path.join(__dirname, "../src/hochrechner-dienst.j
 pruefe("ffmpeg wird gegen die SHA-256 von GitHub geprueft", /Pruefsumme von ffmpeg stimmt nicht/.test(dienst));
 pruefe("Firewall-Freigabe eng: Programm, Ports, privat, Subnetz",
   /-Profile Private -RemoteAddress LocalSubnet/.test(dienst) && /-Program '\$\{p\}'/.test(dienst));
+
+// AnimeJaNai V3.1 (8.12.2026): zweites Verfahren, festgenagelte Pakete,
+// Kette Quelle -> aji_encode -> HLS.
+pruefe("Verfahren: nur anime4k oder animejanai", r.verfahrenNormalisieren("animejanai") === "animejanai"
+  && r.verfahrenNormalisieren("x") === "anime4k" && r.ajiStufe("performance") === "performance" && r.ajiStufe("?") === "balanced");
+pruefe("AnimeJaNai-Pakete mit fester SHA-256",
+  /^[0-9a-f]{64}$/.test(r.ANIMEJANAI.laufzeit.sha256) && /^[0-9a-f]{64}$/.test(r.ANIMEJANAI.modelle.sha256)
+  && /\/v0\.35\.1\//.test(r.ANIMEJANAI.laufzeit.adresse) && /\/3\.13\.0\//.test(r.ANIMEJANAI.modelle.adresse));
+const konf = r.ajiKonfiguration();
+pruefe("animejanai.conf: CUDA, Performance in 1, Balanced in 2", /backend=cuda/.test(konf)
+  && /\[slot_1\][\s\S]*Performance_SPANF3[\s\S]*\[slot_2\][\s\S]*Balanced_SPANF3/.test(konf));
+pruefe("Bildrate aus ffprobe", Math.abs(r.bildrate("24000/1001") - 23.976) < 0.001 && r.bildrate("25/1") === 25
+  && r.bildrate("0/0") === 0 && r.bildrate("") === 0);
+pruefe("AnimeJaNai verdoppelt: 1080p -> 2160p", JSON.stringify(r.ajiZiel(1920, 1080, 3840, 2160)) === JSON.stringify({ breite: 3840, hoehe: 2160 }));
+pruefe("AnimeJaNai auf 1080p-Bild rechnet zurueck", r.ajiZiel(1920, 1080, 1920, 1080).zurueck === 1080);
+pruefe("AnimeJaNai 720p: 1440p, der Fernseher skaliert", r.ajiZiel(1280, 720, 3840, 2160).hoehe === 1440
+  && !r.ajiZiel(1280, 720, 3840, 2160).zurueck);
+const kette = r.ajiArgumente({ quelle: "https://q/x.m3u8", referer: "https://r/", agent: "A", ab: 50, rohr: "\\\\.\\pipe\\elfix-aji-x.mkv",
+  ordner: "C:\\s", ajiOrdner: "C:\\aji", stufe: "balanced", fps: 25 });
+const gesprungen = kette.holen.indexOf("-ss");
+pruefe("Kette holt genau ab Stueck 50 mit den Hoster-Sicherungen", kette.holen[gesprungen + 1] === "200"
+  && gesprungen < kette.holen.indexOf("-i") && kette.holen.includes("-rw_timeout")
+  && kette.holen.join(" ").includes("-c:v rawvideo -pix_fmt yuv420p -c:a pcm_s16le -f nut pipe:1"));
+pruefe("aji_encode: stdin, benannte Pipe, Balanced, GOP = 4 s in Bildern",
+  kette.rechnen[kette.rechnen.indexOf("--input") + 1] === "pipe:0"
+  && /^\\\\\.\\pipe\\.+\.mkv$/.test(kette.rechnen[kette.rechnen.indexOf("--output") + 1])
+  && kette.rechnen[kette.rechnen.indexOf("--slot") + 1] === "2"
+  && / -g 100 /.test(kette.rechnen[kette.rechnen.indexOf("--vquality") + 1]) && kette.rechnen.includes("--backend"));
+pruefe("Stuecke: Bild kopiert, auf Quellzeit geschoben, ab Stueck 50",
+  kette.stuecke.join(" ").includes("-c:v copy") && kette.stuecke[kette.stuecke.indexOf("-output_ts_offset") + 1] === "200"
+  && kette.stuecke[kette.stuecke.indexOf("-start_number") + 1] === "50" && kette.stuecke.includes("pipe:0"));
+// Dunkle Linien nach AnimeJaNai: das letzte Glied kodiert neu.
+const abd = r.abdunkelnGlsl();
+pruefe("Abdunkeln: vier Durchgaenge, nur abdunkeln (clamp bis 0)",
+  (abd.match(/^\/\/!HOOK MAIN$/gm) || []).length === 4 && /clamp\(.*, -0\.3, 0\.0\)/.test(abd) && /HOOKED_size\.y \/ 1080\.0/.test(abd));
+const dunkel = r.ajiArgumente({ quelle: "q", ab: 3, rohr: "R", ordner: "o", ajiOrdner: "a",
+  linien: { ziel: { breite: 3840, hoehe: 2160 }, shaderDatei: "C:\\s\\abdunkeln.glsl", vulkan: "0", gpu: 0 } });
+pruefe("Dunkle Linien: aji schnell und fast verlustfrei, danach libplacebo + NVENC mit Schluesselbildern alle 4 s",
+  dunkel.rechnen[dunkel.rechnen.indexOf("--vquality") + 1] === "-preset p1 -rc constqp -qp 18"
+  && dunkel.stuecke.some((a) => a.startsWith("libplacebo=w=3840:h=2160:custom_shader_path='C\\:/s/abdunkeln.glsl'"))
+  && dunkel.stuecke.includes("hevc_nvenc") && dunkel.stuecke.includes("expr:gte(t,n_forced*4)") && !dunkel.stuecke.includes("copy"));
+pruefe("Dienst: AnimeJaNai mit Pruefsumme, Probelauf und Rueckfall auf Anime4K",
+  /Pruefsumme von \$\{name\} stimmt nicht/.test(dienst) && /ajiProbe\(exe, ffmpegExe, ordner, umgebung\)/.test(dienst)
+  && /weiter mit Anime4K/.test(dienst) && /verfahrenAktiv\(\) === "animejanai"/.test(dienst));
+pruefe("Einstellung: Verfahren und Stufe ueberstehen das Speichern",
+  /verfahren: quelle\.verfahren === "animejanai" \? "animejanai" : "anime4k"/.test(main)
+  && /ipcMain\.handle\("hochrechner:verfahren"/.test(main));
 
 const fehler = pruefungen.filter((ok) => !ok).length;
 console.log(`\n${pruefungen.length - fehler}/${pruefungen.length} bestanden`);

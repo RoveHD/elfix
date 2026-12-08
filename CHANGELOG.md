@@ -3,6 +3,27 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.0.97 — 8. Dezember 2026
+
+- **Hochrechner: AnimeJaNai V3.1 als Alternative zu Anime4K.**
+  - Unter Geräte & TV › Hochrechner gibt es jetzt die Wahl „Verfahren“:
+    Anime4K, AnimeJaNai V3.1 Balanced oder AnimeJaNai V3.1 Performance.
+  - AnimeJaNai ist ein KI-Modell: Es rechnet das Bild hoch und entfernt dabei
+    Blockartefakte und Rauschen der Komprimierung. Es braucht eine NVIDIA-Karte
+    ab RTX 30, TensorRT ist nicht nötig.
+  - Beim ersten Wählen lädt ELFIX Rechenprogramm und Modelle (ca. 185 MB) vom
+    AnimeJaNai-Entwickler auf GitHub, prüft die Prüfsumme und macht einen
+    Probelauf. Geht es nicht, rechnet weiter Anime4K, und die Einstellung sagt,
+    warum.
+- **Dunkle Linien wie Anime4K, auch mit AnimeJaNai** (von Haus aus an):
+  - Nach AnimeJaNai dunkelt ein eigener Schritt nur die Linien ab. Der Rest
+    des Bildes bleibt sauber.
+  - Gemessen auf einer RTX 4070, 1080p auf 4K: Balanced mit dunklen Linien
+    schafft rund die 1,4-fache Echtzeit, Performance die 2,1-fache.
+  - Im Probelauf wie am Fernseher: 50 Stücke ohne Abbruch, das Bild stand nie.
+- **Fernseher:** Die Zeile unter dem Titel nennt das Verfahren des PCs, etwa
+  „AnimeJaNai V3.1 Balanced + dunkle Linien vom PC“.
+
 ## 2.0.96 — 8. Dezember 2026
 
 - **Anime4K vom PC hält die ganze Folge durch:**

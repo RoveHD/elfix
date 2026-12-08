@@ -72,6 +72,7 @@ contextBridge.exposeInMainWorld("streamingBrowser", {
   getHochrechnerStatus: () => ipcRenderer.invoke("hochrechner:status"),
   setHochrechner: (an) => ipcRenderer.invoke("hochrechner:schalten", Boolean(an)),
   setHochrechnerHintergrund: (an) => ipcRenderer.invoke("hochrechner:hintergrund", Boolean(an)),
+  setHochrechnerVerfahren: (wahl) => ipcRenderer.invoke("hochrechner:verfahren", wahl),
   onHochrechnerStatus: (callback) => ipcRenderer.on("hochrechner:status", (_event, status) => callback(status)),
   createGeraeteSchluessel: () => ipcRenderer.invoke("geraete:schluessel-erzeugen"),
   setGeraeteSchluessel: (wert) => ipcRenderer.invoke("geraete:schluessel-setzen", wert),

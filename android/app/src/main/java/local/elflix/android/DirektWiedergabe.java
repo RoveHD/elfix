@@ -900,7 +900,7 @@ final class DirektWiedergabe {
         // Woher das Bild kommt, steht im Kopf des Players - wie am Rechner.
         spieler.quelleBenannt(link.optString("hoster", ""),
             link.optString("spracheRoh", link.optString("sprache", "")));
-        spieler.vomHochrechner(0, 0, 0, 0);
+        spieler.vomHochrechner(0, 0, 0, 0, null);
         spieler.inhaltArt(adresse, animationSeite);
         letzteQuelleUrl = url;
         letzteQuelleTyp = quelle.optString("typ");
@@ -940,11 +940,13 @@ final class DirektWiedergabe {
         JSONObject info = sitzung.info;
         JSONObject quelle = info.optJSONObject("quelle");
         JSONObject ziel = info.optJSONObject("ziel");
-        spieler.quelleBenannt("PC · Anime4K Qualität · " + info.optString("hoster", ""),
+        // Seit 8.12.2026 kann der PC auch AnimeJaNai rechnen; aeltere PCs nennen kein Verfahren.
+        String verfahren = info.optString("verfahren", "Anime4K Qualität");
+        spieler.quelleBenannt("PC · " + verfahren + " · " + info.optString("hoster", ""),
             info.optString("sprache", link.optString("sprache", "")));
         spieler.inhaltArt(adresse, animationSeite);
         spieler.vomHochrechner(quelle == null ? 0 : quelle.optInt("breite"), quelle == null ? 0 : quelle.optInt("hoehe"),
-            ziel == null ? 0 : ziel.optInt("breite"), ziel == null ? 0 : ziel.optInt("hoehe"));
+            ziel == null ? 0 : ziel.optInt("breite"), ziel == null ? 0 : ziel.optInt("hoehe"), verfahren);
         letzteQuelleUrl = sitzung.playlist;
         letzteQuelleTyp = "hls";
         letzteQuelleKopf = new HashMap<>(sitzung.kopf);
