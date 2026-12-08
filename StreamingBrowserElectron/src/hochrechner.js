@@ -192,6 +192,15 @@ function ffmpegArgumente({ quelle, referer, agent, ab = 0, ziel, shaderDatei, or
   return [
     "-hide_banner", "-nostdin", "-loglevel", "warning", "-stats_period", "2", "-progress", "pipe:1",
     ...(kopf ? ["-headers", kopf] : []),
+    // Eine Verbindung zum Hoster, die stumm haengen bleibt, darf ffmpeg nicht
+    // ewig festhalten (8.12.2026: nach 2-18 Stuecken kein weiteres, 0 % CPU,
+    // keine Meldung, zwei offene Verbindungen zum VOE-Server - der frisch
+    // angefragt sofort lieferte). Nach 6 s ohne ein Byte abbrechen (ein VOE-Stueck
+    // kommt normal in ~2,5 s), das Stueck
+    // neu laden statt es zu ueberspringen, und keine wiederverwendeten
+    // Verbindungen.
+    "-rw_timeout", "6000000", "-http_persistent", "0", "-seg_max_retry", "5",
+    "-reconnect", "1", "-reconnect_on_network_error", "1", "-reconnect_delay_max", "5",
     ...(start > 0 ? ["-ss", String(start)] : []),
     "-i", quelle,
     "-init_hw_device", vulkan ? `vulkan=vk:${vulkan}` : "vulkan=vk",

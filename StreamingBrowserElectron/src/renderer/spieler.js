@@ -2874,6 +2874,185 @@ lautstaerke.addEventListener("wheel", (ereignis) => {
   lautstaerke.dispatchEvent(new Event("input"));
 }, { passive: false });
 lautstaerkeLaden();
+
+/* ------------------------------------------------------------------ Ton */
+
+/*
+ * Die Ton-Kette (8.12.2026: "ich will das man bei elfix sound einstellungen hat").
+ *
+ *   <video> -> Nachtmodus (Kompressor + Aufholen) -> Angleichen (langsam
+ *   nachgefuehrte Verstaerkung) -> Boost -> Begrenzer -> Ausgang
+ *
+ * Sie entsteht erst, wenn eine Einstellung sie braucht: createMediaElementSource
+ * laesst sich nicht zuruecknehmen, ab da laeuft der Ton immer durch die Kette.
+ * Ausgeschaltet stehen ihre Glieder dann neutral. Lautstaerkeregler, Stumm und
+ * das Leiserstellen beim Sprachchat wirken weiter - sie greifen vor der Kette
+ * (gemessen in Electron 45: Pegel 0,345 bei 100 %, 0,069 bei 20 %).
+ *
+ * Das Ausgabegeraet: ohne Kette ueber bild.setSinkId, mit Kette ueber ein
+ * unsichtbares <audio> - AudioContext.setSinkId gibt es in Electron 45 nicht.
+ * Gefunden wird es ueber den Namen; die Kennung ist je Fenster eine andere.
+ */
+const TON_ZIEL_DB = -20;
+const TON_SCHWELLE_DB = -50;
+const TON_MEHR_DB = 12;
+const TON_WENIGER_DB = -10;
+let tonEinstellung = { angleichen: true, nachtmodus: false, start: "zuletzt", boost: 100, ausgabe: "" };
+let tonKette = null;
+let tonStartGesetzt = false;
+
+/**
+ * Ein Schritt des Angleichens - ohne Web-Audio, damit er pruefbar ist.
+ * Der Pegel ist der gemessene Effektivwert in dB, schon um den
+ * Lautstaerkeregler bereinigt; leise Pausen unter der Schwelle zaehlen nicht.
+ * Die ersten sechs Sekunden pendelt es schnell ein, danach traege, damit ein
+ * leiser Dialog nach einer lauten Szene nicht hochgezogen wird.
+ */
+function tonAngleichSchritt(stand, pegelDb, sekunden) {
+  const bisher = stand || {};
+  if (!Number.isFinite(pegelDb) || pegelDb < TON_SCHWELLE_DB) {
+    return { schaetzung: bisher.schaetzung ?? null, gemessen: bisher.gemessen || 0, verstaerkungDb: bisher.verstaerkungDb || 0 };
+  }
+  const gemessen = (bisher.gemessen || 0) + sekunden;
+  const traegheit = gemessen < 6 ? 1.5 : 8;
+  const anteil = 1 - Math.exp(-sekunden / traegheit);
+  const schaetzung = bisher.schaetzung == null ? pegelDb : bisher.schaetzung + anteil * (pegelDb - bisher.schaetzung);
+  const verstaerkungDb = Math.max(TON_WENIGER_DB, Math.min(TON_MEHR_DB, TON_ZIEL_DB - schaetzung));
+  return { schaetzung, gemessen, verstaerkungDb };
+}
+
+function tonBrauchtKette(einstellung) {
+  return einstellung.angleichen === true || einstellung.nachtmodus === true || Number(einstellung.boost) > 100;
+}
+
+function tonKetteBauen() {
+  if (tonKette) return tonKette;
+  // Ohne Web-Audio (Pruefsandkasten, sehr alte Umgebung) spielt der Ton wie
+  // bisher direkt - nur ohne Angleichen, Nachtmodus und Boost.
+  if (typeof AudioContext !== "function") return null;
+  const kontext = new AudioContext({ latencyHint: "playback" });
+  const quelle = kontext.createMediaElementSource(bild);
+  const nacht = kontext.createDynamicsCompressor();
+  const nachtAufholen = kontext.createGain();
+  const analyse = kontext.createAnalyser();
+  analyse.fftSize = 2048;
+  const angleich = kontext.createGain();
+  const boost = kontext.createGain();
+  // Der Begrenzer faengt ab, was Angleichen und Boost ueber 0 dB heben wuerden.
+  const begrenzer = kontext.createDynamicsCompressor();
+  begrenzer.threshold.value = -1.5;
+  begrenzer.knee.value = 0;
+  begrenzer.ratio.value = 20;
+  begrenzer.attack.value = 0.002;
+  begrenzer.release.value = 0.1;
+  quelle.connect(nacht);
+  nacht.connect(nachtAufholen);
+  nachtAufholen.connect(analyse);
+  nachtAufholen.connect(angleich);
+  angleich.connect(boost);
+  boost.connect(begrenzer);
+  begrenzer.connect(kontext.destination);
+  tonKette = { kontext, nacht, nachtAufholen, analyse, angleich, boost, begrenzer,
+    puffer: new Float32Array(analyse.fftSize), stand: null, uhr: 0, strom: null, element: null, geraet: "" };
+  bild.addEventListener("play", () => { kontext.resume().catch(() => {}); });
+  return tonKette;
+}
+
+function tonMessen() {
+  const kette = tonKette;
+  if (!kette || !tonEinstellung.angleichen || bild.paused || bild.muted || bild.volume <= 0) return;
+  kette.analyse.getFloatTimeDomainData(kette.puffer);
+  let summe = 0;
+  for (const wert of kette.puffer) summe += wert * wert;
+  const effektiv = Math.sqrt(summe / kette.puffer.length);
+  // Der Regler wirkt vor der Kette: ohne diese Bereinigung wuerde Angleichen
+  // jedes Leiserdrehen sofort wieder ausgleichen.
+  const pegelDb = effektiv > 0 ? 20 * Math.log10(effektiv / bild.volume) : -Infinity;
+  kette.stand = tonAngleichSchritt(kette.stand, pegelDb, 0.25);
+  kette.angleich.gain.setTargetAtTime(Math.pow(10, kette.stand.verstaerkungDb / 20), kette.kontext.currentTime, 1);
+}
+
+async function tonAusgabeSetzen() {
+  const name = tonEinstellung.ausgabe || "";
+  let kennung = "";
+  if (name && navigator.mediaDevices?.enumerateDevices) {
+    try {
+      const geraet = (await navigator.mediaDevices.enumerateDevices())
+        .find((eintrag) => eintrag.kind === "audiooutput" && eintrag.label === name);
+      kennung = geraet?.deviceId || "";
+    } catch { kennung = ""; }
+  }
+  const kette = tonKette;
+  if (!kette) {
+    if (typeof bild.setSinkId === "function") await bild.setSinkId(kennung).catch(() => {});
+    return;
+  }
+  if (kette.geraet === kennung) return;
+  kette.geraet = kennung;
+  kette.begrenzer.disconnect();
+  if (!kennung) {
+    kette.element?.pause();
+    kette.begrenzer.connect(kette.kontext.destination);
+    return;
+  }
+  if (!kette.element) {
+    kette.strom = kette.kontext.createMediaStreamDestination();
+    kette.element = new Audio();
+    kette.element.srcObject = kette.strom.stream;
+  }
+  kette.begrenzer.connect(kette.strom);
+  await kette.element.setSinkId(kennung).catch(() => {});
+  kette.element.play().catch(() => {});
+}
+
+function tonAnwenden(neu) {
+  tonEinstellung = { ...tonEinstellung, ...(neu && typeof neu === "object" ? neu : {}) };
+  if (!tonKette && !tonBrauchtKette(tonEinstellung)) {
+    tonAusgabeSetzen().catch(() => {});
+    return;
+  }
+  const kette = tonKetteBauen();
+  if (!kette) {
+    tonAusgabeSetzen().catch(() => {});
+    return;
+  }
+  const jetzt = kette.kontext.currentTime;
+  if (tonEinstellung.nachtmodus) {
+    kette.nacht.threshold.setValueAtTime(-28, jetzt);
+    kette.nacht.knee.setValueAtTime(12, jetzt);
+    kette.nacht.ratio.setValueAtTime(4, jetzt);
+    kette.nacht.attack.setValueAtTime(0.01, jetzt);
+    kette.nacht.release.setValueAtTime(0.25, jetzt);
+    kette.nachtAufholen.gain.setValueAtTime(Math.pow(10, 5 / 20), jetzt);
+  } else {
+    kette.nacht.threshold.setValueAtTime(0, jetzt);
+    kette.nacht.ratio.setValueAtTime(1, jetzt);
+    kette.nachtAufholen.gain.setValueAtTime(1, jetzt);
+  }
+  kette.boost.gain.setTargetAtTime(Math.max(1, Math.min(2, Number(tonEinstellung.boost) / 100 || 1)), jetzt, 0.1);
+  clearInterval(kette.uhr);
+  if (tonEinstellung.angleichen) {
+    kette.uhr = setInterval(tonMessen, 250);
+  } else {
+    kette.stand = null;
+    kette.angleich.gain.setTargetAtTime(1, jetzt, 0.3);
+  }
+  tonAusgabeSetzen().catch(() => {});
+}
+
+/** Neuer Auftrag: Einstellungen uebernehmen, Angleichen neu einpendeln, einmal die Start-Lautstaerke. */
+function tonAuftrag(ton) {
+  if (tonKette) tonKette.stand = null;
+  tonAnwenden(ton);
+  if (!tonStartGesetzt && typeof tonEinstellung.start === "number") {
+    lautstaerke.value = String(Math.max(0, Math.min(100, tonEinstellung.start)));
+    sprachchatLautstaerkeAnwenden();
+    bild.muted = bild.volume === 0;
+    knopfTon.textContent = bild.muted ? "🔇" : "🔊";
+  }
+  tonStartGesetzt = true;
+}
+bruecke.aufTon?.((ton) => tonAnwenden(ton));
 stufenWahl.addEventListener("change", () => {
   if (!hls) return;
   hls.currentLevel = Number(stufenWahl.value);
@@ -3341,6 +3520,7 @@ function starten(neuerAuftrag) {
   spulVorschau.quelle({});
   vorschauQuelle = "";
   auftrag = neuerAuftrag || {};
+  tonAuftrag(auftrag.ton);
   resetWartetAufAuftrag = false;
   // Genau der erste passende Ladeauftrag gehoert noch zur offenen Anfrage.
   // Eine weitere Auswahl oder eine fertige Quelle macht deren Antwort alt.

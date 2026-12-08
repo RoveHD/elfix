@@ -3,6 +3,42 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.0.96 — 8. Dezember 2026
+
+- **Anime4K vom PC hält die ganze Folge durch:**
+  - Bisher brach der Strom nach 8 bis 36 Sekunden ab. ffmpeg blieb am PC stumm
+    auf einer toten Verbindung zum Hoster hängen, ohne Meldung und ohne
+    Rechenlast, und der Fernseher wartete vergeblich.
+  - Jetzt bricht ffmpeg eine Verbindung ab, die 6 Sekunden nichts liefert,
+    und lädt das Stück neu.
+  - Steht ffmpeg trotzdem 8 Sekunden still, startet ELFIX ihn genau ab dem
+    Stück neu, auf das der Fernseher wartet.
+  - Geprüft mit einer ganzen Folge im Echtzeit-Takt.
+- **Fernseher: PC aus, Folge läuft weiter.**
+  - Fällt der PC während Anime4K weg (ausgeschaltet, Netz weg), spielt der
+    Fernseher an derselben Stelle selbst weiter, statt mit „Diese Quelle
+    spielt nicht“ stehen zu bleiben.
+  - Am Fire TV gemessen: rund 6 Sekunden Stillstand, danach geht es weiter,
+    auf schwachen Geräten im Originalbild.
+- **Hochrechner: zweite Grafikkarte als Ausweg.** Bekommt libplacebo auf der
+  Grafikkarte keinen Speicher (VK_ERROR_OUT_OF_DEVICE_MEMORY im kleinen
+  gemeinsamen Bereich, den viele Programme teilen), rechnet ELFIX auf einer
+  anderen Karte weiter, sofern eine da ist.
+- **Neue Einstellungsseite „Ton“** für den ELFIX-Player:
+  - **Lautstärke angleichen** (von Haus aus an): leise und laute Folgen
+    klingen gleich laut.
+  - **Nachtmodus:** dämpft laute Stellen, hebt leise Stimmen an.
+  - **Lautstärke beim Start** und **Ton-Boost** bis 200 %, mit Begrenzer
+    gegen Übersteuern.
+  - **Ausgabegerät:** Kopfhörer, Boxen oder Fernseher statt des
+    Windows-Standards.
+  - Von dort aus erreichbar: die Klick-Töne und das Sprachchat-Mikrofon.
+- **Einstellungen nutzen die Breite:** Auf breiten Bildschirmen stehen die
+  Gruppen in zwei Spalten.
+- **Eingeklappte Seitenleiste:** Im Dezember ragten der Rückblick-Eintrag und
+  die Markierung von „Startseite“ über den Rand; die Jahreszahl ist dort jetzt
+  ein Punkt.
+
 ## 2.0.95 — 8. Dezember 2026
 
 Enthält alles aus 2.0.94 – die Fassung wurde nie veröffentlicht, weil acht

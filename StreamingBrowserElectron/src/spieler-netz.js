@@ -178,7 +178,12 @@ function einrichten(sitzung, transportSitzung = sitzung, optionen = {}) {
   sitzung.protocol.handle("https", handler);
   sitzung.protocol.handle("http", handler);
   sitzung.setPermissionRequestHandler((_inhalt, _recht, antwort) => antwort(false));
-  sitzung.setPermissionCheckHandler(() => false);
+  // Nur die Pruefung fuer Geraetenamen (Einstellungen > Ton > Ausgabegeraet):
+  // der Player findet das gewaehlte Geraet ueber seinen Namen. Anfragen -
+  // Mikrofon, Kamera, alles andere - bleiben abgelehnt.
+  sitzung.setPermissionCheckHandler((_inhalt, recht, herkunft, details) =>
+    String(herkunft || "").startsWith("file://")
+    && ((recht === "media" && details?.mediaType === "audio") || recht === "speaker-selection"));
 }
 
 module.exports = { medienHandler, medienAbruf, einrichten, antwortProbe, erwarteterTyp };

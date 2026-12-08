@@ -104,6 +104,7 @@ const context = {
   },
   settingsModal: { open: true },
   videoUpscalingAngefasst: false,
+  tonAuslesen: () => ({ angleichen: true, nachtmodus: false, start: "zuletzt", boost: 100, ausgabe: "" }),
   settingsFormBereit: true,
   settingsSaveRevision: 0,
   settingsSavePending: false,

@@ -832,7 +832,15 @@ function createMainWindow() {
 
   ipcSchutz.lokaleNavigation(mainWindow.webContents, path.join(__dirname, "renderer", "index.html"), url => shell.openExternal(url));
   mainWindow.webContents.session.setPermissionRequestHandler((_inhalt, _recht, antwort) => antwort(false));
-  mainWindow.webContents.session.setPermissionCheckHandler(() => false);
+  // Nur die Pruefung, ob Geraetenamen gezeigt werden duerfen - fuer die
+  // Liste der Ausgabegeraete unter Einstellungen > Ton. Anfragen (Mikrofon,
+  // Kamera, alles andere) bleiben abgelehnt; ohne diese Pruefung hiessen alle
+  // Geraete nur "(ohne Namen)".
+  mainWindow.webContents.session.setPermissionCheckHandler((inhalt, recht, herkunft, details) => {
+    if (!mainWindow || mainWindow.isDestroyed() || inhalt !== mainWindow.webContents) return false;
+    if (!String(herkunft || details?.requestingUrl || "").startsWith("file://")) return false;
+    return (recht === "media" && details?.mediaType === "audio") || recht === "speaker-selection";
+  });
   mainWindow.loadFile(path.join(__dirname, "renderer", "index.html"));
   // **Hier wird nicht maximiert.** Das sah nach einer Kleinigkeit aus und war
   // der Grund, warum das Hauptfenster neben dem Updatefenster stand:
@@ -3240,6 +3248,7 @@ ipcMain.handle("settings:save", (_event, nextSettings) => {
   }
   if (spielerView && !spielerView.webContents.isDestroyed()) {
     spielerView.webContents.send("spieler:skip-einstellung", settings.playback?.skipSegments !== false);
+    spielerView.webContents.send("spieler:ton", settings.ton || tonNormalisieren({}));
     if (altesUpscaling !== `${settings.playback?.videoUpscaling}:${settings.playback?.videoUpscalingMethod}:${settings.playback?.videoUpscalingResolution}:${settings.playback?.rtxVideoLicense}`) {
       spielerRtxStop();
     }
@@ -12332,6 +12341,7 @@ function spielerAuftrag() {
     marke: spielerMarke(),
     skipSegments: settings.playback?.skipSegments !== false,
     videoUpscaling: spielerUpscalingAktiv(),
+    ton: settings.ton || tonNormalisieren({}),
     videoUpscalingMethod: spielerUpscalingVerfahren(),
     videoUpscalingResolution: settings.playback?.videoUpscalingResolution,
     queueAktiv: spielerQueueAktiv(),
@@ -13060,6 +13070,18 @@ function watchpartyZustandUebernehmen(url) {
  * Seite selbst. Sie zu verstecken hiesse, YouTube abzuschaffen und nicht, es
  * zu verbessern.
  */
+function tonNormalisieren(quelle = {}) {
+  const ton = quelle && typeof quelle === "object" ? quelle : {};
+  const start = Number(ton.start);
+  return {
+    angleichen: ton.angleichen !== false,
+    nachtmodus: ton.nachtmodus === true,
+    start: ton.start !== "zuletzt" && Number.isFinite(start) && start >= 0 && start <= 100 ? Math.round(start) : "zuletzt",
+    boost: [125, 150, 200].includes(Number(ton.boost)) ? Number(ton.boost) : 100,
+    ausgabe: typeof ton.ausgabe === "string" ? ton.ausgabe.slice(0, 200) : ""
+  };
+}
+
 function direktModus(adresse = "") {
   if (settings.playback?.direktModus === false) return false;
   // Google und andere freie Seiten sind keine Anbieter: dort gibt es keine
@@ -18450,6 +18472,10 @@ function normalizeSettings(raw) {
     sprachsuche: {
       weckwort: raw?.sprachsuche?.weckwort === true
     },
+    // Ton im eigenen Player (8.12.2026). Angleichen von Haus aus an; alles
+    // andere aus, bis man es waehlt. "ausgabe" ist der Name des Geraets - die
+    // Kennung waere je Fenster eine andere.
+    ton: tonNormalisieren(raw?.ton ?? settings?.ton),
     // SponsorBlock. Die Regel, was fehlende Werte bedeuten, steht in
     // sponsorblock.js - hier waere sie ein zweites Mal, und die beiden liefen
     // beim naechsten Schalter auseinander.
@@ -18706,6 +18732,9 @@ function defaultSettings() {
       newEpisodes: false
     },
     sprachsuche: { weckwort: false },
+    // Dieselben Werte wie tonNormalisieren({}) - hier als Wert, weil die
+    // Standards auch ohne die Funktion lesbar sein muessen.
+    ton: { angleichen: true, nachtmodus: false, start: "zuletzt", boost: 100, ausgabe: "" },
     // Eine frische Ablage bringt YouTube schon mit - fuer sie ist das
     // Nachtragen von vornherein erledigt.
     wrapped: { musik: true, gesehenJahr: 0 },

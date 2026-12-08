@@ -58,6 +58,33 @@ pruefe("Echte IDR-Bilder alle 4 s (sonst ~10 s lange Stuecke)",
   args.includes("-forced-idr") && /n_forced\*4/.test(at("-force_key_frames")));
 pruefe("Kein TS-Versatz von 1,4 s", at("-muxdelay") === "0" && at("-muxpreload") === "0");
 pruefe("Shaderpfad fuer den Filter maskiert", /custom_shader_path='C\\:\/x\/a\.glsl'/.test(at("-vf")));
+// 8.12.2026: ffmpeg blieb nach einigen Stuecken stumm auf einer toten
+// Verbindung zum Hoster stehen - der Fernseher wartete vergeblich.
+pruefe("Tote Verbindungen zum Hoster halten ffmpeg nicht fest",
+  at("-rw_timeout") === "6000000" && at("-http_persistent") === "0" && Number(at("-seg_max_retry")) > 0
+  && at("-reconnect") === "1" && args.indexOf("-rw_timeout") < args.indexOf("-i"));
+
+// Stillstand-Sicherung: rechnet ffmpeg kein Bild mehr, neu ab dem
+// gewuenschten Stueck - aber nicht, wenn er nur langsam ist (andere Karte),
+// und nicht beim Anlauf ohne ein einziges Bild.
+{
+  const { Hochrechner } = require("../src/hochrechner-dienst");
+  const h = new Hochrechner({ ordner: "x", zugang: () => "" });
+  let neu = [];
+  h.laufStarten = (_s, ab) => neu.push(ab);
+  h.stillstandPruefen({ lauf: { ab: 0, ende: false, bilder: 900, bilderAm: Date.now() - 9000 } }, 18);
+  const haengt = neu.join();
+  neu = [];
+  h.stillstandPruefen({ lauf: { ab: 0, ende: false, bilder: 900, bilderAm: Date.now() - 3000 } }, 18);
+  h.stillstandPruefen({ lauf: { ab: 40, ende: false, bilder: 0, bilderAm: Date.now() - 30000 } }, 40);
+  pruefe("Steht der Bildzaehler, startet ffmpeg ab dem gewuenschten Stueck neu - langsam oder im Anlauf nicht",
+    haengt === "18" && neu.length === 0, `${haengt} / ${neu.join()}`);
+  const dienst = fs.readFileSync(path.join(__dirname, "../src/hochrechner-dienst.js"), "utf8");
+  pruefe("Kein Grafikspeicher fuer libplacebo: andere Karte, einmal neu",
+    /GRAFIKSPEICHER_FEHLER = \/VK_ERROR_OUT_OF_DEVICE_MEMORY/.test(dienst)
+    && /gpuWaehlen\(this\.exe, \{ ausser: \[bisher\.vulkan\] \}\)/.test(dienst)
+    && /libplacebo=w=1920:h=1080:format=yuv420p/.test(dienst));
+}
 
 // Hersteller.
 pruefe("NVIDIA, AMD, Intel werden erkannt",

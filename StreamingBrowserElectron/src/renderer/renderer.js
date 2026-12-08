@@ -426,6 +426,58 @@ const youtubeInMediathek = document.querySelector("#youtubeInMediathek");
 const autoplayNextEpisode = document.querySelector("#autoplayNextEpisode");
 const fillerUeberspringen = document.querySelector("#fillerUeberspringen");
 const schlafmodus = document.querySelector("#schlafmodus");
+// Ton (8.12.2026: "ich will das man bei elfix sound einstellungen hat").
+const tonAngleichen = document.querySelector("#tonAngleichen");
+const tonNachtmodus = document.querySelector("#tonNachtmodus");
+const tonStart = document.querySelector("#tonStart");
+const tonBoost = document.querySelector("#tonBoost");
+const tonAusgabe = document.querySelector("#tonAusgabe");
+
+// Die Ausgabegeraete stehen unter ihrem Namen in den Einstellungen, nicht unter
+// ihrer Kennung: die Kennung ist je Fenster eine andere, der Player findet
+// das Geraet ueber den Namen wieder.
+async function tonGeraeteLaden() {
+  if (!tonAusgabe || !navigator.mediaDevices?.enumerateDevices) return;
+  let namen = [];
+  try {
+    namen = (await navigator.mediaDevices.enumerateDevices())
+      .filter((geraet) => geraet.kind === "audiooutput" && geraet.label
+        && geraet.deviceId !== "default" && geraet.deviceId !== "communications")
+      .map((geraet) => geraet.label);
+  } catch { namen = []; }
+  const gewaehlt = settings.ton?.ausgabe || "";
+  if (gewaehlt && !namen.includes(gewaehlt)) namen.push(gewaehlt);
+  tonAusgabe.replaceChildren(new Option("Windows-Standard", ""), ...[...new Set(namen)]
+    .map((name) => new Option(tonGeraeteName(name), name)));
+  tonAusgabe.value = gewaehlt;
+}
+
+// "Speakers (USB Audio Device) (1b3f:2008)" -> ohne die Hersteller-Kennung am Ende.
+function tonGeraeteName(name) {
+  return String(name).replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)\s*$/i, "");
+}
+
+function tonFormularFuellen() {
+  const ton = settings.ton || {};
+  if (tonAngleichen) tonAngleichen.checked = ton.angleichen !== false;
+  if (tonNachtmodus) tonNachtmodus.checked = ton.nachtmodus === true;
+  if (tonStart) tonStart.value = typeof ton.start === "number" ? String(ton.start) : "zuletzt";
+  if (tonBoost) tonBoost.value = String([125, 150, 200].includes(ton.boost) ? ton.boost : 100);
+  if (tonAusgabe && tonAusgabe.options.length <= 1) tonGeraeteLaden();
+  else if (tonAusgabe) tonAusgabe.value = ton.ausgabe || "";
+}
+
+function tonAuslesen() {
+  const bisher = settings.ton || {};
+  const start = tonStart ? tonStart.value : String(bisher.start ?? "zuletzt");
+  return {
+    angleichen: tonAngleichen ? tonAngleichen.checked : bisher.angleichen !== false,
+    nachtmodus: tonNachtmodus ? tonNachtmodus.checked : bisher.nachtmodus === true,
+    start: start === "zuletzt" ? "zuletzt" : Number(start),
+    boost: tonBoost ? Number(tonBoost.value) : (bisher.boost || 100),
+    ausgabe: tonAusgabe ? tonAusgabe.value : (bisher.ausgabe || "")
+  };
+}
 const introSkip = document.querySelector("#introSkip");
 const skipSegments = document.querySelector("#skipSegments");
 const videoUpscaling = document.querySelector("#videoUpscaling");
@@ -1438,6 +1490,17 @@ function bindEvents() {
   autoplayNextEpisode?.addEventListener("change", saveSettings);
   fillerUeberspringen?.addEventListener("change", saveSettings);
   schlafmodus?.addEventListener("change", saveSettings);
+  for (const feld of [tonAngleichen, tonNachtmodus, tonStart, tonBoost, tonAusgabe]) feld?.addEventListener("change", saveSettings);
+  document.querySelector("#tonGeraeteNeu")?.addEventListener("click", tonGeraeteLaden);
+  document.querySelector("#tonKlickToene")?.addEventListener("click", () => {
+    activateTab("appearance");
+    activateAppearanceSection("motion");
+    document.querySelector("#uiSounds")?.closest(".setting-row")?.scrollIntoView({ block: "center" });
+  });
+  document.querySelector("#tonMikrofon")?.addEventListener("click", async () => {
+    try { await api.openVoiceSettings?.(); }
+    catch (_) { showToast("Mikrofon-Einstellungen konnten nicht geöffnet werden."); }
+  });
   introSkip?.addEventListener("change", saveSettings);
   skipSegments?.addEventListener("change", saveSettings);
   videoUpscaling?.addEventListener("change", async () => {
@@ -1577,6 +1640,7 @@ function bindEvents() {
     }
     if (fillerUeberspringen) fillerUeberspringen.checked = settings.playback?.fillerUeberspringen === true;
     if (schlafmodus) schlafmodus.checked = settings.playback?.schlafmodus !== false;
+    tonFormularFuellen();
     if (videoUpscaling) videoUpscaling.checked = settings.playback?.videoUpscaling !== false;
     if (videoUpscalingMethod) videoUpscalingMethod.value = settings.playback?.videoUpscalingMethod || "auto";
     if (videoUpscalingResolution) videoUpscalingResolution.value = String([1440, 2160].includes(settings.playback?.videoUpscalingResolution) ? settings.playback.videoUpscalingResolution : "auto");
@@ -10073,6 +10137,7 @@ function renderSettings() {
   if (autoplayNextEpisode) autoplayNextEpisode.checked = settings.playback?.autoplayNextEpisode !== false;
   if (fillerUeberspringen) fillerUeberspringen.checked = settings.playback?.fillerUeberspringen === true;
   if (schlafmodus) schlafmodus.checked = settings.playback?.schlafmodus !== false;
+  tonFormularFuellen();
   if (introSkip) introSkip.checked = settings.playback?.introSkip !== false;
   if (skipSegments) skipSegments.checked = settings.playback?.skipSegments !== false;
   if (videoUpscaling) videoUpscaling.checked = settings.playback?.videoUpscaling !== false;
@@ -10353,6 +10418,7 @@ async function saveSettings(options = {}) {
   };
   settings.notifications = { newEpisodes: Boolean(notifyNewEpisodes?.checked) };
   settings.sprachsuche = { weckwort: sprachsucheWeckwort ? sprachsucheWeckwort.checked : settings.sprachsuche?.weckwort === true };
+  settings.ton = tonAuslesen();
   settings.playback = {
     pauseOnProviderSwitch: pauseOnProviderSwitch.checked,
     youtubeInMediathek: Boolean(youtubeInMediathek?.checked),
@@ -10672,6 +10738,7 @@ function activateTab(name) {
   document.querySelectorAll(".tab").forEach((tab) => tab.classList.toggle("is-active", tab.dataset.tab === name));
   document.querySelectorAll(".settings-page").forEach((page) => page.classList.toggle("is-active", page.dataset.page === name));
   document.querySelector(".settings-shell")?.classList.toggle("is-appearance-editor", name === "appearance");
+  if (name === "ton") tonGeraeteLaden();
   if (name === "appearance") activateAppearanceSection(appearanceEditorSection);
 }
 

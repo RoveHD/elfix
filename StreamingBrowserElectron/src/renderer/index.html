@@ -437,6 +437,7 @@
           <div class="settings-nav-section">Schauen</div>
           <button class="tab" data-tab="playback"><span>▷</span>Wiedergabe<small>Player, nächste Folge</small></button>
           <button class="tab" data-tab="bild"><span>◐</span>Bildqualität<small>Upscaling, Anime4K</small></button>
+          <button class="tab" data-tab="ton"><span>♪</span>Ton<small>Lautstärke, Ausgabe</small></button>
           <button class="tab" data-tab="youtube"><span>▶</span>YouTube<small>SponsorBlock, Dislikes</small></button>
           <div class="settings-nav-section">Oberfläche</div>
           <button class="tab is-active" data-tab="appearance"><span>◈</span>Aussehen<small>Design, Farben, Größe</small></button>
@@ -478,6 +479,7 @@
           <div class="settings-home-grid">
             <button class="settings-home-card" data-jump-tab="playback"><strong>▷ Wiedergabe</strong><span>Eigener Player, nächste Folge, Schlafmodus, Überspringen</span></button>
             <button class="settings-home-card" data-jump-tab="bild"><strong>◐ Bildqualität</strong><span>Upscaling mit Anime4K, FSR oder RTX Video</span></button>
+            <button class="settings-home-card" data-jump-tab="ton"><strong>♪ Ton</strong><span>Lautstärke angleichen, Nachtmodus, Ausgabegerät, Boost</span></button>
             <button class="settings-home-card" data-jump-tab="youtube"><strong>▶ YouTube</strong><span>SponsorBlock, Dislikes, YouTube in der Mediathek</span></button>
             <button class="settings-home-card" data-jump-tab="appearance"><strong>◈ Aussehen</strong><span>Design, Farben, Karten und Bewegungen</span></button>
             <button class="settings-home-card" data-jump-tab="homeSettings"><strong>⌂ Startseite</strong><span>Welche Reihen die Startseite zeigt</span></button>
@@ -880,6 +882,55 @@
               <summary>Mehr dazu</summary>
               <p>FSR 1 und Anime4K laufen auf AMD, Intel und NVIDIA; Anime4K braucht deutlich mehr Grafikleistung. RTX Video braucht eine NVIDIA-RTX-Karte. Bei eingeblendeten Untertiteln und im Mini-Player bleibt das Originalbild. Für den Fernseher rechnet der PC unter <strong>Geräte & TV</strong> hoch.</p>
             </details>
+          </section>
+        </div>
+
+        <div class="settings-page" data-page="ton">
+          <div class="settings-head">
+            <div>
+              <h3>Ton</h3>
+              <p>Wie der ELFIX-Player klingt und wo der Ton herauskommt.</p>
+            </div>
+          </div>
+          <section class="settings-group">
+            <div class="settings-group-head"><h4>Lautstärke</h4></div>
+            <div class="settings-section-grid">
+              <label class="check setting-row"><input id="tonAngleichen" type="checkbox" checked><span><strong>Lautstärke angleichen</strong><small>Leise und laute Folgen klingen gleich laut – kein Nachregeln beim Hosterwechsel.</small></span></label>
+              <label class="check setting-row"><input id="tonNachtmodus" type="checkbox"><span><strong>Nachtmodus</strong><small>Dämpft laute Stellen und hebt leise Stimmen an.</small></span></label>
+              <label class="setting-row setting-feld"><span><strong>Lautstärke beim Start</strong><small>Mit welcher Lautstärke der Player aufgeht.</small></span>
+                <select id="tonStart">
+                  <option value="zuletzt">Wie zuletzt</option>
+                  <option value="25">25 %</option>
+                  <option value="50">50 %</option>
+                  <option value="75">75 %</option>
+                  <option value="100">100 %</option>
+                </select>
+              </label>
+              <label class="setting-row setting-feld"><span><strong>Ton-Boost</strong><small>Verstärkt leise Quellen über 100 % – ohne Übersteuern.</small></span>
+                <select id="tonBoost">
+                  <option value="100">Aus</option>
+                  <option value="125">125 %</option>
+                  <option value="150">150 %</option>
+                  <option value="200">200 %</option>
+                </select>
+              </label>
+            </div>
+          </section>
+          <section class="settings-group">
+            <div class="settings-group-head"><h4>Ausgabe</h4></div>
+            <div class="settings-section-grid">
+              <label class="setting-row setting-feld"><span><strong>Ausgabegerät</strong><small id="tonAusgabeHinweis">Kopfhörer, Boxen oder Fernseher – statt des Windows-Standards.</small></span>
+                <select id="tonAusgabe"><option value="">Windows-Standard</option></select>
+              </label>
+              <div class="setting-row"><span><strong>Geräteliste</strong><small>Neu angeschlossen? Dann einmal aktualisieren.</small></span><button type="button" class="soft-action" id="tonGeraeteNeu">Aktualisieren</button></div>
+            </div>
+          </section>
+          <section class="settings-group">
+            <div class="settings-group-head"><h4>Weitere Töne</h4></div>
+            <div class="settings-section-grid">
+              <div class="setting-row"><span><strong>Klick-Töne der Oberfläche</strong><small>Ein, aus und wie laut – unter Aussehen.</small></span><button type="button" class="soft-action" id="tonKlickToene">Öffnen</button></div>
+              <div class="setting-row"><span><strong>Mikrofon im Sprachchat</strong><small>Systemstandard oder ein bestimmtes Mikrofon.</small></span><button type="button" class="soft-action" id="tonMikrofon">Einstellen</button></div>
+            </div>
           </section>
         </div>
 

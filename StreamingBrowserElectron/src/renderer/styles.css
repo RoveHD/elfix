@@ -9301,3 +9301,78 @@ button:focus-visible,
 .settings-modal div[hidden] {
   display: none !important;
 }
+
+/* Eingeklappte Leiste im Dezember (8.12.2026: "einklappen sieht verbuggt aus").
+   Die Saison-Regel fuer den Rueckblick gab der Jahreszahl wieder Farbe - sie
+   stand als "20" da, machte den Eintrag 71 statt 47 Pixel breit und zog die
+   ganze Gruppe mit: auch der Balken von "Startseite" ragte ueber den Rand.
+   Eingeklappt ist die Marke deshalb ein Punkt am Zeichen, der keinen Platz
+   belegt - fuer Neue Folgen genauso wie fuer den Rueckblick. */
+.app-shell.sidebar-collapsed .home-side-link {
+  position: relative;
+  min-width: 0;
+}
+
+.app-shell.sidebar-collapsed .home-side-link .side-badge,
+.app-shell.sidebar-collapsed .home-side-link.is-saison .side-badge {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 8px;
+  height: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border-radius: 50%;
+  overflow: hidden;
+  color: transparent;
+  font-size: 0;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--bg-app);
+}
+
+.app-shell.sidebar-collapsed .home-side-link.is-saison .side-badge {
+  background: #fff;
+}
+
+/* Breite Fenster nutzen (8.12.2026: "mach die settings das sie den Platz
+   nutzen rechts"). Die Gruppen stehen in einem Raster mit Spalten von
+   mindestens 520 Pixeln - auf einem breiten Bildschirm zwei nebeneinander, auf
+   einem schmalen wie bisher eine. Kein mehrspaltiger Textfluss: die Seite ist
+   selbst der Scrollbereich mit fester Hoehe, Spalten liefen dort seitwaerts
+   aus dem Bild. */
+.settings-modal .settings-page.is-active:not([data-page="appearance"]):not([data-page="providers"]):not([data-page="settingsHome"]):not([data-page="data"]) {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(520px, 100%), 1fr));
+  align-items: start;
+  align-content: start;
+  column-gap: 18px;
+  max-width: 1500px;
+}
+
+.settings-modal .settings-page:not([data-page="appearance"]):not([data-page="providers"]) > .settings-head {
+  grid-column: 1 / -1;
+}
+
+/* Die Uebersicht ebenso breit wie der Rest. */
+.settings-modal .settings-page[data-page="settingsHome"] {
+  max-width: 1500px;
+}
+
+/* Eingabefelder neben einem Knopf (Raumcode, Geraeteschluessel) sahen grau
+   und fremd aus - die globale Feldregel gilt nur fuer label input. */
+.settings-modal .room-add input {
+  min-height: 38px;
+  border: 0;
+  border-radius: var(--input-radius);
+  padding: 8px 12px;
+  color: var(--text);
+  background: color-mix(in srgb, var(--bg-input), transparent 8%);
+  outline: 1px solid var(--border-color);
+  font: inherit;
+}
+
+.settings-modal .room-add input:focus {
+  outline-color: var(--focus);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus), transparent 76%);
+}

@@ -28,6 +28,11 @@ const AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHT
 const FFMPEG_DATEI = /^ffmpeg-n9\.1-latest-win64-gpl-shared-9\.1\.zip$/;
 const LEERLAUF_MS = 90 * 1000;
 const WARTEN_MS = 45 * 1000;
+// Lief ffmpeg schon und kommt so lange kein neues Stueck, haengt er: neu ab dem
+// gewuenschten Stueck. 8 s plus ~6 s Anlauf bleiben unter den 20 s, nach denen
+// der Fernseher aufgibt (gemessen: mit 12 s kam das Stueck nach 18,7 s).
+const STILLSTAND_MS = 8 * 1000;
+const GRAFIKSPEICHER_FEHLER = /VK_ERROR_OUT_OF_DEVICE_MEMORY|No slab to serve request|Failed mapping frame/;
 
 function ausfuehren(datei, argumente, zeitMs = 20000) {
   return new Promise((fertig) => {
@@ -101,12 +106,13 @@ async function ffmpegKann(exe) {
  * Bei NVIDIA wird die NVENC-Nummer ueber den Namen zugeordnet - beide
  * Zaehlungen sind unabhaengig.
  */
-async function gpuWaehlen(exe) {
+async function gpuWaehlen(exe, { ausser = [] } = {}) {
   const vk = await ausfuehren(exe, ["-hide_banner", "-v", "verbose", "-init_hw_device", "vulkan=vk:0",
     "-f", "lavfi", "-i", "nullsrc", "-frames", "1", "-f", "null", "-"]);
   const karten = [...vk.text.matchAll(/^\[Vulkan[^\]]*\]\s+(\d+): (.+?) \((discrete|integrated|virtual|cpu|other)\)/gm)]
     .map((t) => ({ vulkan: t[1], name: t[2], art: t[3], hersteller: regeln.hersteller(t[2]) }))
-    .filter((k) => k.art === "discrete" || k.art === "integrated");
+    .filter((k) => k.art === "discrete" || k.art === "integrated")
+    .filter((k) => !ausser.includes(k.vulkan));
   if (!karten.length) return null;
   // Dediziert vor eingebaut; bei mehreren dedizierten zaehlt die Reihenfolge
   // von Vulkan (die staerkste steht bei NVIDIA vorn, siehe Messung 7.12.2026).
@@ -120,9 +126,14 @@ async function gpuWaehlen(exe) {
       if (treffer) nvenc = Number(treffer[1]);
     }
     for (const encoder of [regeln.ENCODER_JE_HERSTELLER[karte.hersteller], "hevc_vulkan"].filter(Boolean)) {
+      // Mit libplacebo, wie im echten Lauf: am 8.12.2026 kodierte die RTX 4070
+      // einwandfrei, aber libplacebo bekam dort keinen Speicher mehr
+      // (VK_ERROR_OUT_OF_DEVICE_MEMORY im kleinen gemeinsamen Bereich) - die
+      // RTX 3050 daneben ging.
       const probe = await ausfuehren(exe, ["-hide_banner", "-loglevel", "error", "-init_hw_device", `vulkan=vk:${karte.vulkan}`,
+        "-filter_hw_device", "vk",
         "-f", "lavfi", "-i", "testsrc2=s=1280x720:r=24", "-frames:v", "24",
-        ...(encoder === "hevc_vulkan" ? ["-vf", "format=nv12,hwupload", "-filter_hw_device", "vk"] : []),
+        "-vf", encoder === "hevc_vulkan" ? "libplacebo=w=1920:h=1080:format=nv12,hwupload" : "libplacebo=w=1920:h=1080:format=yuv420p",
         ...regeln.encoderArgumente(encoder, { gpu: nvenc, bitrate: "4M", gop: 24 }), "-f", "null", "-"], 30000);
       if (!probe.fehler) return { name: karte.name, hersteller: karte.hersteller, vulkan: karte.vulkan, nvenc, encoder };
     }
@@ -373,12 +384,24 @@ class Hochrechner {
       agent: AGENT, ab, ziel: sitzung.ziel, shaderDatei: sitzung.shaderDatei, ordner: sitzung.ordner,
       gpu: this.gpu.nvenc, vulkan: this.gpu.vulkan, encoder: this.gpu.encoder });
     const prozess = spawn(this.exe, argumente, { windowsHide: true });
-    const lauf = { ab, prozess, fehler: "", ende: false };
+    const lauf = { ab, prozess, fehler: "", ende: false, bilder: 0, bilderAm: Date.now() };
     prozess.stderr.on("data", (teil) => { lauf.fehler = `${lauf.fehler}${teil}`.slice(-2000); });
-    prozess.stdout.on("data", () => {});
+    // -progress meldet alle 2 s den Bildzaehler - auch wenn er steht. Er ist
+    // das Lebenszeichen: ein langsamer ffmpeg zaehlt weiter, ein haengender nicht.
+    prozess.stdout.on("data", (teil) => {
+      const zaehler = /frame=(\d+)/g;
+      let treffer, bilder = lauf.bilder;
+      while ((treffer = zaehler.exec(String(teil)))) bilder = Number(treffer[1]);
+      if (bilder > lauf.bilder) { lauf.bilder = bilder; lauf.bilderAm = Date.now(); }
+    });
     prozess.on("exit", (code) => {
       lauf.ende = true;
       lauf.code = code;
+      // Kein Grafikspeicher fuer libplacebo: eine andere Karte versuchen.
+      if (code && sitzung.lauf === lauf && GRAFIKSPEICHER_FEHLER.test(lauf.fehler)) {
+        lauf.grafikspeicher = true;
+        this.gpuAusweichen();
+      }
       if (code && sitzung.lauf === lauf) this.log(`[ELFIX HOCHRECHNER] ffmpeg endete mit ${code}: ${lauf.fehler.split("\n").slice(-3).join(" | ")}`);
     });
     sitzung.lauf = lauf;
@@ -405,8 +428,17 @@ class Hochrechner {
       const abgedeckt = lauf && !lauf.ende && nummer >= lauf.ab && nummer <= bis + regeln.NEUSTART_AB;
       if (!abgedeckt) this.laufStarten(sitzung, nummer);
       const beginn = Date.now();
+      let nochmal = false;
       while (!fs.existsSync(datei)) {
         if (Date.now() - beginn > WARTEN_MS) return this.senden(antwort, 503, { fehler: "Stueck nicht rechtzeitig fertig" });
+        this.stillstandPruefen(sitzung, nummer);
+        if (sitzung.lauf?.ende && !fs.existsSync(datei) && sitzung.lauf.grafikspeicher && !nochmal) {
+          // Einmal neu auf der anderen Karte, statt dem Fernseher einen Fehler zu schicken.
+          nochmal = true;
+          await this.gpuWechsel;
+          this.laufStarten(sitzung, nummer);
+          continue;
+        }
         if (sitzung.lauf?.ende && !fs.existsSync(datei)) {
           return this.senden(antwort, 502, { fehler: `ffmpeg: ${sitzung.lauf.fehler.split("\n").slice(-2).join(" ")}` });
         }
@@ -417,6 +449,45 @@ class Hochrechner {
     antwort.writeHead(200, { "content-type": "video/mp2t", "content-length": groesse, "cache-control": "no-store" });
     fs.createReadStream(datei).pipe(antwort);
   }
+
+  /*
+   * Eine andere Grafikkarte waehlen, wenn libplacebo auf der jetzigen keinen
+   * Speicher bekommt. Laeuft nur einmal gleichzeitig; findet sich keine,
+   * bleibt es bei der bisherigen (vielleicht ist der Engpass bald vorbei).
+   */
+  gpuAusweichen() {
+    if (this.gpuWechsel || !this.gpu) return this.gpuWechsel;
+    const bisher = this.gpu;
+    this.gpuWechsel = gpuWaehlen(this.exe, { ausser: [bisher.vulkan] }).then((neu) => {
+      if (neu) {
+        this.log(`[ELFIX HOCHRECHNER] ${bisher.name}: kein Grafikspeicher fuer libplacebo - weiter mit ${neu.name}`);
+        this.gpu = neu;
+      } else {
+        this.log(`[ELFIX HOCHRECHNER] ${bisher.name}: kein Grafikspeicher fuer libplacebo, keine andere Karte`);
+      }
+      return neu;
+    }).catch(() => null).finally(() => { this.gpuWechsel = null; });
+    return this.gpuWechsel;
+  }
+
+  /*
+   * Die zweite Sicherung neben -rw_timeout (8.12.2026): ffmpeg blieb nach
+   * einigen Stuecken stumm stehen - 0 % CPU, keine Meldung -, und der
+   * Fernseher wartete vergeblich. Hat der laufende ffmpeg schon Bilder
+   * gerechnet und zaehlt seit STILLSTAND_MS kein weiteres, wird er ab dem
+   * gewuenschten Stueck neu gestartet. Gemessen wird am Bildzaehler, nicht an
+   * fertigen Stuecken: eine langsamere Karte (RTX 3050) braucht laenger je
+   * Stueck und wurde sonst faelschlich neu gestartet. Ein Anlauf ohne ein
+   * einziges Bild zaehlt nicht.
+   */
+  stillstandPruefen(sitzung, nummer) {
+    const lauf = sitzung.lauf;
+    if (!lauf || lauf.ende || lauf.bilder === 0) return;
+    if (Date.now() - lauf.bilderAm < STILLSTAND_MS) return;
+    this.log(`[ELFIX HOCHRECHNER] ffmpeg rechnet seit ${Math.round((Date.now() - lauf.bilderAm) / 1000)} s kein Bild (bei ${lauf.bilder}) - neu ab ${nummer}`);
+    this.laufStarten(sitzung, nummer);
+  }
+
 
   sitzungBeenden(id) {
     const sitzung = this.sitzungen.get(id);
