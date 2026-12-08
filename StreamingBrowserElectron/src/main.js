@@ -594,10 +594,8 @@ function fensterAusDemHintergrund() {
   }
   if (!hauptfensterBereit) return;
   if (mainWindow.isMinimized()) mainWindow.restore();
-  if (!mainWindow.isVisible()) {
-    if (!mainWindow.isMaximized()) mainWindow.maximize();
-    mainWindow.show();
-  }
+  // Ueber hauptfensterZeigen(): dort sitzt das Tor, und nur dort wird maximiert.
+  if (!mainWindow.isVisible()) hauptfensterZeigen();
   mainWindow.focus();
   if (settings.sprachsuche?.weckwort === true) sprachsucheHolen().starten("weckwort").catch(() => {});
   if (!hintergrundErwuenscht()) hintergrundSymbolEntfernen();
@@ -3993,8 +3991,13 @@ function getProviderView(provider) {
     }
 
     // Auf einer freien Seite (Google) oeffnet ein Link mit neuem Fenster einfach
-    // in derselben Ansicht - wie ein Klick auf ein Suchergebnis.
-    if (istFreierAnbieter(provider) || isAllowedNewWindowTarget(url, provider)) {
+    // in derselben Ansicht - wie ein Klick auf ein Suchergebnis. Nur was die
+    // Filterlisten als Werbung kennen, bleibt zu (wenn der Blocker an ist).
+    if (istFreierAnbieter(provider)) {
+      if (!shouldCancelNavigation(url, provider, false)) view.webContents.loadURL(url);
+      return { action: "deny" };
+    }
+    if (isAllowedNewWindowTarget(url, provider)) {
       view.webContents.loadURL(url);
     } else {
       logBlockedUrl(url, provider, "popup:block", "popup");

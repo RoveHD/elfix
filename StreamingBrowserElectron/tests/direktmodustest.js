@@ -204,7 +204,7 @@ pruefe("Auf einer freien Seite gibt es keinen Direktbetrieb",
   /function direktModus\(adresse = ""\)[\s\S]{0,260}folgenadresse\.istFreieSeite\(adresse\)\) return false/.test(haupt));
 pruefe("Und kein Seitenschloss, kein Popup-Riegel, kein Tor-Beobachter - nur der Werbeblocker",
   /function shouldCancelNavigation[\s\S]{0,400}istFreierAnbieter\(provider\)[\s\S]{0,200}provider\.adblockEnabled === false/.test(haupt)
-  && /istFreierAnbieter\(provider\) \|\| isAllowedNewWindowTarget\(url, provider\)/.test(haupt)
+  && /if \(istFreierAnbieter\(provider\)\) \{\s*if \(!shouldCancelNavigation\(url, provider, false\)\) view\.webContents\.loadURL\(url\);/.test(haupt)
   && /direktModus\(provider\.startUrl \|\| ""\) \|\| istFreierAnbieter\(provider\)/.test(haupt));
 pruefe("Auf Google sind Zurueck, Vor und Neu laden da",
   oberflaeche.includes("&& !aufYoutubeSeite() && !frei;"));

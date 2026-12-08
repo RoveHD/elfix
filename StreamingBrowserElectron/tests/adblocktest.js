@@ -110,6 +110,8 @@ const FILMO = { id: "filmo", name: "Filmo", startUrl: "https://filmo.co/", enabl
     "function isChallengeOrVerificationUrl",
     "function nutztSerienPlattform",
     "function isStoProviderLike",
+    "function istFreierAnbieter",
+    "function isFilmoProvider",
     "function isAniWorldProvider",
     "function isAniWorldHost",
     "function isStoHost",

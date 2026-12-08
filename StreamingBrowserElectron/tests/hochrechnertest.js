@@ -106,8 +106,14 @@ pruefe("Kein ffmpeg ueberlebt die App", /hochrechner\?\.ausschalten\(\)/.test(ma
 // Von Haus aus an (2.0.93); nur eine eigene Wahl haelt ihn aus - das false
 // frueherer Fassungen zaehlt nicht als Wahl.
 pruefe("Hochrechner von Haus aus an, eigene Wahl bleibt",
-  /return \{ enabled: gewaehlt \? quelle\.enabled === true : true, gewaehlt \};/.test(main)
-  && /settings\.hochrechner = \{ enabled: Boolean\(an\), gewaehlt: true \};/.test(main));
+  /return \{ enabled: gewaehlt \? quelle\.enabled === true : true, gewaehlt, hintergrund: quelle\.hintergrund !== false \};/.test(main)
+  && /settings\.hochrechner = \{ \.\.\.\(settings\.hochrechner \|\| \{\}\), enabled: Boolean\(an\), gewaehlt: true \};/.test(main));
+// Weiterarbeiten bei geschlossenem Fenster (2.0.94): nur mit Hochrechner und
+// Schluessel, Autostart nur in der installierten Fassung.
+pruefe("Hochrechner arbeitet im Infobereich weiter",
+  /mainWindow\.on\("close", \(ereignis\) => \{\s*if \(elfixBeenden \|\| !hintergrundErwuenscht\(\)\) return;/.test(main)
+  && /function hintergrundAutostartAbgleichen\(\) \{\s*if \(!app\.isPackaged/.test(main)
+  && /app\.isPackaged && !app\.requestSingleInstanceLock\(\)/.test(main));
 const dienst = fs.readFileSync(path.join(__dirname, "../src/hochrechner-dienst.js"), "utf8");
 pruefe("ffmpeg wird gegen die SHA-256 von GitHub geprueft", /Pruefsumme von ffmpeg stimmt nicht/.test(dienst));
 pruefe("Firewall-Freigabe eng: Programm, Ports, privat, Subnetz",

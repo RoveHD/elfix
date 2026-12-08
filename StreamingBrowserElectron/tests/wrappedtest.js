@@ -376,7 +376,7 @@ pruefe("Startseite und Seitenleiste fragen dafuer nur einmal",
     .test(RENDERER),
   "im Dezember waren das sonst zwei volle Auswertungen je Aufbau der Startseite");
 pruefe("Die Suche in den Einstellungen findet sie",
-  /\["home", "Statistik in der Seitenleiste"/.test(RENDERER));
+  /\["homeSettings", "Statistik in der Seitenleiste"/.test(RENDERER));
 
 pruefe("Das Archiv sitzt auf der Statistikseite",
   /<div class="wrapped-archiv is-hidden" id="wrappedArchiv">/.test(HTML)

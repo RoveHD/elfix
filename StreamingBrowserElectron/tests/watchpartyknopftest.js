@@ -108,6 +108,7 @@ function ansicht(url, titel = "") {
     spielerLage: null,
     settings: { playback: { direktModus: true } },
     aufYoutubeSeite: () => false,
+    aufFreierSeite: () => false,
     renderYoutubePartyBanner: () => {},
     document: { querySelector: knopf }
   });

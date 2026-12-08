@@ -3,6 +3,19 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.0.95 — 8. Dezember 2026
+
+Enthält alles aus 2.0.94 – die Fassung wurde nie veröffentlicht, weil acht
+Prüfungen am Build-Server scheiterten. Dazu:
+
+- Freie Seiten wie Google mit eingeschaltetem Werbeblocker: Pop-ups, die die
+  Filterlisten als Werbung kennen, bleiben gesperrt; alle anderen Links öffnen
+  im selben Tab.
+- Das Fenster kommt aus dem Infobereich über denselben Weg zurück wie beim
+  Start (Updatetor), statt an ihm vorbei.
+- Einstellungen: Die Hinweise zum Zwischenspeicher und zum Autoplay nennen
+  wieder, was bleibt.
+
 ## 2.0.94 — 8. Dezember 2026
 
 - **Einstellungen aufgeräumt – am PC, auf dem Handy und am Fernseher:**

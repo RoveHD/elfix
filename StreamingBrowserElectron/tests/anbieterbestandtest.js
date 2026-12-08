@@ -36,6 +36,9 @@ function buehne() {
     providerViews: new Map(), providerViewRecords: new WeakMap(), webContentsProvider: new Map(), activeProviderId: "custom", activeView: null,
     providers: [anbieter("custom", "old.example"), anbieter("other", "other.example")], favorites: [],
     startMediaProgressPolling() {}, syncViewMediaProgress() {}, logBlockedUrl() {},
+    // Hier geht es um Anbieter-Datensaetze, nicht um freie Seiten wie Google:
+    // die Beispieladressen stehen fuer Streaming-Anbieter.
+    istFreierAnbieter: () => false,
     settings: { adblock: { enabled: true, blockPopups: true, blockRedirects: false, whitelist: [] } },
     ipcMain: { handle: (name, handler) => handlers.set(name, handler) },
     saveProviders() {}, saveFavorites() {}, sendActiveState() {}, mainWindow: {},
