@@ -106,6 +106,7 @@ contextBridge.exposeInMainWorld("elfixSpieler", {
   aufUpscaling: (rueckruf) => ipcRenderer.on("spieler:upscaling", (_ereignis, an, methode, aufloesung) => rueckruf(an, methode, aufloesung)),
   upscalingStatus: (id, status) => ipcRenderer.send("spieler:upscaling-status", id, status),
   upscalingSetzen: (id, an, aufloesung) => ipcRenderer.invoke("spieler:upscaling-setzen", id, an, aufloesung),
+  hochrechnerQuelle: (id, bild) => ipcRenderer.invoke("spieler:hochrechner-quelle", id, bild),
   rtxBild: (id, bild) => ipcRenderer.invoke("spieler:rtx-bild", id, bild),
   rtxStop: id => ipcRenderer.send("spieler:rtx-stop", id),
   /**

@@ -188,7 +188,22 @@ pruefe("Dunkle Linien: aji schnell und fast verlustfrei, danach libplacebo + NVE
   && dunkel.stuecke.includes("hevc_nvenc") && dunkel.stuecke.includes("expr:gte(t,n_forced*4)") && !dunkel.stuecke.includes("copy"));
 pruefe("Dienst: AnimeJaNai mit Pruefsumme, Probelauf und Rueckfall auf Anime4K",
   /Pruefsumme von \$\{name\} stimmt nicht/.test(dienst) && /ajiProbe\(exe, ffmpegExe, ordner, umgebung\)/.test(dienst)
-  && /weiter mit Anime4K/.test(dienst) && /verfahrenAktiv\(\) === "animejanai"/.test(dienst));
+  && /weiter mit Anime4K/.test(dienst) && /w\.verfahren === "animejanai" && this\.aji/.test(dienst));
+// AnimeJaNai im eigenen Player: lokaler Ausweis nur ueber die Schleife,
+// Firewall nur fuer den Fernseher, Sitzung endet mit der Folge.
+pruefe("Lokaler Ausweis gilt nur von 127.0.0.1/::1",
+  /this\.lokalZugang = crypto\.randomBytes\(24\)/.test(dienst)
+  && /const lokal = schleife && regeln\.zugangPruefen\(this\.lokalZugang/.test(dienst));
+pruefe("Firewall-Frage nur, wenn der Fernseher bedient wird",
+  /hochrechner\.programm = fernseher && app\.isPackaged \? process\.execPath : ""/.test(main)
+  && /async freigabePruefen\(fortschritt = \(\) => \{\}\) \{\s*if \(!this\.programm/.test(dienst));
+pruefe("Player-Strom: eigene Wahl je Sitzung, Ausweis nur fuer 127.0.0.1, Ende mit dem Player",
+  /ipcMain\.handle\("spieler:hochrechner-quelle"/.test(main) && /wahl: \{ verfahren: "animejanai"/.test(main)
+  && /spielerHochrechnerAdresse\(request\?\.url\)/.test(main) && /spielerRtxStop\(\);\s*spielerHochrechnerBeenden\(\);/.test(main));
+const spielerSkript = fs.readFileSync(path.join(__dirname, "../src/renderer/spieler.js"), "utf8");
+pruefe("Player: Hochrechner-Strom ohne Anker ab der Stelle, sonst Anime4K",
+  /if \(absolut\) \{\s*tonspurWaehlen\(instanz, fassungWahl\.value\);\s*anker\.beenden\(true\);/.test(spielerSkript)
+  && /function hochrechnerRueckfall\(grund\) \{\s*auftrag\.videoUpscalingMethod = "anime4k";/.test(spielerSkript));
 pruefe("Einstellung: Verfahren und Stufe ueberstehen das Speichern",
   /verfahren: quelle\.verfahren === "animejanai" \? "animejanai" : "anime4k"/.test(main)
   && /ipcMain\.handle\("hochrechner:verfahren"/.test(main));

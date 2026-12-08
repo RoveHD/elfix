@@ -56,6 +56,7 @@ const { Geraeteabgleich, SITZUNG_PRAEFIX } = require("./geraete");
 const geraeteSchluessel = require("./geraete-schluessel");
 const geraeteStand = require("./geraete-stand");
 const { Hochrechner } = require("./hochrechner-dienst");
+const hochrechnerRegeln = require("./hochrechner");
 // Die beste Bildstufe beim Hoster. Eigenes Modul, damit die Auswahl gegen
 // nachgebaute Stufenlisten pruefbar bleibt statt nur als Zeichenkette zu reisen.
 const voeQualitaet = require("./voe-qualitaet");
@@ -3240,6 +3241,10 @@ ipcMain.handle("settings:save", (_event, nextSettings) => {
   const neueRaeume = Array.isArray(settings.watchparty?.rooms) ? settings.watchparty.rooms : [];
   if (watchpartyRaeumeLokalSetzen(alteRaeume, neueRaeume)) saveWatchpartyLocal();
   saveSettings();
+  // AnimeJaNai im eigenen Player braucht den Hochrechner - an- oder abschalten.
+  if (altesUpscaling !== `${settings.playback?.videoUpscaling}:${settings.playback?.videoUpscalingMethod}:${settings.playback?.videoUpscalingResolution}:${settings.playback?.rtxVideoLicense}`) {
+    syncHochrechner();
+  }
   // Wer den Schalter mitten im Video umlegt, soll nicht bis zum naechsten
   // warten muessen - weder auf das Ende noch auf den Anfang des Ueberspringens.
   if (activeView) {
@@ -3252,6 +3257,7 @@ ipcMain.handle("settings:save", (_event, nextSettings) => {
     if (altesUpscaling !== `${settings.playback?.videoUpscaling}:${settings.playback?.videoUpscalingMethod}:${settings.playback?.videoUpscalingResolution}:${settings.playback?.rtxVideoLicense}`) {
       spielerRtxStop();
     }
+    if (!desktopAnimeJaNai()) spielerHochrechnerBeenden();
     spielerView.webContents.send("spieler:upscaling", spielerUpscalingAktiv(), spielerUpscalingVerfahren(), settings.playback?.videoUpscalingResolution);
     // Die naechste Folge steht schon fest - mit dem Filler-Schalter aendert
     // sie sich, und zwar fuer genau die Folge, die gerade laeuft.
@@ -8371,9 +8377,15 @@ function hochrechnerMelden(text = "") {
   return status;
 }
 
+/** Der eigene Player will AnimeJaNai - dafuer laeuft der Hochrechner auch ohne Fernseher. */
+function desktopAnimeJaNai() {
+  return settings.playback?.videoUpscaling === true && settings.playback?.videoUpscalingMethod === "animejanai";
+}
+
 function syncHochrechner() {
   hochrechnerLauf = hochrechnerLauf.then(async () => {
-    const soll = settings.hochrechner?.enabled === true && Boolean(hochrechnerZugang());
+    const fernseher = settings.hochrechner?.enabled === true && Boolean(hochrechnerZugang());
+    const soll = fernseher || desktopAnimeJaNai();
     hintergrundAutostartAbgleichen();
     if (!soll) {
       if (hochrechner) await hochrechner.ausschalten();
@@ -8382,11 +8394,19 @@ function syncHochrechner() {
     }
     if (!hochrechner) {
       hochrechner = new Hochrechner({ ordner: HOCHRECHNER_DIR, zugang: hochrechnerZugang,
-        log: (text) => console.log(text), programm: app.isPackaged ? process.execPath : "" });
+        log: (text) => console.log(text), programm: "" });
+    }
+    // Nach der Firewall fragt nur, wer den Fernseher bedient.
+    hochrechner.programm = fernseher && app.isPackaged ? process.execPath : "";
+    if (desktopAnimeJaNai()) {
+      // Im Hintergrund vorbereiten, damit die erste Folge nicht auf den Download wartet.
+      hochrechnerLauf.then(() => hochrechner?.status().zustand === "bereit"
+        && hochrechner.ajiVorbereiten((text) => hochrechnerMelden(text)).then(() => hochrechnerMelden())).catch(() => {});
     }
     const verfahren = { verfahren: settings.hochrechner?.verfahren, stufe: settings.hochrechner?.stufe,
       linien: settings.hochrechner?.linien !== false };
     if (hochrechner.status().zustand === "bereit") {
+      await hochrechner.freigabePruefen((text) => hochrechnerMelden(text));
       await hochrechner.verfahrenSetzen(verfahren, (text) => hochrechnerMelden(text));
       hochrechnerMelden();
       return;
@@ -8397,6 +8417,66 @@ function syncHochrechner() {
   }).catch((fehler) => console.warn("[ELFIX HOCHRECHNER]", fehler?.message || fehler));
   return hochrechnerLauf;
 }
+
+/*
+ * AnimeJaNai im eigenen Player (8.12.2026: "ich mein nicht nur bei Fernseher,
+ * auch bei Desktop"). Der Player bekommt den fertigen Strom des Hochrechners
+ * von 127.0.0.1 - dieselbe Kette wie fuer den Fernseher, dieselben Sekunden wie
+ * die Quelle (Fortschritt und Watchparty rechnen unveraendert). Eine Sitzung je
+ * Player; sie endet mit der Folge, sonst rechnet die Karte fuer niemanden weiter.
+ */
+let spielerHochrechner = null;
+const SPIELER_HOCHRECHNER_FRIST_MS = 30 * 1000;
+
+function spielerHochrechnerAdresse(url) {
+  try {
+    const adresse = new URL(String(url || ""));
+    return adresse.protocol === "http:" && adresse.hostname === "127.0.0.1"
+      && Number(adresse.port) === hochrechnerRegeln.PORT && adresse.pathname.startsWith("/s/");
+  } catch {
+    return false;
+  }
+}
+
+function spielerHochrechnerBeenden() {
+  const vorher = spielerHochrechner;
+  spielerHochrechner = null;
+  if (vorher?.id) hochrechner?.sitzungBeenden(vorher.id);
+}
+
+ipcMain.handle("spieler:hochrechner-quelle", async (ereignis, id, bild = {}) => {
+  if (!vomSpieler(ereignis) || !spielerLauf || id !== spielerLauf.id) return { ok: false, grund: "alt" };
+  if (!desktopAnimeJaNai() || spielerUpscalingVerfahren() !== "animejanai") return { ok: false, grund: "aus" };
+  const lauf = spielerLauf;
+  spielerHochrechnerBeenden();
+  await syncHochrechner();
+  if (!hochrechner || hochrechner.status().zustand !== "bereit") {
+    return { ok: false, grund: hochrechner?.status().grund || "Hochrechner nicht bereit" };
+  }
+  const eintrag = (lauf.hosterliste || []).find((h) => h.adresse === lauf.link) || {};
+  const auftrag = hochrechner.sitzungAnlegen({ url: lauf.url, start: Number(lauf.startzeit) || 0,
+    bild: { breite: Number(bild.breite) || 3840, hoehe: Number(bild.hoehe) || 2160 },
+    fassung: String(eintrag.sprache || eintrag.spracheRoh || ""), titel: lauf.titel || lauf.url,
+    wahl: { verfahren: "animejanai", stufe: settings.hochrechner?.stufe, linien: settings.hochrechner?.linien !== false } });
+  let frist;
+  const antwort = await Promise.race([auftrag, new Promise((fertig) => {
+    frist = setTimeout(() => fertig(null), SPIELER_HOCHRECHNER_FRIST_MS);
+  })]).catch((fehler) => ({ fehler: String(fehler?.message || fehler) })).finally(() => clearTimeout(frist));
+  if (!antwort) {
+    // Zu spaet: die Sitzung, die vielleicht noch kommt, gleich wieder abraeumen.
+    auftrag.then((spaet) => spaet?.id && hochrechner?.sitzungBeenden(spaet.id)).catch(() => {});
+    return { ok: false, grund: "AnimeJaNai wird noch vorbereitet" };
+  }
+  if (antwort.fehler) return { ok: false, grund: antwort.fehler };
+  // Ohne AnimeJaNai (Karte, Download) rechnet der Player selbst mit Anime4K.
+  if (!String(antwort.verfahren || "").startsWith("AnimeJaNai") || spielerLauf !== lauf) {
+    hochrechner.sitzungBeenden(antwort.id);
+    return { ok: false, grund: spielerLauf !== lauf ? "alt" : (hochrechner.status().verfahrenGrund || hochrechner.ajiGrund || "AnimeJaNai nicht bereit") };
+  }
+  spielerHochrechner = { id: antwort.id, lauf };
+  return { ok: true, adresse: `http://127.0.0.1:${hochrechnerRegeln.PORT}${antwort.playlist}`,
+    quelle: antwort.quelle, ziel: antwort.ziel, verfahren: antwort.verfahren, stueck: hochrechnerRegeln.STUECK_S };
+});
 
 ipcMain.handle("hochrechner:status", () => hochrechnerMelden());
 ipcMain.handle("hochrechner:hintergrund", async (_event, an) => {
@@ -11778,8 +11858,17 @@ function spielerUpscalingAnimation() {
   spielerLauf.upscalingAnimation = animation;
   return animation;
 }
+/*
+ * "animejanai" (8.12.2026): der Player spielt den Strom des Hochrechners am
+ * selben Rechner. Nur fuer Anime - das Netz ist darauf trainiert; alles andere
+ * bekommt, was "Automatisch" dafuer naehme.
+ */
 function spielerUpscalingVerfahren() {
   const methode = settings.playback?.videoUpscalingMethod;
+  if (methode === "animejanai") {
+    if (spielerUpscalingAnimation()) return "animejanai";
+    return settings.playback?.rtxVideoLicense === "2024-02-23" ? "rtx" : "fsr1";
+  }
   if (methode !== "auto") return methode === "rtx" || methode === "anime4k" ? methode : "fsr1";
   if (spielerUpscalingAnimation()) return "anime4k";
   return settings.playback?.rtxVideoLicense === "2024-02-23" ? "rtx" : "fsr1";
@@ -11986,7 +12075,9 @@ function spielerSessionHolen() {
   spielerNetz.einrichten(spielerSession, browserSession || spielerSession, {
     onChallenge: spielerStreamChallenge,
     onResponse: spielerStreamAntwort,
-    requestHeaders: () => spielerKopfzeilen || {}
+    // Der Strom des eigenen Hochrechners: nur mit dem Ausweis dieses Prozesses.
+    requestHeaders: (request) => (hochrechner && spielerHochrechnerAdresse(request?.url)
+      ? { "x-elfix-zugang": hochrechner.lokalZugang } : spielerKopfzeilen || {})
   });
   dynexVideo.beobachten(spielerSession);
   spielerSession.webRequest.onBeforeSendHeaders((details, callback) => {
@@ -12576,6 +12667,7 @@ function direktSpielerSchliessen(grund = "") {
   spielerUpscalingStatus = null;
   videoUpscalingStandSenden();
   spielerRtxStop();
+  spielerHochrechnerBeenden();
   // Auch der Takt: sonst traegt die naechste Runde noch die Stelle der letzten
   // Folge, bis der erste neue Takt kommt.
   spielerTakt = { stelle: 0, laeuft: false, puffert: false, at: 0 };
@@ -18553,7 +18645,7 @@ function normalizeSettings(raw) {
       videoUpscaling: (raw?.playback?.videoUpscalingGewaehlt ?? settings?.playback?.videoUpscalingGewaehlt) === true
         ? raw?.playback?.videoUpscaling === true
         : true,
-      videoUpscalingMethod: ["auto", "rtx", "anime4k", "fsr1"].includes(raw?.playback?.videoUpscalingMethod) ? raw.playback.videoUpscalingMethod : "auto",
+      videoUpscalingMethod: ["auto", "rtx", "anime4k", "animejanai", "fsr1"].includes(raw?.playback?.videoUpscalingMethod) ? raw.playback.videoUpscalingMethod : "auto",
       // "auto" richtet sich im Player nach dem Monitor (1440p oder 4K).
       videoUpscalingResolution: [1440, 2160].includes(raw?.playback?.videoUpscalingResolution) ? raw.playback.videoUpscalingResolution : "auto",
       // NGX-VSR-Stufen 1 (niedrig) bis 4 (ultra); 2 war bisher fest eingestellt.

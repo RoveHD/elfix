@@ -3,6 +3,23 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.0.98 — 8. Dezember 2026
+
+- **AnimeJaNai jetzt auch im Player am PC.**
+  - Einstellungen › Bildqualität › Verfahren hat die neue Wahl „AnimeJaNai
+    V3.1 (Anime, NVIDIA)“.
+  - Der Hochrechner des PCs rechnet die Folge vor, der Player spielt das
+    fertige Bild in Monitorgröße (z. B. 1440p oder 4K). Stufe und dunkle
+    Linien kommen aus Geräte & TV › Hochrechner.
+  - Dafür braucht es keinen Fernseher und keinen Geräteabgleich, und Windows
+    fragt nicht nach der Firewall. Der Strom ist nur vom eigenen PC aus
+    erreichbar und mit einem eigenen Schlüssel je Start geschützt.
+  - Gemessen: Bild nach rund 10 Sekunden, nach dem Spulen nach rund 6.
+    Zeit, Fortschritt und Watchparty bleiben wie bei der Originalquelle.
+  - Ohne Anime nimmt der Player RTX Video oder FSR. Klappt AnimeJaNai nicht
+    oder bricht der Strom ab, läuft die Folge an derselben Stelle mit
+    Anime4K weiter.
+
 ## 2.0.97 — 8. Dezember 2026
 
 - **Hochrechner: AnimeJaNai V3.1 als Alternative zu Anime4K.**

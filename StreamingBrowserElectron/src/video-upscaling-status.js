@@ -2,9 +2,10 @@
 (function bereitstellen() {
   function text(stand) {
     if (stand?.zustand === "aus") return "Ausgeschaltet";
-    const namen = { rtx: "NVIDIA RTX Video", anime4k: "Anime4K" };
+    const namen = { rtx: "NVIDIA RTX Video", anime4k: "Anime4K", animejanai: "AnimeJaNai (vom Hochrechner)" };
     if (stand?.zustand === "aktiv") return `${namen[stand.verfahren] || "AMD FSR 1"} ist für das laufende Video aktiv.`;
     const gruende = {
+      "hochrechner-startet": "AnimeJaNai startet – der Hochrechner rechnet die ersten Sekunden.",
       "native-untertitel": "Originalbild – damit eingeblendete Untertitel sichtbar bleiben.",
       "bild-in-bild": "Originalbild im Mini-Player.",
       "fenster-verdeckt": "Upscaling pausiert, solange das Playerfenster verborgen ist.",

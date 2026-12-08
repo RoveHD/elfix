@@ -123,7 +123,8 @@ function medienAbruf(request, sitzung, zusaetzlicheKopfzeilen = {}) {
     // Zieldomain passenden Cookies ausschliesslich aus transportSitzung.
     delete headers.cookie;
     delete headers.cookie2;
-    for (const name of ["user-agent", "referer", "origin"]) {
+    // x-elfix-zugang: nur fuer den Strom des eigenen Hochrechners (127.0.0.1).
+    for (const name of ["user-agent", "referer", "origin", "x-elfix-zugang"]) {
       const wert = cfSession.header(zusaetzlicheKopfzeilen, name);
       if (wert) headers[name] = wert;
     }

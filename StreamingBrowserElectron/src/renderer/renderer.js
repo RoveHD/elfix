@@ -507,7 +507,7 @@ const rtxVideoQuality = document.querySelector("#rtxVideoQuality");
 function videoUpscalingAuswahlZeigen() {
   for (const id of ["#rtxVideoLicenseRow", "#rtxVideoQualityRow"]) {
     const row = document.querySelector(id);
-    if (row) row.hidden = !["rtx", "auto"].includes(videoUpscalingMethod?.value);
+    if (row) row.hidden = !["rtx", "auto", "animejanai"].includes(videoUpscalingMethod?.value);
   }
 }
 const videoUpscalingStatus = document.querySelector("#videoUpscalingStatus");

@@ -28,6 +28,7 @@
 const bruecke = window.elfixSpieler || {
   aufAuftrag() {}, aufNaechste() {}, aufMarke() {}, aufSteuern() {}, bereit() {}, autoplay() {}, schlussNachFolge() {}, stand() {},
   skipSegmente() {}, aufSkipEinstellung() {}, untertitelMerken() {}, upscalingSetzen() {},
+  hochrechnerQuelle() { return Promise.resolve({ ok: false, grund: "ohne Bruecke" }); },
   fehler() {}, schliessen() {}, vollbild() {}, miniStatus() {}, folgen() {}, wechseln() {}, hoster() {}, filler() { return Promise.resolve(null); },
   anbieterSeite() { return Promise.resolve("fehlgeschlagen"); },
   sprung() {}, takt() {}, aktion() {}, aufLeiste() {}, tempo() {}, aufTempo() {},
@@ -495,8 +496,8 @@ let auftrag = null;
 const upscalingHinweis = document.getElementById("upscalingHinweis");
 const upscalingKnopf = document.getElementById("upscalingKnopf");
 const upscalingZiel = new Wahl("upscalingZiel", "Upscaling-Ziel");
-const UPSCALING_NAMEN = { fsr1: "FSR 1", anime4k: "Anime4K", rtx: "RTX Video" };
-const upscalingVerfahren = methode => (methode === "rtx" || methode === "anime4k" ? methode : "fsr1");
+const UPSCALING_NAMEN = { fsr1: "FSR 1", anime4k: "Anime4K", rtx: "RTX Video", animejanai: "AnimeJaNai" };
+const upscalingVerfahren = methode => (["rtx", "anime4k", "animejanai"].includes(methode) ? methode : "fsr1");
 // "auto" oder eine feste Zielhoehe. Alles Unbekannte ist "auto".
 const upscalingWahl = wert => (Number(wert) === 2160 ? 2160 : Number(wert) === 1440 ? 1440 : "auto");
 /*
@@ -577,6 +578,7 @@ const videoUpscaler = {
     upscalingZeigen();
     const upscaler = { fsr1: fsrUpscaler, anime4k: anime4kUpscaler, rtx: rtxUpscaler };
     for (const eintrag of Object.values(upscaler)) eintrag?.setzeAktiv(false);
+    // AnimeJaNai rechnet kein Shader hier, sondern der Hochrechner (quelleStarten).
     if (an) upscaler[next]?.setzeAktiv(true, ziel);
     else upscalingMelden({ zustand: "aus", grund: "deaktiviert", verfahren: next }, next);
   },
@@ -592,7 +594,7 @@ async function upscalingSpeichern(an, aufloesung) {
   try {
     const antwort = await bruecke.upscalingSetzen(id, an, aufloesung);
     if (auftrag?.id !== id) return;
-    if (antwort?.ok) videoUpscaler.setzeAktiv(antwort.an === true, antwort.verfahren, antwort.aufloesung);
+    if (antwort?.ok) upscalingAnwenden(antwort.an === true, antwort.verfahren, antwort.aufloesung);
     else if (upscalingHinweis) {
       upscalingHinweis.hidden = false;
       upscalingHinweis.textContent = antwort?.grund === "rtx-lizenz"
@@ -625,6 +627,89 @@ for (const ereignis of ["loadedmetadata", "resize", "emptied"]) bild.addEventLis
 window.addEventListener("pagehide", () => videoUpscaler?.zerstoeren(), { once: true });
 /** Die Bibliothek fuer HLS, falls eine gebraucht wird. */
 let hls = null;
+
+/*
+ * AnimeJaNai im eigenen Player (8.12.2026). Der Hochrechner am selben Rechner
+ * rechnet die Folge (AnimeJaNai V3.1, auf Wunsch mit dunklen Linien) und der
+ * Player spielt dessen Strom statt der Quelle. Dessen Zeitstempel sind die der
+ * Quelle - Fortschritt, Watchparty und Spulen rechnen wie immer. Geht es nicht
+ * (keine passende Karte, Download laeuft noch, Hoster ohne VOE/Vidmoly), spielt
+ * die Quelle mit Anime4K.
+ */
+let hochrechnerStrom = false;
+
+function quelleOriginalStarten() {
+  hochrechnerStrom = false;
+  if (auftrag.typ === "hls") hlsStarten(auftrag.adresse);
+  else bild.src = auftrag.adresse;
+}
+
+function hochrechnerGewuenscht() {
+  return auftrag?.videoUpscaling === true && auftrag.videoUpscalingMethod === "animejanai"
+    && Boolean(auftrag.adresse) && !auftrag.laden && !auftrag.auswahl && Boolean(bruecke.hochrechnerQuelle);
+}
+
+async function quelleStarten() {
+  if (!hochrechnerGewuenscht()) { quelleOriginalStarten(); return; }
+  const generation = quellenGeneration;
+  const id = auftrag.id;
+  upscalingMelden({ zustand: "bereit", grund: "hochrechner-startet", verfahren: "animejanai" }, "animejanai");
+  if (upscalingHinweis) { upscalingHinweis.hidden = false; upscalingHinweis.textContent = "AnimeJaNai startet …"; }
+  const hoehe = upscalingZielHoehe;
+  let antwort = null;
+  try {
+    antwort = await bruecke.hochrechnerQuelle(id, { breite: Math.round(hoehe * 16 / 9), hoehe });
+  } catch (_) {
+    antwort = null;
+  }
+  if (generation !== quellenGeneration || auftrag?.id !== id) return;
+  if (antwort?.ok) {
+    hochrechnerStrom = true;
+    // Genau auf einer Stueckgrenze holte hls.js nach dem ersten Stueck noch das
+    // davor (der Ton beginnt 23 ms frueher als das Bild) - und der Hochrechner
+    // fing dafuer neu an: 20 statt 8 s bis zum Bild (gemessen 8.12.2026).
+    const stueck = Number(antwort.stueck) || 4;
+    const start = Number(auftrag.startzeit) || 0;
+    if (start > 0 && start % stueck < 0.3) auftrag.startzeit = start + 0.3;
+    hlsStarten(antwort.adresse, { absolut: true });
+    upscalingMelden({ zustand: "aktiv", verfahren: "animejanai", eingang: antwort.quelle, ausgang: antwort.ziel }, "animejanai");
+    if (upscalingHinweis) upscalingHinweis.title = antwort.verfahren || "AnimeJaNai";
+    return;
+  }
+  hochrechnerRueckfall(antwort?.grund);
+  quelleOriginalStarten();
+}
+
+/** Anime4K statt AnimeJaNai - fuer diese Folge, mit dem Grund im Hinweis. */
+function hochrechnerRueckfall(grund) {
+  auftrag.videoUpscalingMethod = "anime4k";
+  auftrag.hochrechnerAbgelehnt = true;
+  videoUpscaler?.setzeAktiv(auftrag.videoUpscaling === true, "anime4k", auftrag.videoUpscalingResolution);
+  if (upscalingHinweis && grund) upscalingHinweis.title = `AnimeJaNai: ${grund} – Anime4K statt dessen`;
+}
+
+/*
+ * Ein Wechsel von oder zu AnimeJaNai tauscht die Quelle - an derselben Stelle.
+ * In einer Runde nicht: dort gilt er ab der naechsten Folge, damit niemandem
+ * das Bild mitten in der gemeinsamen Wiedergabe neu startet.
+ */
+function upscalingAnwenden(an, methode, aufloesung) {
+  if (auftrag) {
+    auftrag.videoUpscaling = an === true;
+    auftrag.videoUpscalingMethod = upscalingVerfahren(methode);
+    auftrag.videoUpscalingResolution = upscalingWahl(aufloesung);
+  }
+  // Einmal abgelehnt (Karte, Download): bis zur naechsten Folge nicht bei jedem Speichern neu fragen.
+  const willStrom = an === true && upscalingVerfahren(methode) === "animejanai" && !auftrag?.hochrechnerAbgelehnt;
+  if (auftrag?.adresse && !auftrag.laden && !auftrag.auswahl && !inRunde && willStrom !== hochrechnerStrom) {
+    starten({ ...auftrag, startzeit: Number(bild.currentTime) || Number(auftrag.startzeit) || 0, vorladen: false });
+    return;
+  }
+  if (willStrom && hochrechnerStrom) return;
+  const ersatz = auftrag?.hochrechnerAbgelehnt && upscalingVerfahren(methode) === "animejanai" ? "anime4k" : methode;
+  if (auftrag) auftrag.videoUpscalingMethod = upscalingVerfahren(ersatz);
+  videoUpscaler?.setzeAktiv(an === true, ersatz, aufloesung);
+}
 /**
  * Die erste HLS-Probe legt den Ursprung der Medienzeit fest.
  *
@@ -3379,7 +3464,8 @@ function stufenSetzen(stufen) {
  * wenn ein Browser HLS nativ annimmt: nur hls.js gibt die Varianten an die
  * Auswahl weiter. Der native Weg ist der Rückfall ohne Media Source Extensions.
  */
-function hlsStarten(adresse) {
+function hlsStarten(adresse, optionen) {
+  const absolut = optionen?.absolut === true;
   // hls.js hat Vorrang. Selbst wenn eine Electron-Version HLS nativ annimmt,
   // legt sie ihre Varianten nicht offen; hls.js meldet sie dagegen im Manifest
   // und macht die Qualitätswahl erst möglich. Der native Pfad bleibt allein
@@ -3400,6 +3486,11 @@ function hlsStarten(adresse) {
     // Der erste gelesene Medienzeitstempel muss immer aus Fragment null
     // stammen. Sonst verschiebt ein Direkteinstieg die gesamte HLS-Zeitachse.
     autoStartLoad: false,
+    // Der Hochrechner haelt ein Stueck zurueck, bis es gerechnet ist - nach
+    // einem Sprung ~7 s. hls.js gibt sonst nach 10 s ohne erstes Byte auf.
+    ...(absolut ? { fragLoadPolicy: { default: { maxTimeToFirstByteMs: 30000, maxLoadTimeMs: 120000,
+      timeoutRetry: { maxNumRetry: 4, retryDelayMs: 0, maxRetryDelayMs: 0 },
+      errorRetry: { maxNumRetry: 6, retryDelayMs: 1000, maxRetryDelayMs: 8000 } } } } : {}),
     startPosition: 0,
     testBandwidth: false,
     // Grosszuegig puffern: die Auslieferung der Hoster ist unstet, und ein
@@ -3419,6 +3510,15 @@ function hlsStarten(adresse) {
     stufenSetzen(daten.levels || []);
     untertitelSetzen(daten.subtitleTracks || instanz.subtitleTracks || []);
     // Gleich die Spur der gewaehlten Fassung - bevor das erste Stueck laedt.
+    // Der Strom des Hochrechners traegt schon die Zeit der Quelle: kein Anker
+    // ueber Stueck null (das liesse ihn erst bei 0 und dann an der Stelle
+    // rechnen), sondern gleich ab der Stelle.
+    if (absolut) {
+      tonspurWaehlen(instanz, fassungWahl.value);
+      anker.beenden(true);
+      instanz.startLoad(Math.max(0, Number(auftrag?.startzeit) || 0));
+      return;
+    }
     tonspurWaehlen(instanz, fassungWahl.value);
     instanz.startLoad(0);
   });
@@ -3447,6 +3547,12 @@ function hlsStarten(adresse) {
     if (daten.type === Hls.ErrorTypes.MEDIA_ERROR && !gerettet.medium) {
       gerettet.medium = true;
       instanz.recoverMediaError();
+      return;
+    }
+    // Bricht der Strom des Hochrechners ab, spielt die Quelle an derselben Stelle weiter.
+    if (absolut && auftrag?.adresse) {
+      const stelle = Number(bild.currentTime) || Number(auftrag.startzeit) || 0;
+      starten({ ...auftrag, startzeit: stelle, vorladen: false, videoUpscalingMethod: "anime4k", hochrechnerAbgelehnt: true });
       return;
     }
     anker.beenden(false);
@@ -3632,8 +3738,7 @@ function starten(neuerAuftrag) {
     return;
   }
 
-  if (auftrag.typ === "hls") hlsStarten(auftrag.adresse);
-  else bild.src = auftrag.adresse;
+  quelleStarten();
 
   // Vorgeladen: die Quelle haengt am Video, die Liste bleibt offen. Gestartet
   // wird von Hand - oder gar nicht, wenn eine andere Folge gewaehlt wird.
@@ -3643,14 +3748,7 @@ function starten(neuerAuftrag) {
 }
 
 bruecke.aufAuftrag(starten);
-bruecke.aufUpscaling?.((an, methode, aufloesung) => {
-  if (auftrag) {
-    auftrag.videoUpscaling = an === true;
-    auftrag.videoUpscalingMethod = upscalingVerfahren(methode);
-    auftrag.videoUpscalingResolution = upscalingWahl(aufloesung);
-  }
-  videoUpscaler?.setzeAktiv(an === true, methode, aufloesung);
-});
+bruecke.aufUpscaling?.((an, methode, aufloesung) => upscalingAnwenden(an, methode, aufloesung));
 bruecke.aufNaechste((wert, folgentitel) => {
   naechsteSetzen(wert);
   // Der Name der Folge kommt mit derselben Nachricht - die Liste kennt beides.

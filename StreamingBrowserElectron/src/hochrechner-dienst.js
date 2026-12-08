@@ -336,6 +336,25 @@ class Hochrechner {
     this.aji = null;
     this.ajiGrund = "";
     this.ajiLaeuft = null;
+    // Fuer den eigenen Player am selben Rechner (8.12.2026: AnimeJaNai auch am
+    // Desktop): ein Ausweis, der nur in diesem Prozess lebt und nur ueber die
+    // Schleife gilt. Damit geht es auch ohne Geraeteabgleich.
+    this.lokalZugang = crypto.randomBytes(24).toString("hex");
+    this.freigabeGeprueft = false;
+  }
+
+  /*
+   * Die Firewall-Freigabe braucht nur der Fernseher. Laeuft der Dienst allein
+   * fuer den Player am Rechner, wird Windows nicht gefragt.
+   */
+  async freigabePruefen(fortschritt = () => {}) {
+    if (!this.programm || this.freigabeGeprueft || this.zustand !== "bereit") return;
+    this.freigabeGeprueft = true;
+    fortschritt("Frage Windows nach der Freigabe im Heimnetz …");
+    const frei = await firewallFreigeben(this.programm, this.ordner).catch(() => false);
+    // Ohne Freigabe laeuft der Dienst trotzdem - vielleicht ist die
+    // Firewall ohnehin aus. Der Hinweis sagt, woran es sonst liegt.
+    if (!frei) this.grund = "Windows-Firewall: keine Freigabe – der Fernseher erreicht den PC vermutlich nicht.";
   }
 
   verfahrenAktiv() {
@@ -390,13 +409,7 @@ class Hochrechner {
       await this.lauschen();
       this.zustand = "bereit";
       this.grund = "";
-      if (this.programm) {
-        fortschritt("Frage Windows nach der Freigabe im Heimnetz …");
-        const frei = await firewallFreigeben(this.programm, this.ordner).catch(() => false);
-        // Ohne Freigabe laeuft der Dienst trotzdem - vielleicht ist die
-        // Firewall ohnehin aus. Der Hinweis sagt, woran es sonst liegt.
-        if (!frei) this.grund = "Windows-Firewall: keine Freigabe – der Fernseher erreicht den PC vermutlich nicht.";
-      }
+      await this.freigabePruefen(fortschritt);
       this.log(`[ELFIX HOCHRECHNER] bereit auf Port ${regeln.PORT} mit ${this.gpu.name} (${this.gpu.encoder})`);
       // Anime4K laeuft schon; AnimeJaNai kommt dazu, sobald es geladen ist.
       if (this.wunsch.verfahren === "animejanai") await this.ajiVorbereiten(fortschritt);
@@ -450,7 +463,9 @@ class Hochrechner {
 
   async bedienen(anfrage, antwort) {
     if (!regeln.istHeimnetz(anfrage.socket.remoteAddress)) return this.senden(antwort, 403, { fehler: "nur Heimnetz" });
-    if (!regeln.zugangPruefen(this.zugang(), anfrage.headers["x-elfix-zugang"])) {
+    const schleife = /^(?:::1|(?:::ffff:)?127\.0\.0\.1)$/.test(String(anfrage.socket.remoteAddress || ""));
+    const lokal = schleife && regeln.zugangPruefen(this.lokalZugang, anfrage.headers["x-elfix-zugang"]);
+    if (!lokal && !regeln.zugangPruefen(this.zugang(), anfrage.headers["x-elfix-zugang"])) {
       return this.senden(antwort, 401, { fehler: "kein Zugang" });
     }
     const url = new URL(anfrage.url, "http://hochrechner");
@@ -484,16 +499,23 @@ class Hochrechner {
     });
   }
 
-  async sitzungAnlegen({ url, start = 0, bild = {}, fassung = "", titel = "" }) {
+  /*
+   * {@code wahl} legt das Verfahren fuer diese eine Sitzung fest (der Player am
+   * Rechner hat seine eigene Einstellung); ohne gilt die des Fernsehers.
+   */
+  async sitzungAnlegen({ url, start = 0, bild = {}, fassung = "", titel = "", wahl = null }) {
     if (this.zustand !== "bereit") throw new Error("Hochrechner nicht bereit");
     if (!/^https?:\/\//.test(String(url || ""))) throw new Error("Folgenadresse fehlt");
+    const w = wahl ? { verfahren: regeln.verfahrenNormalisieren(wahl.verfahren), stufe: regeln.ajiStufe(wahl.stufe),
+      linien: wahl.linien !== false } : this.wunsch;
+    if (w.verfahren === "animejanai" && !this.aji) await this.ajiVorbereiten();
     const quelle = await quelleAufloesen(this.abruf, url, fassung);
     const bildBreite = Number(bild.breite) || 3840;
     const bildHoehe = Number(bild.hoehe) || 2160;
     let ziel, namen, shaderDatei = "", verfahren;
-    if (this.verfahrenAktiv() === "animejanai") {
-      const stufe = regeln.ANIMEJANAI.stufen[this.wunsch.stufe];
-      const linien = this.wunsch.linien;
+    if (w.verfahren === "animejanai" && this.aji) {
+      const stufe = regeln.ANIMEJANAI.stufen[w.stufe];
+      const linien = w.linien;
       // Mit dunklen Linien setzt das letzte Glied die Schluesselbilder selbst -
       // die Bildrate braucht es nur fuer die feste GOP ohne sie.
       const fps = linien ? 24 : await this.bildrateHolen(quelle);
@@ -503,7 +525,7 @@ class Hochrechner {
         shaderDatei = path.join(this.shaderOrdner, "abdunkeln.glsl");
         fs.writeFileSync(shaderDatei, regeln.abdunkelnGlsl());
       }
-      verfahren = { art: "animejanai", stufe: this.wunsch.stufe, fps, zurueck: ziel.zurueck || 0, titel: namen[0], linien };
+      verfahren = { art: "animejanai", stufe: w.stufe, fps, zurueck: ziel.zurueck || 0, titel: namen[0], linien };
       ziel = { breite: ziel.breite, hoehe: ziel.hoehe };
     } else {
       ziel = regeln.zielGroesse(quelle.breite || 1920, quelle.hoehe || 1080, bildBreite, bildHoehe);
