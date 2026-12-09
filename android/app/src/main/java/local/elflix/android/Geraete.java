@@ -211,7 +211,8 @@ public final class Geraete {
      */
     private void sitzungenReichen() {
         if (kern == null || !kern.istBereit() || statistik == null) return;
-        JSONArray alle = statistik.alle();
+        // Fast immer nur die letzten 60 Tage - der Rechner hat den Rest (9.12.2026).
+        JSONArray alle = statistik.fuerAbgleich();
         java.util.List<String> offeneIds = statistik.offeneIds();
         // Nur wenn sich wirklich etwas geaendert hat.
         //

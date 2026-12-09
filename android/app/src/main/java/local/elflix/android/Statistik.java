@@ -160,11 +160,104 @@ public final class Statistik {
 
     /* ------------------------------------------------------------- Ablage */
 
+    /*
+     * Zwei Ablagen (9.12.2026). In sitzungen.json und im Speicher liegen nur
+     * die letzten 60 Tage - das, was beim Schauen fortgeschrieben wird. Alles
+     * Aeltere steht schlank in sitzungen-archiv.json und wird nur gelesen,
+     * wenn jemand Statistik oder Rueckblick oeffnet oder sichert. Vorher lag
+     * die ganze Geschichte (gut 3 MB im Jahr) dauernd im Speicher, wurde bei
+     * jedem Sichern neu geschrieben und bei jeder neuen Sitzung als Ganzes
+     * durch die Bruecke gereicht - am Fire TV Stick bis zum OutOfMemoryError.
+     * Das volle Archiv ist der Rechner; der Geraeteabgleich bringt ihm alles.
+     */
+    private static final String ARCHIV = "sitzungen-archiv.json";
+    /** Kennungen und Jahre des Archivs - klein, damit es selbst nicht im Speicher liegen muss. */
+    private java.util.HashSet<String> archivIds;
+    private final java.util.TreeSet<Integer> archivJahre = new java.util.TreeSet<>();
+    /** Einmal je Programmstart: Altes aus sitzungen.json ins Archiv. */
+    private boolean auslagernFaellig = true;
+    /** Einmal je Programmstart bekommt der Abgleich alles - fuer nie verschickte alte Saetze. */
+    private boolean abgleichVoll = true;
+
+    /** Die letzten 60 Tage - das, was im Speicher liegt und fortgeschrieben wird. */
+    private JSONArray aktuelle() {
+        if (sitzungen == null) {
+            sitzungen = dateiLesen(DATEI);
+            Log.i(TAG, "Sitzungen geladen: " + sitzungen.length());
+        }
+        if (auslagernFaellig) {
+            auslagernFaellig = false;
+            auslagern();
+        }
+        return sitzungen;
+    }
+
+    /**
+     * Alles - Archiv und die letzten 60 Tage. Wird jedes Mal frisch
+     * zusammengesetzt und nicht behalten: nur fuer Auswertung und Sicherung.
+     */
     public JSONArray alle() {
-        if (sitzungen != null) return sitzungen;
-        sitzungen = new JSONArray();
-        File datei = new File(context.getFilesDir(), DATEI);
-        if (!datei.isFile()) return sitzungen;
+        JSONArray aktuell = aktuelle();
+        JSONArray archiv = dateiLesen(ARCHIV);
+        archivMerken(archiv);
+        return Sitzungen.vereinen(archiv, aktuell).sitzungen;
+    }
+
+    /**
+     * Was der Geraeteabgleich bekommt. Er verschickt nur, was der Spiegel
+     * noch nicht kennt - das ist fast immer Frisches. Einmal je Start geht
+     * trotzdem alles hinein, falls ein alter Satz nie hinausging.
+     */
+    public JSONArray fuerAbgleich() {
+        if (abgleichVoll) {
+            abgleichVoll = false;
+            return alle();
+        }
+        return aktuelle();
+    }
+
+    /** Was aelter als 60 Tage ist, wandert schlank ins Archiv. */
+    private void auslagern() {
+        JSONArray[] teile = Sitzungen.teilen(sitzungen, System.currentTimeMillis(), Sitzungen.AKTUELL_MS, offeneIds());
+        if (teile[1].length() == 0) return;
+        JSONArray archiv = dateiLesen(ARCHIV);
+        Sitzungen.Ergebnis ergebnis = Sitzungen.vereinen(archiv, Sitzungen.schlankeListe(teile[1]));
+        // Erst das Archiv sicher schreiben, dann aus der Liste nehmen - sonst
+        // waere ein Abbruch dazwischen der Verlust dieser Saetze.
+        if (!dateiSchreiben(ARCHIV, ergebnis.sitzungen)) return;
+        archivMerken(ergebnis.sitzungen);
+        sitzungen = teile[0];
+        schmutzig = true;
+        speichern();
+        Log.i(TAG, "Ins Archiv: " + teile[1].length() + " Sitzungen, im Speicher bleiben " + teile[0].length());
+    }
+
+    private void archivMerken(JSONArray archiv) {
+        archivIds = Sitzungen.kennungen(archiv);
+        archivJahre.clear();
+        for (int i = 0; archiv != null && i < archiv.length(); i += 1) {
+            Integer jahr = jahrVon(archiv.optJSONObject(i));
+            if (jahr != null) archivJahre.add(jahr);
+        }
+    }
+
+    private void archivKennen() {
+        if (archivIds == null) archivMerken(dateiLesen(ARCHIV));
+    }
+
+    private static Integer jahrVon(JSONObject sitzung) {
+        String beginn = sitzung == null ? "" : sitzung.optString("begonnenAm", "");
+        if (beginn.length() < 4) return null;
+        try {
+            return Integer.parseInt(beginn.substring(0, 4));
+        } catch (NumberFormatException unbrauchbar) {
+            return null;
+        }
+    }
+
+    private JSONArray dateiLesen(String name) {
+        File datei = new File(context.getFilesDir(), name);
+        if (!datei.isFile()) return new JSONArray();
         try (InputStream strom = new java.io.FileInputStream(datei)) {
             byte[] roh = new byte[(int) datei.length()];
             int gelesen = 0;
@@ -175,13 +268,12 @@ public final class Statistik {
             }
             JSONObject inhalt = new JSONObject(new String(roh, 0, gelesen, StandardCharsets.UTF_8));
             JSONArray liste = inhalt.optJSONArray("sitzungen");
-            if (liste != null) sitzungen = liste;
-        } catch (Exception fehler) {
+            return liste == null ? new JSONArray() : liste;
+        } catch (Exception | OutOfMemoryError fehler) {
             // Unlesbar loescht nichts: die naechste Aenderung schreibt neu.
-            Log.e(TAG, DATEI + " unlesbar", fehler);
+            Log.e(TAG, name + " unlesbar", fehler);
+            return new JSONArray();
         }
-        Log.i(TAG, "Sitzungen geladen: " + sitzungen.length());
-        return sitzungen;
     }
 
     /**
@@ -190,17 +282,13 @@ public final class Statistik {
      * <p>Dieselbe Vorsicht wie in {@link Ablage}: ein Absturz mitten im
      * Schreiben laesst sonst eine halbe Datei zurueck, und die ist beim
      * naechsten Start unlesbar. Bei einer Jahresbilanz waere das der Verlust
-     * eines Jahres.
+     * eines Jahres. Gestreamt statt als ein Text: toString() baute die ganze
+     * Datei dreifach im Speicher.
      */
-    public void speichern() {
-        if (!schmutzig) return;
-        File ziel = new File(context.getFilesDir(), DATEI);
-        File zwischen = new File(context.getFilesDir(), DATEI + ".neu");
+    private boolean dateiSchreiben(String name, JSONArray liste) {
+        File ziel = new File(context.getFilesDir(), name);
+        File zwischen = new File(context.getFilesDir(), name + ".neu");
         try {
-            JSONArray liste = alle();
-            // Gestreamt statt als ein Text (9.12.2026): toString() baute die
-            // ganze Datei (~800.000 Zeichen) dreifach im Speicher - am Fire TV
-            // Stick der Tropfen, der ELFIX abstuerzen liess.
             try (FileOutputStream strom = new FileOutputStream(zwischen);
                  java.io.Writer schreiber = new java.io.BufferedWriter(
                      new java.io.OutputStreamWriter(strom, StandardCharsets.UTF_8), 64 * 1024)) {
@@ -215,26 +303,34 @@ public final class Statistik {
                 strom.getFD().sync();
             }
             if (!zwischen.renameTo(ziel) && !(ziel.delete() && zwischen.renameTo(ziel))) {
-                Log.e(TAG, DATEI + " nicht ersetzt");
-                return;
+                Log.e(TAG, name + " nicht ersetzt");
+                return false;
             }
-            schmutzig = false;
-            zuletztGespeichert = System.currentTimeMillis();
-            // Der eine Punkt, an dem sich an den Sitzungen wirklich etwas
-            // geaendert hat - genau wie am Rechner, wo saveSitzungen() den
-            // Abgleich anstoesst. Nicht bei jedem Takt: die laufende Sitzung
-            // faellt beim Sammeln ohnehin durch den Filter, weil sie noch
-            // waechst.
-            if (beobachter != null) beobachter.sitzungenGespeichert();
+            return true;
         } catch (Exception fehler) {
-            Log.e(TAG, DATEI + " nicht gespeichert", fehler);
+            Log.e(TAG, name + " nicht gespeichert", fehler);
+            return false;
         } catch (OutOfMemoryError fehler) {
-            // Lieber einmal nicht sichern als die App verlieren: schmutzig
-            // bleibt gesetzt, der naechste Versuch kommt von selbst.
-            Log.e(TAG, DATEI + " nicht gespeichert: kein Speicher", fehler);
+            // Lieber einmal nicht sichern als die App verlieren: der naechste
+            // Versuch kommt von selbst.
+            Log.e(TAG, name + " nicht gespeichert: kein Speicher", fehler);
+            return false;
         } finally {
             if (zwischen.exists()) zwischen.delete();
         }
+    }
+
+    public void speichern() {
+        if (!schmutzig) return;
+        if (!dateiSchreiben(DATEI, aktuelle())) return;
+        schmutzig = false;
+        zuletztGespeichert = System.currentTimeMillis();
+        // Der eine Punkt, an dem sich an den Sitzungen wirklich etwas
+        // geaendert hat - genau wie am Rechner, wo saveSitzungen() den
+        // Abgleich anstoesst. Nicht bei jedem Takt: die laufende Sitzung
+        // faellt beim Sammeln ohnehin durch den Filter, weil sie noch
+        // waechst.
+        if (beobachter != null) beobachter.sitzungenGespeichert();
     }
 
     /**
@@ -247,7 +343,7 @@ public final class Statistik {
     private void ablegen(JSONObject sitzung) {
         String id = sitzung.optString("id", "");
         if (id.isEmpty()) return;
-        JSONArray liste = alle();
+        JSONArray liste = aktuelle();
         for (int i = 0; i < liste.length(); i += 1) {
             JSONObject vorhanden = liste.optJSONObject(i);
             if (vorhanden != null && id.equals(vorhanden.optString("id"))) {
@@ -266,7 +362,7 @@ public final class Statistik {
 
     private void verwerfen(String id) {
         if (id == null || id.isEmpty()) return;
-        JSONArray liste = alle();
+        JSONArray liste = aktuelle();
         JSONArray behalten = new JSONArray();
         boolean weg = false;
         for (int i = 0; i < liste.length(); i += 1) {
@@ -306,14 +402,44 @@ public final class Statistik {
         // Die Regel selbst steht in Sitzungen.vereinen - dieselbe wie
         // statistik.vereinen im Kern, und einmal geschrieben statt an jeder
         // Stelle, die Sitzungen zusammenlegt.
-        Sitzungen.Ergebnis ergebnis = Sitzungen.vereinen(alle(), neue);
-        if (ergebnis.dazu == 0) return 0;
+        // Frisches in die Liste im Speicher, Altes schlank gleich ins Archiv -
+        // ein neu verbundener Fernseher bekommt sonst die ganze Geschichte des
+        // Rechners in den Speicher (9.12.2026).
+        archivKennen();
+        JSONArray[] teile = Sitzungen.teilen(neue, System.currentTimeMillis(), Sitzungen.AKTUELL_MS, null);
+        JSONArray frisch = new JSONArray();
+        for (int i = 0; i < teile[0].length(); i += 1) {
+            JSONObject sitzung = teile[0].optJSONObject(i);
+            if (sitzung != null && !archivIds.contains(sitzung.optString("id", ""))) frisch.put(sitzung);
+        }
+        Sitzungen.Ergebnis ergebnis = Sitzungen.vereinen(aktuelle(), frisch);
         sitzungen = ergebnis.sitzungen;
-        schmutzig = true;
-        speichern();
-        Log.i(TAG, "Sitzungen von einem anderen Geraet uebernommen: " + ergebnis.dazu);
+        int dazu = ergebnis.dazu;
+        if (teile[1].length() > 0) {
+            java.util.HashSet<String> imSpeicher = Sitzungen.kennungen(sitzungen);
+            JSONArray alteNeu = new JSONArray();
+            JSONArray schlanke = Sitzungen.schlankeListe(teile[1]);
+            for (int i = 0; i < schlanke.length(); i += 1) {
+                JSONObject sitzung = schlanke.optJSONObject(i);
+                String id = sitzung == null ? "" : sitzung.optString("id", "");
+                if (!id.isEmpty() && !archivIds.contains(id) && !imSpeicher.contains(id)) alteNeu.put(sitzung);
+            }
+            if (alteNeu.length() > 0) {
+                Sitzungen.Ergebnis insArchiv = Sitzungen.vereinen(dateiLesen(ARCHIV), alteNeu);
+                if (insArchiv.dazu > 0 && dateiSchreiben(ARCHIV, insArchiv.sitzungen)) {
+                    archivMerken(insArchiv.sitzungen);
+                    dazu += insArchiv.dazu;
+                }
+            }
+        }
+        if (dazu == 0) return 0;
+        if (ergebnis.dazu > 0) {
+            schmutzig = true;
+            speichern();
+        }
+        Log.i(TAG, "Sitzungen von einem anderen Geraet uebernommen: " + dazu);
         if (beobachter != null) beobachter.sitzungenUebernommen();
-        return ergebnis.dazu;
+        return dazu;
     }
 
     /**
@@ -613,24 +739,22 @@ public final class Statistik {
 
     /** Ob ueberhaupt schon etwas gemessen wurde - sonst hat ein Rueckblick nichts zu zeigen. */
     public boolean hatDaten() {
-        return alle().length() > 0;
+        if (aktuelle().length() > 0) return true;
+        archivKennen();
+        return !archivIds.isEmpty();
     }
 
     /** Die Jahre, zu denen es Sitzungen gibt - jüngstes zuerst. */
     public java.util.List<Integer> jahre() {
         java.util.TreeSet<Integer> gefunden = new java.util.TreeSet<>(java.util.Collections.reverseOrder());
-        JSONArray liste = alle();
+        JSONArray liste = aktuelle();
         for (int i = 0; i < liste.length(); i += 1) {
-            JSONObject sitzung = liste.optJSONObject(i);
-            if (sitzung == null) continue;
-            String beginn = sitzung.optString("begonnenAm", "");
-            if (beginn.length() < 4) continue;
-            try {
-                gefunden.add(Integer.parseInt(beginn.substring(0, 4)));
-            } catch (NumberFormatException ignoriert) {
-                // Ein Satz ohne brauchbares Datum zaehlt nicht als Jahr.
-            }
+            // Ein Satz ohne brauchbares Datum zaehlt nicht als Jahr.
+            Integer jahr = jahrVon(liste.optJSONObject(i));
+            if (jahr != null) gefunden.add(jahr);
         }
+        archivKennen();
+        gefunden.addAll(archivJahre);
         return new java.util.ArrayList<>(gefunden);
     }
 }

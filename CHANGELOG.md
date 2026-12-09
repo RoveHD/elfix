@@ -3,6 +3,23 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.1.1 — 9. Dezember 2026
+
+- **Handy und Fernseher: Titel im Player gut lesbar.**
+  - Oben steht groß die Serie, darunter in einer eigenen Zeile Staffel und
+    Folge. Vorher klemmte alles in einer kleinen Zeile, mit breiten Lücken
+    und abgeschnittener Folge.
+  - Leichter Schatten hinter der Schrift, damit sie auch auf hellem Bild
+    lesbar bleibt.
+- **Statistik auf Handy und Fernseher entlastet.**
+  - Im Speicher liegen nur noch die Sitzungen der letzten 60 Tage. Ältere
+    stehen in einem schlanken Archiv, das nur Statistik und Rückblick lesen.
+    Die Zahlen bleiben gleich; das volle Archiv ist der PC.
+  - Der Geräteabgleich schickt nur noch frische Sitzungen statt jedes Mal
+    der ganzen Geschichte. Sitzungen mit null Sekunden fallen im Archiv weg.
+  - Vorher wuchs die Statistik um gut 3 MB im Jahr und lag ganz im
+    Speicher, auf dem Fire TV Stick mit ein Grund für den Absturz.
+
 ## 2.1.0 — 9. Dezember 2026
 
 - **AnimeJaNai ohne Warten im PC-Player.**

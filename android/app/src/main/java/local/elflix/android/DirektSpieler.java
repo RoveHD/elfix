@@ -235,6 +235,8 @@ final class DirektSpieler {
     /** Der Platz fuer den Live-Streifen der Runde - gefuellt wird er von aussen. */
     private FrameLayout streifenPlatz;
     private final TextView titel;
+    /** Staffel und Folge unter dem Titel. */
+    private final TextView folgenZeile;
     private final TextView quellenname;
     /** Wie am Rechner: Verfahren und Aufloesung, darunter der Anime4K-Schalter. */
     private final TextView upscalingInfo;
@@ -733,6 +735,7 @@ final class DirektSpieler {
         oben.addView(kopf, new LinearLayout.LayoutParams(-1, -2));
         ansicht.addView(oben, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
         titel = kopf.findViewWithTag("titel");
+        folgenZeile = kopf.findViewWithTag("folge");
         quellenname = kopf.findViewWithTag("quelle");
         upscalingInfo = kopf.findViewWithTag("upscaling");
         upscalingKnopf = kopf.findViewWithTag("anime4k");
@@ -898,15 +901,30 @@ final class DirektSpieler {
 
         LinearLayout namen = new LinearLayout(activity);
         namen.setOrientation(LinearLayout.VERTICAL);
+        // Zwei Zeilen statt einer (9.12.2026, Foto vom Nutzer): oben die Serie,
+        // darunter Staffel und Folge - vorher klemmte alles in einer fetten
+        // 15er-Zeile, mit breiten Luecken und abgeschnittener Folge. Am
+        // Fernseher groesser, mit leichtem Schatten fuer helle Bilder.
         TextView oben = new TextView(activity);
         oben.setTag("titel");
         oben.setText("Wiedergabe");
         oben.setTextColor(SCHRIFT);
-        oben.setTextSize(15);
+        oben.setTextSize(fernseher ? 21 : 17);
         oben.setTypeface(Typeface.DEFAULT_BOLD);
         oben.setSingleLine(true);
         oben.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        oben.setShadowLayer(dp(3), 0, dp(1), 0xCC000000);
         namen.addView(oben);
+        TextView folgeZeile = new TextView(activity);
+        folgeZeile.setTag("folge");
+        folgeZeile.setTextColor(0xEEFFFFFF);
+        folgeZeile.setTextSize(fernseher ? 17 : 14);
+        folgeZeile.setSingleLine(true);
+        folgeZeile.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        folgeZeile.setShadowLayer(dp(3), 0, dp(1), 0xCC000000);
+        folgeZeile.setPadding(0, dp(1), 0, dp(2));
+        folgeZeile.setVisibility(View.GONE);
+        namen.addView(folgeZeile);
         TextView unten = new TextView(activity);
         unten.setTag("quelle");
         unten.setTextColor(SCHRIFT_STILL);
@@ -1624,7 +1642,23 @@ final class DirektSpieler {
     FrameLayout streifenPlatz() { return streifenPlatz; }
 
     void titel(String text) {
-        titel.setText(text);
+        String[] teile = titelTeilen(text);
+        titel.setText(teile[0].isEmpty() ? "Wiedergabe" : teile[0]);
+        folgenZeile.setText(teile[1]);
+        folgenZeile.setVisibility(teile[1].isEmpty() ? View.GONE : View.VISIBLE);
+    }
+
+    /**
+     * "Serie · Staffel 1 Folge 3" -> Serie | Staffel 1 Folge 3. Jeder Leerraum
+     * (Tabulator, Umbruch, geschuetztes Leerzeichen) wird ein Leerzeichen: in
+     * einer einzeiligen Anzeige zog ein Tabulator sonst breite Luecken auf.
+     */
+    static String[] titelTeilen(String text) {
+        String sauber = text == null ? ""
+            : text.replaceAll("[\\s\\u00A0\\u2000-\\u200B\\u3000]+", " ").trim();
+        int trenn = sauber.indexOf(" · ");
+        if (trenn < 0) return new String[] { sauber, "" };
+        return new String[] { sauber.substring(0, trenn).trim(), sauber.substring(trenn + 3).trim() };
     }
 
     /** Woher das Bild kommt - dieselbe zweite Zeile wie im Kopf des Rechner-Players. */
