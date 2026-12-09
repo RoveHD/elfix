@@ -3,15 +3,18 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
-## 2.1.2 — 9. Dezember 2026
+## 2.1.3 — 9. Dezember 2026
+
+(2.1.2 ist nie erschienen: der Windows-Build scheiterte an einem Watchparty-Test,
+der Inhalt steckt vollständig in 2.1.3.)
 
 - **Watchparty mit AnimeJaNai: kein Zurückspringen auf 0 mehr.**
   - In einer Runde wartet der Player vor dem Start ein paar Sekunden auf den
     Hochrechner. In dieser Zeit meldete er der Runde „pausiert bei 0“. War
     der PC Host, wurden alle anderen auf 0 gezogen und angehalten – das
     Ruckeln, die übersprungenen Bilder und das „zurück auf 0“.
-  - Jetzt meldet der Player keine Stelle, solange die Quelle noch lädt.
-    Play oder Pause in dieser Zeit nennen die Stelle, an der er gleich steht.
+  - Jetzt nennt der Player beim Laden die Stelle, an der er gleich steht,
+    statt 0 – im Lebenszeichen an die Runde genauso wie bei Play oder Pause.
 - **Hochrechner startet zuverlässiger.**
   - War sein Port beim Start noch von der vorigen ELFIX-Instanz belegt,
     blieb der Hochrechner bis zum nächsten Neustart aus (am 8.12. gut zwei

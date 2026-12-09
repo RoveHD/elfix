@@ -15,6 +15,11 @@
  * wurden auf 0 nachgehalten, eine frische Pause auf 0 ausgerichtet. Dasselbe
  * bei jedem Neuladen der Quelle mitten in der Folge.
  *
+ * Der Puls selbst muss trotzdem hinaus: er ist beim Relay der Herzschlag
+ * ("here"). Blieb er beim Laden ganz aus, galt der Host als weg und die Rolle
+ * wanderte weiter (watchparty-recovery-electrontest im Release-Build 2.1.2).
+ * Er nennt beim Laden deshalb die Stelle, an der der Player gleich steht.
+ *
  * Geprueft wird am echten Skript des Players (renderer/spieler.js) gegen ein
  * nachgebautes <video>. Die Gegenproben gehoeren dazu: ein Player, der steht,
  * meldet wie immer - und eine echte 0 am Anfang der Folge bleibt eine Auskunft.
@@ -137,7 +142,8 @@ function spielerKontext(bild) {
   vm.runInContext(`inRunde = true; standBereit = false;
     auftrag = { id: 7, startzeit: 94.95, adresse: "https://example.invalid/hls.m3u8" };`, c);
   takt();
-  pruefe("1a. Ohne Quelle geht kein Live-Puls an die Runde", takte.length === 0,
+  pruefe("1a. Ohne Quelle geht der Puls weiter, aber mit der kommenden Stelle statt 0",
+    takte.length === 1 && takte[0].stelle === 94.95 && takte[0].laeuft === false && takte[0].frameTime === undefined,
     JSON.stringify(takte));
   vm.runInContext("standMelden(true)", c);
   pruefe("1b. Und kein Fortschritt", staende.length === 0, JSON.stringify(staende));
@@ -156,8 +162,8 @@ function spielerKontext(bild) {
   vm.runInContext(`inRunde = true; standBereit = false;
     auftrag = { id: 7, startzeit: 480, adresse: "https://example.invalid/hls.m3u8" };`, c);
   takt();
-  pruefe("2. Metadaten da, Stelle noch bei 0 statt 480: weiterhin kein Puls", takte.length === 0,
-    JSON.stringify(takte));
+  pruefe("2. Metadaten da, Stelle noch bei 0 statt 480: der Puls nennt 480",
+    takte.length === 1 && takte[0].stelle === 480, JSON.stringify(takte));
 }
 
 /* --- 3. Gegenprobe: der Player steht an seiner Stelle ------------------------ */

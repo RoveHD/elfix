@@ -4298,15 +4298,19 @@ bruecke.aufLeiste(zeichneRunde);
 setInterval(() => {
   // Der Live-Puls schreibt keinen Verlauf; auch private Pausen bleiben sichtbar.
   if (!inRunde && (!auftrag || !(Number.isFinite(bild.duration) && bild.duration > 0))) return;
-  // Kein Puls aus einer ladenden Quelle: "pausiert bei 0" zog als Stand des
-  // Hosts die ganze Runde auf 0 (siehe stelleUnbekannt).
-  if (stelleUnbekannt()) return;
+  // Aus einer ladenden Quelle geht der Puls trotzdem - er ist beim Relay der
+  // Herzschlag ("here"); bleibt er aus, gilt das Geraet als weg und der Host
+  // wandert weiter (watchparty-recovery-electrontest, Release 2.1.2). Er
+  // nennt dann aber die Stelle, an der der Player gleich steht, und nicht 0:
+  // "pausiert bei 0" zog als Stand des Hosts die ganze Runde auf 0 (siehe
+  // stelleUnbekannt).
+  const laedt = stelleUnbekannt();
   bruecke.takt({
     auftragId: auftrag?.id,
-    stelle: Number(bild.currentTime) || 0,
+    stelle: laedt ? Number(auftrag?.startzeit) || 0 : Number(bild.currentTime) || 0,
     dauer: Number.isFinite(bild.duration) ? bild.duration : 0,
     beendet: Boolean(bild.ended),
-    frameTime: pausiertesBild(),
+    frameTime: laedt ? undefined : pausiertesBild(),
     laeuft: !bild.paused && !bild.ended,
     puffert,
     rundeWarten
