@@ -236,9 +236,21 @@ pruefe("Player: ein Hochrechner-Start je Umschalten, ab der aktuellen Stelle, Li
 // Gemessen danach: erstes Bild 4,4 s, Wechsel ohne Stand, Sprung oder Ladekreis.
 pruefe("Player: AnimeJaNai startet hinter dem Original mit Anime4K und uebernimmt per Ueberbild",
   /originalMitAnime4k\(\);\s*hochrechnerNachziehen\(\);/.test(spielerSkript)
-  && spielerSkript.includes("function ueberVorbereiten(adresse, ab)") && spielerSkript.includes("function ueberEinblendenBei(ziel)")
+  && spielerSkript.includes("function ueberVorbereiten(adresse, ab, linien)") && spielerSkript.includes("function ueberEinblendenBei(ziel)")
   && spielerSkript.includes("starten({ ...neuerAuftrag, startzeit: ziel, vorladen: true, uebergang: true, gelaufenBisher: gelaufen })")
   && spielerSkript.includes("if (!vorrat?.bereit && !inRunde && bruecke.hochrechnerQuelle) {"));
+// 9.12.2026 nachmittags: "ruckelt, Szenen werden geskippt" - im Protokoll vier
+// Sitzungen in zwei Sekunden; und der Wechsel zeigte erst AnimeJaNai ohne, dann
+// mit Linien. Gemessen danach: eine Sitzung, auch mit 12 s langsamerem Hochrechner.
+pruefe("Uebergang: ueberblendet, Linien schon auf dem Ueberbild, rueckt in derselben Sitzung nach",
+  spielerSkript.includes("huelle.style.transition = `opacity ${UEBERGANG_BLENDE_MS}ms ease`;")
+  && spielerSkript.includes('window.ElfixSpielerFsr.erstellen({ video, canvas: leinwand, verfahren: "linien" })')
+  && spielerSkript.includes("const neu = Math.ceil((t + 3) / 4) * 4 + 0.3;")
+  && spielerSkript.includes("const warten = letzterNachzug + UEBERGANG_NEU_FRIST_MS - Date.now();")
+  && main.includes('ipcMain.on("spieler:hinweis"'));
+pruefe("Zielaufloesung: Automatisch folgt dem Monitor, ausdruecklich 4K bleibt 4K (SSAA)",
+  spielerSkript.includes('const ziel = wahl === "auto" ? monitorZiel() : wahl;')
+  && spielerSkript.includes('"4K SSAA"'));
 pruefe("Player: Uebergangsdaten gelten nur fuer einen Start, Ton durch die Ton-Kette, kein Ladekreis ueber dem Ueberbild",
   spielerSkript.includes("delete auftrag.hochrechnerFertig;") && spielerSkript.includes("startUebergang = { fertig: neuerAuftrag?.hochrechnerFertig || null")
   && spielerSkript.includes("tonKette.kontext.createMediaElementSource(video)") && spielerSkript.includes("|| Boolean(ueber?.sichtbar);")
@@ -246,7 +258,10 @@ pruefe("Player: Uebergangsdaten gelten nur fuer einen Start, Ton durch die Ton-K
 // Fortschritt (9.12.2026): "0 s von 1430 s" vor dem Anspringen der Startstelle
 // wurde fuer dieselbe Folge gespeichert (28-mal im Protokoll).
 pruefe("Player: keine Standmeldung vor der Startstelle, geschaute Zeit uebersteht den Quellwechsel",
-  spielerSkript.includes("if (!standBereit && !bild.ended && (Number(bild.currentTime) || 0) < 1 && Number(auftrag?.startzeit) > 5) return;")
+  // Seit 9.12. abends eine gemeinsame Pruefung fuer Fortschritt und Live-Puls
+  // (tests/ladepulstest.js prueft ihr Verhalten).
+  spielerSkript.includes("if (stelleUnbekannt()) return;")
+  && spielerSkript.includes("return (Number(bild.currentTime) || 0) < 1 && Number(auftrag?.startzeit) > 1;")
   && /if \(meineQuellenGeneration !== quellenGeneration\) return;\s*standBereit = true;/.test(spielerSkript)
   && spielerSkript.includes("gelaufen = Number(neuerAuftrag?.gelaufenBisher) || 0;"));
 // Naechste Folge vorrechnen (9.12.2026): gemessen erstes Bild nach 1,0 s, gleich AnimeJaNai.
@@ -255,9 +270,8 @@ pruefe("Vorrat: zwei Minuten vor Schluss angelegt, beim Start uebernommen, lebt 
   && spielerSkript.includes("bruecke.hochrechnerVorrat(id)") && main.includes('ipcMain.handle("spieler:hochrechner-vorrechnen"')
   && main.includes("if (spielerVorrat?.url === lauf.url) {") && /spielerHochrechnerBeenden\(\);\s*spielerVorratBeenden\(\);/.test(main)
   && dienst.includes("sitzung.vorrat ? 5 * 60 * 1000 : LEERLAUF_MS"));
-pruefe("Player: Nachgereichtes (naechste Folge, Titel, Marke) steht auch im Auftrag",
-  spielerSkript.includes("if (auftrag) { auftrag.naechste = wert || null; auftrag.folgentitel = folgentitel || \"\"; }")
-  && spielerSkript.includes("if (auftrag) auftrag.marke = marke;"));
+pruefe("Player: Nachgereichtes (naechste Folge, Titel) steht auch im Auftrag",
+  spielerSkript.includes("if (auftrag) { auftrag.naechste = wert || null; auftrag.folgentitel = folgentitel || \"\"; }"));
 // Watchparty: beim Folgenwechsel wartet das Relay bis zu 90 s auf alle - der Vorrat
 // macht den AnimeJaNai-Teilnehmer so schnell bereit wie die anderen.
 pruefe("Runde: der Vorrat gilt auch dort, ein Quellwechsel mitten in der Runde nicht",

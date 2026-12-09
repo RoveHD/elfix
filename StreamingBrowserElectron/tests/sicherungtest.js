@@ -162,8 +162,9 @@ pruefe("7. Der Dateiname traegt das Datum",
 // Drei Dinge fehlten, und das teuerste davon still: die gemessenen
 // Wiedergabesitzungen. Sie sind der ganze Rueckblick - beim Benutzer 224 Saetze
 // ueber siebzehn Stunden -, und wer eine Sicherung einlas, verlor sie
-// vollstaendig, ohne dass irgendwo etwas davon stand. Fassungen und Marken sind
-// Handarbeit je Titel und ebenso wenig nachzubauen.
+// vollstaendig, ohne dass irgendwo etwas davon stand. Fassungen sind
+// Handarbeit je Titel und ebenso wenig nachzubauen. Die gelernten Intromarken
+// sind seit Dezember 2026 entfallen und gehoeren nicht mehr hinein.
 {
   const voll = bauen({
     settings: { watchparty: { deviceId: "hier", rooms: ["Salon"] } },
@@ -182,8 +183,8 @@ pruefe("7. Der Dateiname traegt das Datum",
     "sie sind gemessene Zeit und kommen nie wieder");
   pruefe("Die gemerkten Sprachfassungen sind dabei",
     voll.fassungen && voll.fassungen["aniworld:bleach"] === "Deutsch");
-  pruefe("Die Intromarken sind dabei",
-    voll.marken && voll.marken["aniworld:bleach:1"].intro === 85);
+  pruefe("Gelernte Intromarken kommen nicht mehr hinein",
+    !("marken" in voll), "das Lernen ist entfallen");
   pruefe("Der Anlass steht in der Datei", voll.anlass === "vor-update", voll.anlass);
   pruefe("Die Fassung ist auf 2 gestiegen", voll.fassung === 2 && FASSUNG === 2,
     String(voll.fassung));
@@ -193,9 +194,9 @@ pruefe("7. Der Dateiname traegt das Datum",
 
   const gezaehlt = umfang(voll);
   pruefe("Der Umfang nennt die Sitzungen", gezaehlt.sitzungen === 3, String(gezaehlt.sitzungen));
-  pruefe("Der Umfang nennt Fassungen und Marken",
-    gezaehlt.fassungen === 1 && gezaehlt.marken === 1,
-    JSON.stringify({ f: gezaehlt.fassungen, m: gezaehlt.marken }));
+  pruefe("Der Umfang nennt die Fassungen und keine Marken mehr",
+    gezaehlt.fassungen === 1 && !("marken" in gezaehlt),
+    JSON.stringify(gezaehlt));
   pruefe("Einer vollen Sicherung fehlt nichts", fehlendeTeile(voll).length === 0);
 }
 
@@ -207,10 +208,10 @@ pruefe("7. Der Dateiname traegt das Datum",
   pruefe("Eine Sicherung der Fassung 1 bleibt lesbar", pruefen(alt).ok === true);
   const gezaehlt = umfang(alt);
   pruefe("Ihre Sitzungen sind unbekannt und nicht null",
-    gezaehlt.sitzungen === null && gezaehlt.fassungen === null && gezaehlt.marken === null,
+    gezaehlt.sitzungen === null && gezaehlt.fassungen === null,
     JSON.stringify(gezaehlt));
   pruefe("Und es laesst sich benennen, was ihr fehlt",
-    fehlendeTeile(alt).join(", ") === "Wiedergabezeiten, gemerkte Sprachfassungen, Intromarken",
+    fehlendeTeile(alt).join(", ") === "Wiedergabezeiten, gemerkte Sprachfassungen",
     fehlendeTeile(alt).join(", "));
 }
 

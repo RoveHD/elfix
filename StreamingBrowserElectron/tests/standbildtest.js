@@ -190,11 +190,11 @@ function geraet(name, raster) {
 
   const bruecke = {
     aufAuftrag(rueckruf) { bruecke._auftrag = rueckruf; },
-    aufNaechste() {}, aufMarke() {}, aufLeiste() {}, aufTempo() {},
+    aufNaechste() {}, aufLeiste() {}, aufTempo() {},
     aufSteuern(rueckruf) { bruecke._steuern = rueckruf; },
     bereit() {}, autoplay: async () => 0, schlussNachFolge: async () => 0,
     folgen: async () => null, wechseln: async () => ({ ok: true }), hoster: async () => ({ ok: true }),
-    fehler() {}, schliessen() {}, vollbild() {}, sprung() {}, takt() {}, tempo() {},
+    fehler() {}, schliessen() {}, vollbild() {}, takt() {}, tempo() {},
     stand(stand) {
       if (!raeume) return;
       raeume.meldeStand(KEY, {

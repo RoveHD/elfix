@@ -22,10 +22,10 @@ import org.json.JSONObject;
  * Anbieters ueberschreibt eine gelernte Fassung niemals. Diese Klasse haelt nur
  * die Datei und spielt das Skript ein.
  *
- * <p>Das ist das einzige der drei Player-Skripte des Rechners, das auf Android
- * unveraendert laufen kann: die Flaggenreihe steht auf der Anbieterseite und
- * damit im Hauptdokument. Intromarken und Qualitaetswahl brauchen den Rahmen
- * des Hosters, und dorthin reicht {@code evaluateJavascript} nicht.
+ * <p>Das Skript kann auf Android unveraendert laufen: die Flaggenreihe steht
+ * auf der Anbieterseite und damit im Hauptdokument. Die Qualitaetswahl
+ * braucht den Rahmen des Hosters, und dorthin reicht {@code evaluateJavascript}
+ * nicht.
  */
 public final class Fassungen {
     private static final String TAG = CrashReporter.TAG;
@@ -196,8 +196,7 @@ public final class Fassungen {
      *
      * <p>Derselbe Schalter wie am Rechner ({@code playback.rememberLanguage}),
      * hier in den Voreinstellungen des Telefons. Aus heisst: es wird weder
-     * gelernt noch vorgewaehlt - anders als bei den Intromarken am Rechner, wo
-     * ein Abschalten mitten in der Folge das Lernen nicht stoppt.
+     * gelernt noch vorgewaehlt.
      */
     public boolean eingeschaltet() {
         return context.getSharedPreferences("elflix_settings", Context.MODE_PRIVATE)

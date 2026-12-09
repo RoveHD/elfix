@@ -32,7 +32,7 @@ vm.runInContext(fs.readFileSync(path.join(assets, "kern-knoten.js"), "utf8"), co
 vm.runInContext(fs.readFileSync(path.join(assets, "kern-host.js"), "utf8"), context);
 for (const file of files) context.ElfixKern.quelle(path.basename(file),
   fs.readFileSync(path.join(root, "StreamingBrowserElectron", file), "utf8"));
-for (const file of ["direkt-android.js", "watchparty-bruecke.js", "marken-bruecke.js"]) {
+for (const file of ["direkt-android.js", "watchparty-bruecke.js"]) {
   context.ElfixKern.quelle(file, fs.readFileSync(path.join(assets, "eigen", file), "utf8"));
 }
 const direct = context.ElfixKern.require("direkt-android");
@@ -124,18 +124,9 @@ async function main() {
     assert.equal(result.tun, "syncstart");
     assert.ok(result.skript.includes('const aktion = "pause"'));
   });
-  await test("Intro learning and button timing use the shared rules", () => {
-    const marken = context.ElfixKern.require("marken-bruecke");
-    marken.laden({});
-    const provider = { id: "aniworld", name: "AniWorld", startUrl: "https://aniworld.to" };
-    marken.sprung([], provider, episode(1), 10, 100);
-    marken.sprung([], provider, episode(2), 11, 101);
-    const marke = marken.skript([], provider, episode(3), false).marke;
-    assert.ok(marke);
-    assert.equal(direct.intro(marke, 11).sichtbar, true);
-    assert.ok(direct.intro(marke, 11).ziel >= 100);
-    assert.equal(direct.intro(marke, 200).sichtbar, false);
-    assert.equal(direct.intro(null, 0).sichtbar, false);
+  await test("Learned intro markers are gone from the shared core", () => {
+    assert.equal(typeof direct.intro, "undefined");
+    assert.equal(fs.existsSync(path.join(assets, "eigen", "marken-bruecke.js")), false);
   });
   await test("Buffered Watchparty commands recalculate target time after loading", () => {
     const result = direct.befehlJetzt({ position: 1, ereignis: {

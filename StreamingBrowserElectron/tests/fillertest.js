@@ -69,7 +69,7 @@ pruefe("Die Folgenliste wird mit AnimeFillerList angereichert", /animeFillerClie
 pruefe("Auch die Folgen der naechsten Staffeln werden angereichert und gefiltert",
   /mitFiller\(await folgenlisteLesen\(provider, staffel\.url/.test(nachtragen) && /!auslassen \|\| !auslassen\(eintrag\)/.test(nachtragen));
 pruefe("Die Karte sagt, wie viele Filler ausgelassen werden", /Filler übersprungen/.test(main));
-const stand = main.slice(main.indexOf('ipcMain.on("spieler:stand"'), main.indexOf('ipcMain.on("spieler:sprung"'));
+const stand = main.slice(main.indexOf('ipcMain.on("spieler:stand"'), main.indexOf('ipcMain.on("spieler:fehler"'));
 pruefe("Der Eintrag rueckt auf die Folge des Players vor, nicht auf Folge + 1",
   /nextUrl: spielerLauf\.naechste\?\.url/.test(stand));
 pruefe("Der Schalter ist von Haus aus aus", /fillerUeberspringen: raw\?\.playback\?\.fillerUeberspringen === true/.test(main));

@@ -2185,9 +2185,8 @@ public final class Mitschauen {
     /**
      * Gibt dieses Geraet bei dem Titel, der hier offen steht, den Takt vor?
      *
-     * <p>Gebraucht von den Intromarken: waehrend einer Runde wird nicht
-     * gelernt, weil der Player von aussen gefahren wird - beim Host aber
-     * schon, denn er ist derjenige, der ihn faehrt.
+     * <p>Gebraucht vom Autoplay: in einer Runde startet nur der Host von
+     * selbst die naechste Folge.
      */
     public boolean binHostHier() {
         return binHost(schluessel());

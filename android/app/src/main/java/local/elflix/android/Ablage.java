@@ -14,7 +14,7 @@ import java.nio.charset.StandardCharsets;
 /**
  * Eine Datei in der Form, die die Desktop-App schreibt: {@code {version, eintraege}}.
  *
- * <p>Nicht aus Ordnungsliebe. Was gelernt wird - Fassungen, Intromarken - soll
+ * <p>Nicht aus Ordnungsliebe. Was gelernt wird - etwa die Fassungen - soll
  * sich zwischen Telefon und Rechner abgleichen lassen, und ein Abgleich, der an
  * jeder Stelle uebersetzen muss, verliert bei jeder Uebersetzung etwas. Steht
  * hier dasselbe wie dort, ist der Abgleich ein Dateiaustausch und keine

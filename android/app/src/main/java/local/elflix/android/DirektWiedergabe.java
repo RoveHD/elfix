@@ -40,14 +40,12 @@ final class DirektWiedergabe {
         boolean darfAutoplay();
         /** Relay queue takes priority at the real media end. */
         default boolean queueWeiter() { return false; }
-        void marke(Consumer<JSONObject> fertig);
         /** Cache-first Kennung fuer externe Vorspann- und Abspannsegmente. */
         default void skipKontext(Consumer<JSONObject> fertig) { fertig.accept(null); }
         /** Wiederholte Kernabfrage mit den vollstaendig gelesenen Anbieter-Staffeln. */
         default void skipKontext(JSONArray staffelListen, Consumer<JSONObject> fertig) {
             skipKontext(fertig);
         }
-        void sprung(double von, double nach);
         /** Die Bedienung des Players ist gekommen oder gegangen. */
         default void bedienung(boolean sichtbar) { }
         /** Das Tempo dieses Geraets an die Runde - nur der Host kommt damit durch. */
@@ -271,9 +269,7 @@ final class DirektWiedergabe {
             public void bereit() { umgebung.bereit(adresse); }
             public boolean darfAutoplay() { return umgebung.darfAutoplay(); }
             public boolean queueWeiter() { return umgebung.queueWeiter(); }
-            public void marke(Consumer<JSONObject> fertig) { umgebung.marke(fertig); }
             public void skipKontext(Consumer<JSONObject> fertig) { DirektWiedergabe.this.skipKontext(fertig); }
-            public void sprung(double von, double nach) { umgebung.sprung(von, nach); }
             public void bedienung(boolean sichtbar) { umgebung.bedienung(sichtbar); }
             public void fassungWaehlen(String fassung, String hoster) { fassungAusRunde(fassung, hoster); }
             public void tempo(double wert) { umgebung.tempo(wert); }

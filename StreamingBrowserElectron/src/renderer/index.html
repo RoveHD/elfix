@@ -541,6 +541,7 @@
             </div>
             <button class="soft-action" data-reset-section="watchparty">Bereich zurücksetzen</button>
           </div>
+          <div class="settings-spalten">
 
           <section class="settings-group">
             <div class="settings-group-head"><h4>Verbindung</h4></div>
@@ -578,6 +579,7 @@
               </div>
             </div>
           </section>
+          </div>
         </div>
 
         <div class="settings-page" data-page="geraete">
@@ -587,6 +589,7 @@
               <p>PC, Handy und Fernseher mit demselben Schlüssel teilen „Weiterschauen“ und die Mediathek.</p>
             </div>
           </div>
+          <div class="settings-spalten">
 
           <section class="settings-group">
             <div class="settings-group-head"><h4>Abgleich</h4></div>
@@ -640,6 +643,7 @@
             <p>Abgeglichen werden Folge, Stelle, abgeschlossene Titel, die Reihenfolge der Mediathek und die Wiedergabezeit für den Rückblick. Eigene Bilder und der Verlauf bleiben auf dem Gerät. Es ist dasselbe Relay wie bei der Watchparty.</p>
             <p>Der Server sieht nichts davon: alles ist mit deinem Schlüssel verschlossen, bevor es das Gerät verlässt. Sichtbar ist nur, wie viele Einträge es gibt und wann sie sich ändern.</p>
           </details>
+          </div>
         </div>
 
         <div class="settings-page" data-page="fern">
@@ -649,6 +653,7 @@
               <p>Das Handy als Fernbedienung – ohne App, nur im Browser.</p>
             </div>
           </div>
+          <div class="settings-spalten">
           <section class="settings-group">
             <div class="settings-section-grid">
               <label class="check setting-row"><input id="fernEnabled" type="checkbox"><span><strong>Fernbedienung erlauben</strong><small>Aus: kein Handy kann etwas auslösen.</small></span></label>
@@ -685,6 +690,7 @@
               <p>Schritt 3 geht nur über <code>https</code>, also über den Tunnel. Ein neuer Code löst alle gekoppelten Handys. Das Handy sieht nur Titel, Folge und Stelle – keine Liste, keinen Verlauf.</p>
             </details>
           </section>
+          </div>
         </div>
 
         <div class="settings-page" data-page="homeSettings">
@@ -695,6 +701,7 @@
             </div>
             <button class="soft-action" data-reset-section="home">Bereich zurücksetzen</button>
           </div>
+          <div class="settings-spalten">
           <section class="settings-group">
             <div class="settings-group-head"><h4>Reihen</h4></div>
             <div class="settings-section-grid">
@@ -719,6 +726,7 @@
               </label>
             </div>
           </section>
+          </div>
         </div>
 
         <div class="settings-page" data-page="browser">
@@ -729,6 +737,7 @@
             </div>
             <button class="soft-action" id="updateFiltersButton">Filterlisten aktualisieren</button>
           </div>
+          <div class="settings-spalten">
 
           <section class="settings-group">
             <div class="settings-group-head"><h4>Blockieren</h4></div>
@@ -770,6 +779,7 @@
             </div>
             <div class="blocked-list" id="blockedList"></div>
           </details>
+          </div>
         </div>
 
         <div class="settings-page" data-page="playback">
@@ -779,6 +789,7 @@
               <p>Wie ELFIX abspielt und was nach einer Folge passiert.</p>
             </div>
           </div>
+          <div class="settings-spalten">
 
           <section class="settings-group">
             <div class="settings-group-head"><h4>Player</h4></div>
@@ -791,7 +802,12 @@
               </div>
             </div>
           </section>
-
+          <section class="settings-group">
+            <div class="settings-group-head"><h4>Überspringen</h4><p>ELFIX springt nie von selbst – nur auf deinen Klick.</p></div>
+            <div class="settings-section-grid">
+              <label class="check setting-row"><input id="skipSegments" type="checkbox"><span><strong>Knöpfe für Intro, Rückblick und Abspann</strong><small>Zeitmarken von AniSkip, IntroDB und anderen.</small></span></label>
+            </div>
+          </section>
           <section class="settings-group">
             <div class="settings-group-head"><h4>Nach einer Folge</h4></div>
             <div class="settings-section-grid">
@@ -806,37 +822,6 @@
               </label>
             </div>
           </section>
-
-          <section class="settings-group">
-            <div class="settings-group-head"><h4>Überspringen</h4><p>ELFIX springt nie von selbst – nur auf deinen Klick.</p></div>
-            <div class="settings-section-grid">
-              <label class="check setting-row"><input id="skipSegments" type="checkbox"><span><strong>Knöpfe für Intro, Rückblick und Abspann</strong><small>Zeitmarken von AniSkip, IntroDB und anderen.</small></span></label>
-              <label class="check setting-row"><input id="introSkip" type="checkbox"><span><strong>Gelernte Intros anbieten</strong><small>Ab zwei Folgen mit demselben Sprung.</small></span></label>
-              <div class="setting-row">
-                <span><strong>Gelernte Intros</strong><small id="markenStand">Noch nichts gelernt.</small></span>
-                <button type="button" class="soft-action" id="markenVergessen">Vergessen</button>
-              </div>
-            </div>
-          </section>
-
-          <section class="settings-group">
-            <div class="settings-group-head"><h4>Spoiler-Schutz</h4></div>
-            <div class="settings-section-grid">
-              <label class="check setting-row"><input id="spoilerProtectionEnabled" type="checkbox"><span><strong>Spoiler-Schutz</strong><small>Blendet Hinweise auf spätere Folgen aus.</small></span></label>
-              <label class="check setting-row"><input id="spoilerProtectionRoomMinimum" type="checkbox"><span><strong>In der Watchparty: Stand des Langsamsten</strong><small>Geschützt wird ab der Folge, die noch nicht jeder gesehen hat.</small></span></label>
-              <label class="check setting-row"><input id="spoilerProtectionShareWatchedWithRoom" type="checkbox"><span><strong>Eigenen Stand mit der Runde teilen</strong><small>Damit der gemeinsame Schutz dich mitzählt.</small></span></label>
-            </div>
-          </section>
-
-          <section class="settings-group">
-            <div class="settings-group-head"><h4>Automatisch pausieren</h4></div>
-            <div class="settings-section-grid">
-              <label class="check setting-row"><input id="pauseOnProviderSwitch" type="checkbox"><span><strong>Beim Anbieterwechsel</strong></span></label>
-              <label class="check setting-row"><input id="pauseOnMinimize" type="checkbox"><span><strong>Beim Minimieren</strong></span></label>
-              <label class="check setting-row"><input id="pauseOnBlur" type="checkbox"><span><strong>Wenn ein anderes Fenster aktiv wird</strong><small>Für Nebenbei-Schauen besser aus.</small></span></label>
-            </div>
-          </section>
-
           <details class="setting-info settings-group">
             <summary>Tastenkürzel</summary>
             <div class="tasten-raster">
@@ -862,6 +847,23 @@
               </dl>
             </div>
           </details>
+          <section class="settings-group">
+            <div class="settings-group-head"><h4>Spoiler-Schutz</h4></div>
+            <div class="settings-section-grid">
+              <label class="check setting-row"><input id="spoilerProtectionEnabled" type="checkbox"><span><strong>Spoiler-Schutz</strong><small>Blendet Hinweise auf spätere Folgen aus.</small></span></label>
+              <label class="check setting-row"><input id="spoilerProtectionRoomMinimum" type="checkbox"><span><strong>In der Watchparty: Stand des Langsamsten</strong><small>Geschützt wird ab der Folge, die noch nicht jeder gesehen hat.</small></span></label>
+              <label class="check setting-row"><input id="spoilerProtectionShareWatchedWithRoom" type="checkbox"><span><strong>Eigenen Stand mit der Runde teilen</strong><small>Damit der gemeinsame Schutz dich mitzählt.</small></span></label>
+            </div>
+          </section>
+          <section class="settings-group">
+            <div class="settings-group-head"><h4>Automatisch pausieren</h4></div>
+            <div class="settings-section-grid">
+              <label class="check setting-row"><input id="pauseOnProviderSwitch" type="checkbox"><span><strong>Beim Anbieterwechsel</strong></span></label>
+              <label class="check setting-row"><input id="pauseOnMinimize" type="checkbox"><span><strong>Beim Minimieren</strong></span></label>
+              <label class="check setting-row"><input id="pauseOnBlur" type="checkbox"><span><strong>Wenn ein anderes Fenster aktiv wird</strong><small>Für Nebenbei-Schauen besser aus.</small></span></label>
+            </div>
+          </section>
+          </div>
         </div>
 
         <div class="settings-page" data-page="bild">
@@ -871,6 +873,7 @@
               <p>Schärft Videos im ELFIX-Player mit der Grafikkarte, bis 4K.</p>
             </div>
           </div>
+          <div class="settings-spalten">
           <section class="settings-group">
             <div class="settings-section-grid">
               <label class="check setting-row"><input id="videoUpscaling" type="checkbox" aria-describedby="videoUpscalingStatus"><span><strong>Video-Upscaling</strong><small id="videoUpscalingStatus" role="status" aria-live="polite">Ausgeschaltet</small></span></label>
@@ -889,6 +892,7 @@
               <p>FSR 1 und Anime4K laufen auf AMD, Intel und NVIDIA; Anime4K braucht deutlich mehr Grafikleistung. RTX Video braucht eine NVIDIA-RTX-Karte. Bei eingeblendeten Untertiteln und im Mini-Player bleibt das Originalbild. Für den Fernseher rechnet der PC unter <strong>Geräte & TV</strong> hoch.</p>
             </details>
           </section>
+          </div>
         </div>
 
         <div class="settings-page" data-page="ton">
@@ -898,6 +902,7 @@
               <p>Wie der ELFIX-Player klingt und wo der Ton herauskommt.</p>
             </div>
           </div>
+          <div class="settings-spalten">
           <section class="settings-group">
             <div class="settings-group-head"><h4>Lautstärke</h4></div>
             <div class="settings-section-grid">
@@ -938,6 +943,7 @@
               <div class="setting-row"><span><strong>Mikrofon im Sprachchat</strong><small>Systemstandard oder ein bestimmtes Mikrofon.</small></span><button type="button" class="soft-action" id="tonMikrofon">Einstellen</button></div>
             </div>
           </section>
+          </div>
         </div>
 
         <div class="settings-page" data-page="youtube">
@@ -947,6 +953,7 @@
               <p>Gilt nur für YouTube, auch in der YouTube-Watchparty.</p>
             </div>
           </div>
+          <div class="settings-spalten">
           <section class="settings-group">
             <div class="settings-group-head"><h4>Allgemein</h4></div>
             <div class="settings-section-grid">
@@ -969,6 +976,7 @@
               <label class="check setting-row"><input id="sponsorblockHinweis" type="checkbox"><span><strong>Meldung beim Überspringen</strong><small>Mit „Rückgängig“.</small></span></label>
             </div>
           </section>
+          </div>
         </div>
 
         <div class="settings-page" data-page="allgemein">
@@ -978,12 +986,14 @@
               <p>Wann ELFIX sich meldet und ob es auf deine Stimme hört.</p>
             </div>
           </div>
+          <div class="settings-spalten">
           <section class="settings-group">
             <div class="settings-section-grid">
               <label class="check setting-row"><input id="notifyNewEpisodes" type="checkbox"><span><strong>Bei neuen Folgen benachrichtigen</strong><small>Windows meldet neue Folgen und Staffeln.</small></span></label>
               <label class="check setting-row"><input id="sprachsucheWeckwort" type="checkbox"><span><strong>„Hey Elfix“</strong><small>Hört dauerhaft zu – das Mikrofon bleibt offen. Offline, rund 45 MB Sprachmodell.</small></span></label>
             </div>
           </section>
+          </div>
         </div>
 
         <div class="settings-page is-active" data-page="appearance">

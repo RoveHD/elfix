@@ -95,12 +95,11 @@ public final class Sicherung {
             quellen.put("watchparty", watchparty == null ? null : watchparty.kontoSatz());
             // Die Sitzungen sind gemessene Zeit und kommen nie wieder.
             quellen.put("sitzungen", statistik == null ? new JSONArray() : statistik.alle());
-            // Fassungen und Marken liegen in ihren eigenen Ablagen. Von dort
-            // gelesen und nicht ueber ihre Klassen: die halten ihren Stand im
-            // Kern, und dort ihn abzufragen waere ein zweiter Weg zu denselben
-            // Daten - mit der Gefahr, dass er ein anderes Ergebnis liefert.
+            // Die Fassungen liegen in ihrer eigenen Ablage. Von dort gelesen
+            // und nicht ueber ihre Klasse: die haelt ihren Stand im Kern, und
+            // dort ihn abzufragen waere ein zweiter Weg zu denselben Daten -
+            // mit der Gefahr, dass er ein anderes Ergebnis liefert.
             quellen.put("fassungen", new Ablage(context, "fassungen.json", 1).lesen());
-            quellen.put("marken", new Ablage(context, "marken.json", 1).lesen());
             quellen.put("programm", programmFassung());
             quellen.put("anlass", anlass == null ? "auto" : anlass);
         } catch (Exception fehler) {

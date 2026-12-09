@@ -67,7 +67,6 @@ function videoBauen() {
 function spielerKontext(bild) {
   const elemente = new Map();
   const aktionen = [];
-  const spruenge = [];
   function element(id) {
     if (id === "bild") return bild;
     if (elemente.has(id)) return elemente.get(id);
@@ -100,7 +99,6 @@ function spielerKontext(bild) {
   const bruecke = new Proxy(
     {
       stand: () => {}, aktion: (...werte) => aktionen.push(werte),
-      sprung: (...werte) => spruenge.push(werte),
       syncBereit: () => {}, folgen: async () => null, wechseln: async () => ({ ok: true })
     },
     { get: (objekt, key) => objekt[key] || (() => {}) }
@@ -120,7 +118,7 @@ function spielerKontext(bild) {
     setTimeout, clearTimeout, setInterval: () => 0, clearInterval() {}
   });
   vm.runInContext(SPIELER, c);
-  return { c, aktionen, spruenge };
+  return { c, aktionen };
 }
 
 (async () => {
@@ -177,7 +175,7 @@ function spielerKontext(bild) {
   /* --- 3. Der Rueckblick gehoert allen - auch wenn der Host drueckt -------- */
   for (const host of [true, false]) {
     const bild = videoBauen();
-    const { c, aktionen, spruenge } = spielerKontext(bild);
+    const { c, aktionen } = spielerKontext(bild);
     bild.currentTime = 30;
     vm.runInContext(`inRunde = true; binHost = ${host}; ausRundeBis = 0;
       skipAn = true;
@@ -185,7 +183,7 @@ function spielerKontext(bild) {
 
     await c.markeNutzen();
     pruefe(`Der Sprung hinter den Rueckblick sitzt (${host ? "Host" : "Gast"})`,
-      bild.currentTime === 95 && spruenge.length === 1, String(bild.currentTime));
+      bild.currentTime === 95, String(bild.currentTime));
     pruefe(`Das Ueberspringen geht als "skip" an die Runde (${host ? "Host" : "Gast"})`,
       aktionen.length === 1 && aktionen[0][0] === "skip" && aktionen[0][1] === 95,
       JSON.stringify(aktionen));

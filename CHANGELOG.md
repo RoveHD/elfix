@@ -3,6 +3,41 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.1.2 — 9. Dezember 2026
+
+- **Watchparty mit AnimeJaNai: kein Zurückspringen auf 0 mehr.**
+  - In einer Runde wartet der Player vor dem Start ein paar Sekunden auf den
+    Hochrechner. In dieser Zeit meldete er der Runde „pausiert bei 0“. War
+    der PC Host, wurden alle anderen auf 0 gezogen und angehalten – das
+    Ruckeln, die übersprungenen Bilder und das „zurück auf 0“.
+  - Jetzt meldet der Player keine Stelle, solange die Quelle noch lädt.
+    Play oder Pause in dieser Zeit nennen die Stelle, an der er gleich steht.
+- **Hochrechner startet zuverlässiger.**
+  - War sein Port beim Start noch von der vorigen ELFIX-Instanz belegt,
+    blieb der Hochrechner bis zum nächsten Neustart aus (am 8.12. gut zwei
+    Stunden ohne Hochrechnen für den Fernseher). Jetzt versucht er es nach
+    5, 15 und 30 Sekunden und danach jede Minute erneut.
+  - Ein belegter Suchport ließ den Start bisher für immer hängen, der Player
+    wartete endlos auf „AnimeJaNai startet“. Jetzt ist das ein normaler
+    Startfehler mit neuem Versuch.
+- **AnimeJaNai im PC-Player blendet weich über.**
+  - Der Wechsel von Anime4K zu AnimeJaNai (und zurück) blendet in einer
+    halben Sekunde über, die dunklen Linien sind von Anfang an dabei. Vorher
+    änderte sich das Bild zweimal.
+  - Verpasst der Player den Übergang, rückt AnimeJaNai in derselben Sitzung
+    nach, statt neue Sitzungen zu starten.
+  - „4K“ bleibt 4K, auch auf einem 1440p-Bildschirm („4K SSAA“: hochgerechnet
+    und vom Bildschirm wieder heruntergerechnet, wirkt feiner).
+- **Einstellungen aufgeräumt.**
+  - Die Karten fließen in Spalten ohne Lücken und nutzen breite Fenster mit
+    bis zu drei Spalten. Seiten mit wenigen Karten bleiben schmaler.
+  - Lange Titel in der Seitenleiste (etwa „Mitteilungen & Sprache“) brechen
+    sauber um, statt über den Untertitel zu laufen.
+- **„Gelernte Intros“ entfernt** – am PC, auf dem Handy und auf dem Fernseher.
+  Die Knöpfe für Intro, Rückblick und Abspann kommen nur noch aus AniSkip,
+  IntroDB und Co. Die alten gelernten Daten werden beim Start gelöscht;
+  ältere Sicherungen lassen sich weiter einlesen.
+
 ## 2.1.1 — 9. Dezember 2026
 
 - **Handy und Fernseher: Titel im Player gut lesbar.**

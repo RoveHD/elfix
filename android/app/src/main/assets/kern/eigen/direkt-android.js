@@ -80,8 +80,4 @@ function befehlJetzt(urteil) {
   const plan = sync.startPlan(e, Date.now() + (e.versatz || 0), vorlauf);
   return { ...urteil, position: plan.stelle, wartenMs: plan.wartenMs };
 }
-function intro(marke, position) {
-  const regeln = require("./marken");
-  return { sichtbar: regeln.markePasst(marke, position), ziel: regeln.zielZeit(marke, position) };
-}
-module.exports = { aufloesen, abbrechen, ordnen, naechste, naechsteStaffel, pruefen, befehlJetzt, intro };
+module.exports = { aufloesen, abbrechen, ordnen, naechste, naechsteStaffel, pruefen, befehlJetzt };

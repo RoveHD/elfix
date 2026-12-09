@@ -120,9 +120,6 @@ const providerModel = require("../shared/provider-model");
 // Eintrag der Watchlist, und ein Fehler darin faellt erst auf, wenn nichts mehr
 // zu oeffnen ist.
 const umzug = require("./umzug");
-// Intro ueberspringen: was ein Sprung als Beleg taugt, wann daraus eine Marke
-// wird und was in der Seite dafuer laeuft.
-const marken = require("./marken");
 const fassung = require("./fassung");
 // Das Handy als Fernbedienung: Verbindung zum Relay und der Kopplungscode.
 const { Fernbedienung, codeErzeugen, kopplungsAdresse, webAdresse, relayLage, relayHinweis } = require("./fernbedienung");
@@ -309,10 +306,6 @@ const WATCHPARTY_FILE = path.join(DATA_DIR, "watchparty.json");
 // einmal - richtig waere das Ergebnis trotzdem, aber es waere viel Laerm.
 const GERAETE_FILE = path.join(DATA_DIR, "geraete.json");
 const HOCHRECHNER_DIR = path.join(DATA_DIR, "hochrechner");
-// Die gelernten Intro-Marken. Eigene Datei: sie gehoeren keinem Eintrag der
-// Watchlist, sondern einer Serie - und die kann in der Watchlist stehen oder
-// auch nicht.
-const MARKEN_FILE = path.join(DATA_DIR, "marken.json");
 // Welche Synchronfassung eine Serie hat - Deutsch, Untertitel, Englisch.
 // Ebenfalls eigene Datei und aus demselben Grund: sie gilt der Serie und nicht
 // dem Eintrag, unter dem sie gerade in der Watchlist steht.
@@ -620,6 +613,9 @@ app.whenReady().then(async () => {
   adblock = new AdblockEngine();
   ensureDataDir();
   ablage.zwischenAufraeumen(DATA_DIR);
+  // Die gelernten Intromarken sind entfallen (Dezember 2026). Ihre Datei
+  // raeumt der Start weg; die Knoepfe kommen nur noch aus AniSkip und Co.
+  try { fs.rmSync(path.join(DATA_DIR, "marken.json"), { force: true }); } catch (_) {}
   providers = loadProviders();
   favorites = loadFavorites();
   // Einmalig: eigene Bilder aus der Zeit nachziehen, als sie nur an einer
@@ -2459,25 +2455,6 @@ ipcMain.handle("provider:relocate", async (_event, providerId, neueAdresse) => {
   return { moved: true, providers, favorites, bericht };
 });
 
-// Alles Gelernte vergessen. Der Weg zurueck, wenn eine Marke einmal daneben
-// liegt - und der einzige: nachbessern kann man sie nicht, man kann ihr nur
-// neue Sprünge zeigen.
-ipcMain.handle("marken:vergessen", () => {
-  const anzahl = Object.keys(loadMarken()).length;
-  markenSpeicher = {};
-  markenSchmutzig = true;
-  saveMarken();
-  // Der Knopf in der offenen Seite verschwindet sofort mit.
-  if (isLiveView(activeView)) {
-    executeJavaScriptInMediaFrames(activeView,
-      "window.__elfixMarke && window.__elfixMarke.entfernen()").catch(() => []);
-  }
-  console.log(`[ELFIX MARKEN] ${anzahl} Serien vergessen`);
-  return { vergessen: anzahl };
-});
-
-// Wie viele Serien ELFIX inzwischen kennt - fuer die Zeile in den
-// Einstellungen. Ohne sie waere "vergessen" ein Knopf ins Ungewisse.
 // --- Fernbedienung: die Aufrufe aus der Oberflaeche --------------------------
 
 ipcMain.handle("fern:status", async () => ({
@@ -2558,18 +2535,9 @@ ipcMain.handle("fern:neuer-code", () => {
   return fernbedienung.status();
 });
 
-ipcMain.handle("marken:stand", () => {
-  const eintraege = loadMarken();
-  const schluessel = Object.keys(eintraege);
-  return {
-    serien: schluessel.length,
-    marken: schluessel.filter((eintrag) => eintraege[eintrag]?.marke).length
-  };
-});
-
-// Was ELFIX sich an Fassungen gemerkt hat, und der Weg zurueck. Denselben Weg
-// gibt es fuer die Intromarken, und aus demselben Grund: gelernt wird aus dem
-// eigenen Verhalten, und was daraus wurde, muss man sehen und loeschen koennen.
+// Was ELFIX sich an Fassungen gemerkt hat, und der Weg zurueck: gelernt wird
+// aus dem eigenen Verhalten, und was daraus wurde, muss man sehen und loeschen
+// koennen.
 ipcMain.handle("fassungen:stand", () => {
   const eintraege = loadFassungen();
   const schluessel = Object.keys(eintraege);
@@ -3532,7 +3500,6 @@ function sicherungBauen(anlass = "hand") {
     // Fassung 2 gefehlt - siehe sicherung.js.
     sitzungen: loadSitzungen(),
     fassungen: leseJson(FASSUNGEN_FILE, null),
-    marken: leseJson(MARKEN_FILE, null),
     programm: app.getVersion(),
     anlass
   });
@@ -3759,12 +3726,6 @@ ipcMain.handle("data:backup-import", async () => {
       fassungWartet.clear();
       fassungGemeldet.clear();
       loadFassungen();
-    }
-    if (daten.marken && typeof daten.marken === "object") {
-      nutzerdatenSchreiben(MARKEN_FILE, JSON.stringify(daten.marken, null, 2));
-      markenSpeicher = null;
-      markenSchmutzig = false;
-      loadMarken();
     }
 
     // Und jetzt einlesen wie beim Start. Damit laeuft alles durch dieselbe
@@ -4197,21 +4158,10 @@ function getProviderView(provider) {
         : "Es geht wieder von selbst weiter");
       return;
     }
-    // Ein Sprung im Player. Er ist der einzige Weg, auf dem ELFIX je von einem
-    // Intro erfaehrt.
-    const gesprungen = String(nachricht || "").match(/^__elfix:sprung:(\d+):(\d+)$/);
-    if (gesprungen) {
-      markeLernen(provider, view.webContents.getURL(), Number(gesprungen[1]), Number(gesprungen[2]));
-      return;
-    }
     // Welche Fassung dasteht - und welche jemand angeklickt hat.
     const fassungMeldung = fassung.meldung(nachricht);
     if (fassungMeldung) {
       fassungMelden(provider, view.webContents.getURL(), fassungMeldung.art, fassungMeldung.fassung);
-      return;
-    }
-    if (String(nachricht || "") === marken.MELDE_GENUTZT) {
-      logMediaDiagnostic(provider, view.webContents.getURL(), "marke", "Intro uebersprungen", {});
       return;
     }
     const treffer = String(nachricht || "").match(/^__elfix:next-episode:(\S+)$/);
@@ -4299,7 +4249,6 @@ function getProviderView(provider) {
     installWatchpartyChat(provider, view, view.webContents.getURL()).catch(() => {});
     installHosterQualitaet(view).catch(() => {});
     installAutoplaySchalter(view).catch(() => {});
-    installMarke(provider, view, view.webContents.getURL()).catch(() => {});
     // Vor dem Autostart, nicht danach: der Aufruf setzt die Sperre, auf die
     // resumePendingProviderAutoplay() wartet, noch bevor er selbst etwas tut.
     installFassung(provider, view, view.webContents.getURL()).catch(() => {});
@@ -4403,15 +4352,11 @@ async function syncViewMediaProgress(provider, view, reason = "poll") {
   // sein Player noch keine Stufen.
   await installHosterQualitaet(view).catch(() => {});
   await installAutoplaySchalter(view).catch(() => {});
-  // Der Knopf haengt am selben Takt wie die Steuerung der Watchparty: beim
-  // Laden steht der Rahmen des Hosters oft noch nicht, und ohne Video gibt es
-  // nichts, woran ein Sprung zu merken waere.
-  await installMarke(provider, view, url).catch(() => {});
   // Und dem Handy sagen, was hier gerade laeuft. Die Zeile geht nur hinaus,
   // wenn sie sich geaendert hat.
   fernStandMelden().catch(() => {});
   // Zwischen der Adresse oben und diesem Punkt liegen ein Dutzend Awaits -
-  // Steuerung, Chat, Bildstufe, Autoplay, Marke. Beim Folgenwechsel reicht
+  // Steuerung, Chat, Bildstufe, Autoplay. Beim Folgenwechsel reicht
   // das: die Seite ist dann laengst eine andere, und das Seitenskript liest
   // sie auch. Wer das Ergebnis trotzdem unter der alten Adresse verbucht,
   // schreibt Titel und Serienlaenge einer fremden Serie auf diesen Eintrag.
@@ -8418,8 +8363,39 @@ function syncHochrechner() {
     await hochrechner.verfahrenSetzen(verfahren);
     await hochrechner.einschalten((text) => hochrechnerMelden(text));
     hochrechnerMelden();
-  }).catch((fehler) => console.warn("[ELFIX HOCHRECHNER]", fehler?.message || fehler));
+  }).catch((fehler) => console.warn("[ELFIX HOCHRECHNER]", fehler?.message || fehler))
+    .then(() => hochrechnerNeuVersuchen());
   return hochrechnerLauf;
+}
+
+/*
+ * Port belegt beim Start: noch einmal versuchen.
+ *
+ * Am 8.12.2026 um 16:19 hielt die gerade endende vorige Instanz Port 47820
+ * noch fest ("listen EADDRINUSE"). Der Hochrechner blieb aus, ELFIX ging in
+ * den Hintergrund, und das naechste Oeffnen landete wieder bei genau dieser
+ * Instanz: bis zum Neustart um 18:58 rechnete nichts fuer den Fernseher. Der
+ * Player am Rechner fragt bei jedem Folgenstart neu an, der Fernseher-Weg nur
+ * bei einer Einstellungsaenderung.
+ *
+ * Jetzt: nach 5, 15 und 30 s, danach jede Minute, hoechstens zehnmal. Nur bei
+ * belegtem Port - jeder andere Fehler (keine Karte, Download gescheitert)
+ * wird durch Warten nicht besser.
+ */
+const hochrechnerNeuVersuch = { uhr: null, anzahl: 0 };
+function hochrechnerNeuVersuchen() {
+  const stand = hochrechner?.status();
+  if (stand?.zustand === "bereit") hochrechnerNeuVersuch.anzahl = 0;
+  if (stand?.zustand !== "fehler" || !/EADDRINUSE/.test(String(stand.grund || ""))) return;
+  if (hochrechnerNeuVersuch.uhr || hochrechnerNeuVersuch.anzahl >= 10) return;
+  const sekunden = [5, 15, 30][hochrechnerNeuVersuch.anzahl] ?? 60;
+  hochrechnerNeuVersuch.anzahl += 1;
+  console.log(`[ELFIX HOCHRECHNER] Port belegt - neuer Versuch in ${sekunden} s (${hochrechnerNeuVersuch.anzahl}/10)`);
+  hochrechnerNeuVersuch.uhr = setTimeout(() => {
+    hochrechnerNeuVersuch.uhr = null;
+    syncHochrechner();
+  }, sekunden * 1000);
+  hochrechnerNeuVersuch.uhr.unref?.();
 }
 
 /*
@@ -8474,6 +8450,11 @@ ipcMain.handle("spieler:hochrechner-vorrechnen", async (ereignis, id, bild = {})
     wahl: { verfahren: "animejanai", stufe: settings.hochrechner?.stufe, linien: false } }).catch(() => null);
   spielerVorrat = { url, auftrag };
   return { ok: true };
+});
+/** Was der Player ueber den AnimeJaNai-Uebergang zu sagen hat - nur fuers Protokoll. */
+ipcMain.on("spieler:hinweis", (ereignis, text) => {
+  if (!vomSpieler(ereignis)) return;
+  console.log(`[ELFIX HOCHRECHNER] Player: ${String(text || "").slice(0, 200)}`);
 });
 /** Steht fuer genau diese Folge ein Vorrat ab dem Anfang? */
 ipcMain.handle("spieler:hochrechner-vorrat", async (ereignis, id) => {
@@ -10043,19 +10024,6 @@ function watchpartySerieForUrl(url) {
 // Live anhat und irgendeine Folge dieser Serie offen hat, ist live - auch bei
 // pausiertem Player. Frueher haing das an der Folge des Raum-Eintrags, weshalb
 // "Live aus" stand, sobald man weiter war als der gespeicherte Stand.
-// Gibt dieses Geraet in dieser Runde den Takt vor?
-//
-// Dieselbe Frage, die die Live-Anzeige unter `host` beantwortet, und dieselbe
-// Rechnung: der Raumzustand nennt den Host und die eigene Kennung. Sie steht
-// hier als eigene Funktion, weil das Lernen der Intromarken sie ebenfalls
-// braucht - und zwei Auslegungen von "ich bin Host" waeren zwei Wahrheiten.
-function istWatchpartyHostFuer(key, url) {
-  const raum = watchpartyRaumForUrl(url);
-  if (!key || !raum) return false;
-  const eintrag = watchpartyEintrag(key, raum);
-  return Boolean(eintrag?.hostId) && eintrag.hostId === eintrag.myId;
-}
-
 function watchpartyLiveKeyForUrl(url) {
   const key = watchpartySerieForUrl(url);
   const raum = watchpartyRaumForUrl(url);
@@ -10509,111 +10477,6 @@ function fernStandScript() {
       paused: Boolean(media.paused)
     };
   })()`;
-}
-
-// --- Intro ueberspringen -----------------------------------------------------
-//
-// Die Regeln stehen in marken.js, hier steht nur, wann gelesen und geschrieben
-// wird. Gelernt wird aus den eigenen Sprüngen: wer eine Serie schaut, spult das
-// Intro selbst weg, jede Folge an derselben Stelle - das ist das Einzige, was
-// ELFIX von einem Intro je erfahren kann.
-let markenSpeicher = null;
-let markenSchmutzig = false;
-
-function loadMarken() {
-  if (markenSpeicher) return markenSpeicher;
-  try {
-    const roh = nutzerdatenLesen(MARKEN_FILE, "marken", null);
-    markenSpeicher = roh && typeof roh.eintraege === "object" && roh.eintraege ? roh.eintraege : {};
-  } catch {
-    markenSpeicher = {};
-  }
-  return markenSpeicher;
-}
-
-function saveMarken() {
-  if (!markenSchmutzig) return;
-  ensureDataDir();
-  try {
-    nutzerdatenSchreiben(MARKEN_FILE, JSON.stringify({ version: 1, eintraege: loadMarken() }, null, 2));
-    markenSchmutzig = false;
-  } catch (fehler) {
-    console.log("[ELFIX MARKEN] nicht gespeichert: " + (fehler?.message || fehler));
-  }
-}
-
-// Unter welchem Schluessel die Marke dieser Seite liegt: Titel und Staffel.
-// Ausdruecklich der Titel und nicht die Adresse - ein Anbieterumzug soll die
-// gelernten Marken nicht mitnehmen muessen.
-function markenSchluesselFuer(provider, url) {
-  const identity = episodeIdentity(url);
-  if (!identity) return "";
-  const eintrag = favorites.find((favorite) => favorite.providerId === provider?.id
-    && episodeIdentity(favorite.url)?.key === identity.key);
-  const titel = taste.titelSchluessel(eintrag?.title || cleanBaseMediaTitle("", url));
-  return marken.schluessel(titel, identity.season);
-}
-
-function markeFuer(schluessel) {
-  if (!schluessel) return null;
-  return loadMarken()[schluessel]?.marke || null;
-}
-
-// Ein Sprung aus der Seite. Er wird aufgenommen, und daraus faellt - vielleicht
-// - eine Marke.
-function markeLernen(provider, url, von, nach) {
-  const schluessel = markenSchluesselFuer(provider, url);
-  if (!schluessel) return;
-  const identity = episodeIdentity(url);
-  const eintraege = loadMarken();
-  const vorher = eintraege[schluessel] || { spruenge: [], marke: null };
-  const spruenge = marken.sprungAufnehmen(vorher.spruenge, {
-    folge: identity?.episode || 0,
-    von,
-    nach
-  });
-  if (spruenge === vorher.spruenge) return;
-
-  const marke = marken.markeAus(spruenge);
-  eintraege[schluessel] = { spruenge, marke };
-  markenSchmutzig = true;
-  saveMarken();
-
-  const vorherBelege = vorher.marke?.belege || 0;
-  if (marke && marke.belege > vorherBelege) {
-    console.log(`[ELFIX MARKEN] ${schluessel}: Intro bei ${marke.von}s, ${marke.dauer}s lang (${marke.belege} Folgen)`);
-    // Erst ab der zweiten Uebereinstimmung gibt es ueberhaupt etwas zu zeigen.
-    if (vorherBelege === 0) sendToast("Intro gemerkt — ab der nächsten Folge steht der Knopf da");
-  }
-}
-
-// Das Skript in die Seite bringen. Es laeuft im Fortschritts-Takt erneut und
-// reicht dann nur die Marke nach - eingerichtet wird es genau einmal je Video.
-async function installMarke(provider, view, url) {
-  if (!isLiveView(view)) return;
-  if (settings.playback?.introSkip === false) {
-    // Ausgeschaltet heisst auch: der Knopf verschwindet sofort, nicht erst bei
-    // der naechsten Folge.
-    await executeJavaScriptInMediaFrames(view,
-      "window.__elfixMarke && window.__elfixMarke.entfernen()").catch(() => []);
-    return;
-  }
-  const schluessel = markenSchluesselFuer(provider, url);
-  if (!schluessel) return;
-  // Waehrend einer laufenden Watchparty wird nicht gelernt - beim Gast. Der
-  // Player wird dort staendig auf den Host gezogen, und diese Sprünge sind
-  // nicht die Entscheidung dessen, der hier sitzt.
-  //
-  // Beim Host schon. Genau das war der gemeldete Fehler: wer eine Serie in
-  // einer Runde schaut und jede Folge das Intro wegspult, brachte ELFIX damit
-  // nichts bei - die Regel machte keinen Unterschied zwischen "mein Player
-  // wird gezogen" und "ich ziehe ihn". Fuer den Host ist der Sprung seine
-  // eigene Entscheidung; er ist derjenige, an dem sich alle anderen
-  // orientieren.
-  const liveKey = watchpartyLiveKeyForUrl(url);
-  const lernen = !liveKey || istWatchpartyHostFuer(liveKey, url);
-  await executeJavaScriptInMediaFrames(view,
-    marken.markenScript(markeFuer(schluessel), { lernen })).catch(() => []);
 }
 
 // --- Fassung merken ----------------------------------------------------------
@@ -12316,29 +12179,6 @@ function spielerLaufSetzen(provider, url, ergebnis, optionen = {}) {
 }
 
 /**
- * Die gelernte Intro-Marke fuer die laufende Folge - fertig zum Vergleichen.
- *
- * Der Player bekommt keine Regel, sondern Zahlen: ab wann der Knopf zu sehen
- * ist, bis wann, und wohin er springt. Die Regel selbst bleibt in marken.js -
- * sie an zwei Stellen zu haben hiesse, sie zweimal zu aendern.
- */
-function spielerMarke() {
-  if (!spielerLauf) return null;
-  if (settings.playback?.introSkip === false) return null;
-  const provider = spielerAnbieter();
-  if (!provider) return null;
-  const marke = markeFuer(markenSchluesselFuer(provider, spielerLauf.url));
-  if (!marke) return null;
-  return {
-    von: Number(marke.von) || 0,
-    dauer: Number(marke.dauer) || 0,
-    ab: Math.max(0, (Number(marke.von) || 0) - marken.FENSTER_VOR_S),
-    bis: (Number(marke.von) || 0) + marken.FENSTER_NACH_S,
-    ziel: (Number(marke.von) || 0) + (Number(marke.dauer) || 0)
-  };
-}
-
-/**
  * Der Auftrag, wie die Seite ihn bekommt.
  *
  * Die Folgenliste kommt bewusst *nicht* mit: sie braucht einen Seitenaufruf,
@@ -12522,7 +12362,6 @@ function spielerAuftrag() {
     // Schwelle wie am alten Knopf in der Anbieterseite - die Zahl steht an
     // einer Stelle, damit beide Wege nicht auseinanderlaufen.
     weiterAbProzent: NEXT_EPISODE_PROMPT_PERCENT,
-    marke: spielerMarke(),
     skipSegments: settings.playback?.skipSegments !== false,
     videoUpscaling: spielerUpscalingAktiv(),
     ton: settings.ton || tonNormalisieren({}),
@@ -12975,31 +12814,6 @@ ipcMain.on("spieler:stand", (ereignis, stand) => {
     playedSeconds: sanitizePositiveNumber(stand?.gelaufen),
     ended: Boolean(stand?.beendet)
   });
-});
-
-/**
- * Ein Sprung im eigenen Player.
- *
- * Daraus wird das Intro gelernt - nach genau derselben Regel wie aus einem
- * Sprung im Rahmen des Hosters: zwei uebereinstimmende Sprünge in zwei
- * verschiedenen Folgen ergeben eine Marke.
- *
- * Der Sprung des Intro-Knopfes selbst zaehlt nicht mit. Er ist keine
- * Entscheidung ueber die Stelle, sondern das Einloesen einer bereits
- * gelernten - wer ihn mitzaehlte, bestaetigte der Marke immer nur sich selbst.
- */
-ipcMain.on("spieler:sprung", (ereignis, von, nach, genutzt) => {
-  if (!vomSpieler(ereignis)) return;
-  if (genutzt) return;
-  if (settings.playback?.introSkip === false) return;
-  const provider = spielerAnbieter();
-  if (!provider) return;
-  markeLernen(provider, spielerLauf.url, sanitizePositiveNumber(von), sanitizePositiveNumber(nach));
-  // Wurde daraus gerade eine Marke, soll der Knopf nicht erst bei der
-  // uebernaechsten Folge dastehen.
-  if (spielerView && !spielerView.webContents.isDestroyed()) {
-    spielerView.webContents.send("spieler:marke", spielerMarke());
-  }
 });
 
 ipcMain.on("spieler:fehler", (ereignis, text, auftragId) => {
@@ -18712,7 +18526,6 @@ function normalizeSettings(raw) {
       schlafmodus: (raw?.playback?.schlafmodus ?? settings?.playback?.schlafmodus) !== false,
       // Von Haus aus an. Der Knopf kann nichts tun, bevor man ihm das Intro
       // zweimal selbst gezeigt hat - und er springt nie von allein.
-      introSkip: raw?.playback?.introSkip !== false,
       skipSegments: raw?.playback?.skipSegments !== false,
       // Von Haus aus an. Wer den Schalter einmal selbst bedient hat, behaelt
       // seine Wahl; alte Einstellungen ohne diese Spur ziehen das neue Standard-An.
@@ -18941,7 +18754,6 @@ function defaultSettings() {
       sitzungKennung: true
     },
     playback: {
-      introSkip: true,
       skipSegments: true,
       videoUpscaling: true,
       videoUpscalingMethod: "auto",

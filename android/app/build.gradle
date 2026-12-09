@@ -59,7 +59,6 @@ def kernModule = [
     "src/sponsorblock.js",
     "src/voe-qualitaet.js",
     "src/fassung.js",
-    "src/marken.js",
     "src/geraete.js",
     "src/geraete-schluessel.js",
     "src/geraete-stand.js",
@@ -396,7 +395,7 @@ androidComponents {
  *
  * Am Rechner spielt ELFIX seine Skripte in jeden Rahmen einer Seite ein, auch
  * in den cross-origin-Rahmen des Hosters. Genau dort liegt das Video: die
- * Intromarken brauchen seine Zeitachse, die Qualitaetswahl seinen Player, und
+ * Qualitaetswahl braucht seinen Player, und
  * die Messung zaehlt dort die wirklich gespielten Sekunden.
  *
  * WebView.evaluateJavascript erreicht nur das Hauptdokument. androidx.webkit

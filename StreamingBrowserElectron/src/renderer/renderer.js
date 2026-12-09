@@ -508,7 +508,6 @@ function tonAuslesen() {
     ausgabe: tonAusgabe ? tonAusgabe.value : (bisher.ausgabe || "")
   };
 }
-const introSkip = document.querySelector("#introSkip");
 const skipSegments = document.querySelector("#skipSegments");
 const videoUpscaling = document.querySelector("#videoUpscaling");
 // Erst ein eigener Klick macht aus dem Standard-An eine feste Wahl.
@@ -564,8 +563,6 @@ const SPONSORBLOCK_STANDARD = {
   enabled: true, sponsor: "skip", selfpromo: "skip", interaction: "skip",
   intro: "off", outro: "off", preview: "off", music_offtopic: "skip", filler: "off", hinweis: true
 };
-const markenStand = document.querySelector("#markenStand");
-const markenVergessen = document.querySelector("#markenVergessen");
 const rememberLanguage = document.querySelector("#rememberLanguage");
 const fassungenStand = document.querySelector("#fassungenStand");
 const fassungenVergessen = document.querySelector("#fassungenVergessen");
@@ -1547,7 +1544,6 @@ function bindEvents() {
     try { await api.openVoiceSettings?.(); }
     catch (_) { showToast("Mikrofon-Einstellungen konnten nicht geöffnet werden."); }
   });
-  introSkip?.addEventListener("change", saveSettings);
   skipSegments?.addEventListener("change", saveSettings);
   videoUpscaling?.addEventListener("change", async () => {
     videoUpscalingAngefasst = true;
@@ -1580,7 +1576,6 @@ function bindEvents() {
   for (const feld of Object.values(sponsorblockFelder)) {
     feld?.addEventListener("change", saveSettings);
   }
-  markenVergessen?.addEventListener("click", markenVergessenLassen);
   rememberLanguage?.addEventListener("change", saveSettings);
   fassungenVergessen?.addEventListener("click", fassungenVergessenLassen);
   showReviewLink?.addEventListener("change", saveSettings);
@@ -2120,24 +2115,7 @@ function renderWatchpartyStatus(state) {
   }).join(" · ");
 }
 
-// Was ELFIX bisher an Intros gelernt hat. Ohne diese Zeile waere "Vergessen"
-// ein Knopf ins Ungewisse.
-async function renderMarkenStand() {
-  if (!markenStand) return;
-  const stand = await api.getMarkenStand?.().catch(() => null);
-  if (!stand || !stand.serien) {
-    markenStand.textContent = "Noch nichts gelernt.";
-    if (markenVergessen) markenVergessen.disabled = true;
-    return;
-  }
-  const serien = stand.serien === 1 ? "1 Serie" : `${stand.serien} Serien`;
-  markenStand.textContent = stand.marken
-    ? `${serien} beobachtet, für ${stand.marken} davon steht der Knopf bereit.`
-    : `${serien} beobachtet — noch keine Stelle hat sich wiederholt.`;
-  if (markenVergessen) markenVergessen.disabled = false;
-}
-
-// Dasselbe fuer die Fassungen. Ohne diese Zeile waere nicht zu sehen, ob ELFIX
+// Was ELFIX sich an Fassungen gemerkt hat. Ohne diese Zeile waere nicht zu sehen, ob ELFIX
 // ueberhaupt etwas gemerkt hat - und eine Vorwahl, die man nicht kennt, ist
 // eine Seite, die sich unerklaerlich anders verhaelt.
 async function renderFassungenStand() {
@@ -2159,14 +2137,6 @@ async function fassungenVergessenLassen() {
   await api.forgetFassungen?.();
   renderFassungenStand();
   showToast("Gemerkte Fassungen vergessen");
-}
-
-async function markenVergessenLassen() {
-  if (!confirm("Alle gelernten Intro-Stellen vergessen?")) return;
-  await api.forgetMarken?.();
-  renderMarkenStand();
-  api.getFernStatus?.().then(renderFernStatus).catch(() => {});
-  showToast("Gelernte Intros vergessen");
 }
 
 // Die Statusseite des Relays. Sie beantwortet die Frage, die "Nicht verbunden"
@@ -10184,7 +10154,6 @@ function renderSettings() {
   if (fillerUeberspringen) fillerUeberspringen.checked = settings.playback?.fillerUeberspringen === true;
   if (schlafmodus) schlafmodus.checked = settings.playback?.schlafmodus !== false;
   tonFormularFuellen();
-  if (introSkip) introSkip.checked = settings.playback?.introSkip !== false;
   if (skipSegments) skipSegments.checked = settings.playback?.skipSegments !== false;
   if (videoUpscaling) videoUpscaling.checked = settings.playback?.videoUpscaling !== false;
   if (videoUpscalingMethod) videoUpscalingMethod.value = settings.playback?.videoUpscalingMethod || "auto";
@@ -10204,7 +10173,6 @@ function renderSettings() {
     if (feld.tagName === "SELECT") feld.value = typeof wert === "boolean" ? (wert ? "skip" : "off") : wert;
     else feld.checked = wert;
   }
-  renderMarkenStand();
   if (rememberLanguage) rememberLanguage.checked = settings.playback?.rememberLanguage !== false;
   renderFassungenStand();
   // Aus, solange nichts anderes dasteht - eine Meldung, die man nicht bestellt
@@ -10472,7 +10440,6 @@ async function saveSettings(options = {}) {
     autoplayNextEpisode: autoplayNextEpisode ? autoplayNextEpisode.checked : settings.playback?.autoplayNextEpisode !== false,
     fillerUeberspringen: fillerUeberspringen ? fillerUeberspringen.checked : settings.playback?.fillerUeberspringen === true,
     schlafmodus: schlafmodus ? schlafmodus.checked : settings.playback?.schlafmodus !== false,
-    introSkip: introSkip ? introSkip.checked : settings.playback?.introSkip !== false,
     skipSegments: skipSegments ? skipSegments.checked : settings.playback?.skipSegments !== false,
     videoUpscaling: videoUpscaling ? videoUpscaling.checked : settings.playback?.videoUpscaling !== false,
     videoUpscalingGewaehlt: videoUpscalingAngefasst || settings.playback?.videoUpscalingGewaehlt === true,

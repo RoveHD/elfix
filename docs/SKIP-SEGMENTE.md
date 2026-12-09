@@ -63,7 +63,7 @@ Intern: `{ type, start, end, source, confidence }`, Sekunden und die Typen
 Ein ausdrücklicher Beleg für einen nicht vorhandenen Abschnitt von SkipDB oder
 TheIntroDB wird als
 `absent: true` gespeichert; er ist kein sichtbarer Knopf und wird nicht durch
-einen nachrangigen Treffer oder ein gelerntes Intro ersetzt.
+einen nachrangigen Treffer ersetzt.
 
 Es gibt keine gemittelten Zeitgrenzen. Nahezu gleiche Abschnitte innerhalb
 einer Quelle werden mit zwei Sekunden Grenztoleranz zusammengefasst; bei
@@ -155,9 +155,8 @@ Der vorhandene Knopf wird wiederverwendet: „Intro überspringen“, „Rückbl
 überspringen“, „Abspann überspringen“, „Vorschau überspringen“. Sichtbar nur in
 `start <= currentTime < end`; ein Klick verwendet den vorhandenen Spulweg ans
 Ende. Kein automatisches Überspringen und kein zusätzlicher Autoplay-Countdown.
-Watchparty erhält eine normale Seek-Aktion. Solche Sprünge werden nicht als
-neue manuell gelernte Intros gewertet. Gelernte Intros bleiben ein getrennt
-abschaltbarer Fallback.
+Watchparty erhält eine gemeinsame Skip-Aktion. Gelernte Intros gibt es seit
+2.1.2 nicht mehr.
 
 Desktop verwendet die gemeinsame Auswahl direkt; Android/Phone und Android TV
 verwenden dieselben normalisierten Daten im vorhandenen Media3-Player. Die
@@ -168,9 +167,8 @@ unpassende Antworten.
 
 Im Repository existiert kein WebOS-Player oder WebOS-Build. Das gemeinsame
 JavaScript-Modul ist auch im Browser nutzbar; eine tatsächliche WebOS-Anbindung
-wird nicht behauptet. In fremden Hoster-Webseiten bleibt der bisherige gelernte
-Intro-Weg bestehen; die neue öffentliche Segmenterkennung gilt für den eigenen
-Desktop-/Media3-Player.
+wird nicht behauptet. Die öffentliche Segmenterkennung gilt für den eigenen
+Desktop-/Media3-Player; in fremden Hoster-Webseiten gibt es keinen Intro-Knopf.
 
 ## Validierung
 

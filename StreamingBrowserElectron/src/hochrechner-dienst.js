@@ -551,8 +551,19 @@ class Hochrechner {
           const antwortText = regeln.suchAntwort(this.zugang(), nachricht.toString("utf8"));
           if (antwortText) suche.send(antwortText, absender.port, absender.address);
         });
-        suche.on("error", (f) => this.log(`[ELFIX HOCHRECHNER] Suche: ${f.message}`));
-        suche.bind(regeln.SUCH_PORT, () => { this.suche = suche; fertig(); });
+        let gebunden = false;
+        suche.on("error", (f) => {
+          this.log(`[ELFIX HOCHRECHNER] Suche: ${f.message}`);
+          // Vor dem Binden heisst ein Fehler: der Suchport ist belegt. Bisher
+          // wurde das nur geloggt - das Versprechen blieb offen, einschalten()
+          // und damit jedes spaetere syncHochrechner() hingen fuer immer, und
+          // der Player wartete endlos auf "AnimeJaNai startet". Jetzt ist es ein
+          // gewoehnlicher Startfehler (ausschalten() schliesst den TCP-Server).
+          if (gebunden) return;
+          try { suche.close(); } catch { /* schon zu */ }
+          fehler(f);
+        });
+        suche.bind(regeln.SUCH_PORT, () => { gebunden = true; this.suche = suche; fertig(); });
       });
     });
   }

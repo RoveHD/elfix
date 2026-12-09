@@ -80,8 +80,8 @@ import org.json.JSONObject;
  * sichtbaren Fokuszustand - ohne den ist am Fernseher nicht zu erkennen, worauf
  * das Steuerkreuz gerade zeigt.
  *
- * <p>Alles unterhalb der Gestaltung - Quelle, Takt, Fortschritt, Watchparty,
- * Intro-Marke - ist unveraendert: die Wiedergabe wusste nie, wie sie aussieht.
+ * <p>Alles unterhalb der Gestaltung - Quelle, Takt, Fortschritt, Watchparty -
+ * ist unveraendert: die Wiedergabe wusste nie, wie sie aussieht.
  */
 @androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
 final class DirektSpieler {
@@ -100,10 +100,8 @@ final class DirektSpieler {
         boolean darfAutoplay();
         /** Relay queue takes priority at the real media end. */
         default boolean queueWeiter() { return false; }
-        void marke(Consumer<JSONObject> fertig);
         /** Cache-first Kennung fuer externe Vorspann- und Abspannsegmente. */
         default void skipKontext(Consumer<JSONObject> fertig) { fertig.accept(null); }
-        void sprung(double von, double nach);
         /**
          * Die Bedienung ist gekommen oder gegangen.
          *
@@ -365,25 +363,12 @@ final class DirektSpieler {
     private int netzGeneration;
     private boolean challengeWartet;
     private boolean challengeSollSpielen;
-    private JSONObject introMarke;
     private double introZiel;
-    /** Laeuft gerade eine Frage an den Kern, ob der Intro-Knopf stehen soll? */
-    private boolean introFrageLaeuft;
-    private long introFrageSeit;
-    /** Das gerade sichtbare Ziel kam aus der externen Segmentquelle. */
-    private boolean introExtern;
-    /** Der naechste seek ist ein externer Knopf und wird nie gelernt. */
-    private boolean externerSprungOffen;
     /** Bei einer Quelle genau einmal geladen; die Laufzeit gehoert zum Cache-Schluessel. */
     private boolean skipKontextAngefordert;
     private double skipLaufzeit = -1;
     private long skipQuellenFolge;
     private final ArrayList<JSONObject> skipSegmente = new ArrayList<>();
-    /** Auch ein noIntro-Beleg unterdrueckt die gelernte Intro-Marke. */
-    private boolean skipHatIntroBeleg;
-    private double sprungVon = -1;
-    private double sprungNach;
-    private long letzteMarkenFrage;
     private Befehl wartenderBefehl;
     /** Laufende Nummer fuer zusammengehoerende Debug-Zeilen eines Rundenbefehls. */
     private long frameDiagnoseBefehl;
@@ -2119,19 +2104,14 @@ final class DirektSpieler {
     }
 
     private void introSpringen() {
-        if (player == null || introZiel <= position()) return;
-        if (introExtern) {
-            JSONObject segment = skipSegmentAktiv(skipSegmente, position(), dauer());
-            // Das Segment kann zwischen zwei Takten geendet haben. Es darf
-            // dann weder ein altes Ziel anspringen noch zur Marke werden.
-            if (segment == null) return;
-            introZiel = segment.optDouble("end", 0);
-            if (!(introZiel > position())) return;
-            sprungVon = -1;
-            handler.removeCallbacks(sprungMelden);
-            externerSprungOffen = true;
-        }
-        if (!introStelleSetzen(introZiel)) externerSprungOffen = false;
+        if (player == null || !skipSegmenteEingeschaltet()) return;
+        JSONObject segment = skipSegmentAktiv(skipSegmente, position(), dauer());
+        // Das Segment kann zwischen zwei Takten geendet haben. Dann darf kein
+        // altes Ziel angesprungen werden.
+        if (segment == null) return;
+        introZiel = segment.optDouble("end", 0);
+        if (!(introZiel > position())) return;
+        introStelleSetzen(introZiel);
     }
 
     private void autoplayText() {
@@ -2429,9 +2409,6 @@ final class DirektSpieler {
         skipLaufzeit = -1;
         skipSegmente.clear();
         skipMarken.setzen(null, 0);
-        skipHatIntroBeleg = false;
-        introExtern = false;
-        externerSprungOffen = false;
         quelleLaedt = true;
         challengeWartet = false;
         hochrechnerFehler = 0;
@@ -2636,21 +2613,10 @@ final class DirektSpieler {
             @Override public void onPositionDiscontinuity(Player.PositionInfo alt, Player.PositionInfo neu, int reason) {
                 if (SystemClock.uptimeMillis() < erwartetBis && Math.abs(neu.positionMs / 1000.0 - erwartetSeek) < 2) {
                     erwartetSeek = -1;
-                    // Ein externer Button benutzt denselben watchparty-faehigen
-                    // Seek-Pfad, darf aber nie als gelernter Sprung nachlaufen.
-                    if (externerSprungOffen) externerSprungOffen = false;
                     return;
                 }
                 if (aktiv && bereitGemeldet && reason == Player.DISCONTINUITY_REASON_SEEK) {
                     liveMelden("seek");
-                    if (externerSprungOffen) {
-                        externerSprungOffen = false;
-                    } else {
-                        if (sprungVon < 0) sprungVon = alt.positionMs / 1000.0;
-                        sprungNach = neu.positionMs / 1000.0;
-                        handler.removeCallbacks(sprungMelden);
-                        handler.postDelayed(sprungMelden, 800);
-                    }
                 }
             }
         });
@@ -3256,60 +3222,14 @@ final class DirektSpieler {
         if (befehl.bereit != null) befehl.bereit.run();
     }
 
-    private final Runnable sprungMelden = this::sprungAbschliessen;
-    private void sprungAbschliessen() {
-        if (!geschlossen && sprungVon >= 0) umgebung.sprung(sprungVon, sprungNach);
-        sprungVon = -1;
-    }
-
     private void introPruefen() {
         if (player == null || geschlossen) return;
         skipSegmenteLaden();
-        JSONObject extern = skipSegmenteEingeschaltet()
+        JSONObject segment = skipSegmenteEingeschaltet()
             ? skipSegmentAktiv(skipSegmente, position(), dauer()) : null;
-        if (extern != null) {
-            introExtern = true;
-            introZiel = extern.optDouble("end", 0);
-            introZeigen(skipBeschriftung(extern.optString("type")));
-            return;
-        }
-        introExtern = false;
-        if (skipSegmenteEingeschaltet() && skipHatIntroBeleg) {
-            introVerbergen();
-            return;
-        }
-        if (SystemClock.uptimeMillis() - letzteMarkenFrage >= 5000) {
-            letzteMarkenFrage = SystemClock.uptimeMillis();
-            final long quelle = skipQuellenFolge;
-            umgebung.marke(marke -> {
-                if (!geschlossen && quelle == skipQuellenFolge && !introExtern
-                    && !(skipSegmenteEingeschaltet() && skipHatIntroBeleg)) introMarke = marke;
-            });
-        }
-        if (introMarke == null) { introVerbergen(); return; }
-        // Hoechstens eine Frage zugleich (9.12.2026). Viermal je Sekunde gefragt,
-        // stauten sich die Antworten auf dem Stick; jede kam mehr als eine
-        // Sekunde spaet, wurde verworfen - und "Intro ueberspringen" blieb stehen.
-        // Eine verlorene Antwort (Kern neu gestartet) sperrt nicht fuer immer.
-        if (introFrageLaeuft && SystemClock.uptimeMillis() - introFrageSeit < 3000) return;
-        introFrageLaeuft = true;
-        introFrageSeit = SystemClock.uptimeMillis();
-        ExoPlayer lauf = player;
-        final long quelle = skipQuellenFolge;
-        final double markenStelle = position();
-        kern.rufe("direkt-android.intro", Kern.args(introMarke, markenStelle), (wert, fehler) -> {
-            introFrageLaeuft = false;
-            if (geschlossen || player != lauf || quelle != skipQuellenFolge || introExtern
-                || (skipSegmenteEingeschaltet() && skipHatIntroBeleg)) return;
-            try {
-                JSONObject stand = new JSONObject(wert);
-                // Verbergen gilt immer, auch verspaetet; Zeigen nur zur Stelle von eben.
-                if (!stand.optBoolean("sichtbar")) { introVerbergen(); return; }
-                if (Math.abs(position() - markenStelle) > 1) return;
-                introZiel = stand.optDouble("ziel");
-                introZeigen("Intro überspringen");
-            } catch (Exception ignoriert) { }
-        });
+        if (segment == null) { introVerbergen(); return; }
+        introZiel = segment.optDouble("end", 0);
+        introZeigen(skipBeschriftung(segment.optString("type")));
     }
 
     /**
@@ -3327,7 +3247,6 @@ final class DirektSpieler {
                 skipLaufzeit = -1;
                 skipSegmente.clear();
                 skipMarken.setzen(null, 0);
-                skipHatIntroBeleg = false;
             }
             return;
         }
@@ -3339,7 +3258,6 @@ final class DirektSpieler {
         if (skipLaufzeit >= 0 && Math.round(skipLaufzeit) != Math.round(laufzeit)) {
             skipSegmente.clear();
             skipMarken.setzen(null, 0);
-            skipHatIntroBeleg = false;
         }
         skipKontextAngefordert = true;
         skipLaufzeit = laufzeit;
@@ -3368,14 +3286,12 @@ final class DirektSpieler {
                         || Math.round(dauer()) != Math.round(laufzeit)
                         || !skipSegmenteEingeschaltet()) return;
                     skipSegmente.clear();
-                    skipHatIntroBeleg = false;
                     try {
                         JSONArray antwort = new JSONArray(wert);
                         for (int i = 0; i < antwort.length(); i++) {
                             JSONObject segment = antwort.optJSONObject(i);
                             if (segment == null) continue;
                             skipSegmente.add(segment);
-                            if ("intro".equals(segment.optString("type"))) skipHatIntroBeleg = true;
                         }
                     } catch (Exception ignoriert) { }
                     skipMarken.setzen(skipSegmente, laufzeit);
@@ -3431,7 +3347,7 @@ final class DirektSpieler {
         introSchwebend.setText(text + "  ·  OK");
         introSchwebend.setVisibility(View.VISIBLE);
         if (neu) Log.i("ELFIX", "Skip angeboten: " + text + " bei " + Math.round(position())
-            + "s bis " + Math.round(introZiel) + "s" + (introExtern ? " (Segment)" : " (Marke)"));
+            + "s bis " + Math.round(introZiel) + "s");
     }
 
     private void introVerbergen() {
@@ -3796,8 +3712,6 @@ final class DirektSpieler {
         letzteBildFreigabeNs = Long.MIN_VALUE;
         hlsZeit = null;
         if (player == null) return;
-        handler.removeCallbacks(sprungMelden);
-        sprungMelden.run();
         if (wartenderBefehl != null) {
             wartenderBefehl.angewendet = false;
             wartenderBefehl.rechnet = false;
@@ -4194,7 +4108,6 @@ final class DirektSpieler {
 
     void schliessen() {
         vorschau.schliessen();
-        sprungMelden.run();
         wartenderBefehl = null;
         geschlossen = true;
         handler.removeCallbacksAndMessages(null);

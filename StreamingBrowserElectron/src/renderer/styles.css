@@ -4274,13 +4274,22 @@ input[type="color"] {
   letter-spacing: .04em;
 }
 
+/* Eine Spalte und kein Raster: das Raster gab jedem Reiter nur die Hoehe
+   eines einzeiligen Titels, ein umbrechender Titel schob seine Hinweiszeile
+   dann in den naechsten Reiter (9.12.2026). Flex misst jeden Reiter so, wie
+   er wirklich umbricht; flex-shrink 0, damit die scrollende Leiste keinen
+   Reiter zusammendrueckt. */
 .settings-nav {
   min-height: 0;
   overflow: auto;
-  display: grid;
-  align-content: start;
+  display: flex;
+  flex-direction: column;
   gap: 4px;
   padding-right: 2px;
+}
+
+.settings-nav > * {
+  flex-shrink: 0;
 }
 
 .tab {
@@ -4316,12 +4325,17 @@ input[type="color"] {
   background: color-mix(in srgb, var(--hover), transparent 20%);
 }
 
-/* Zweizeilige Navigation: Symbol links ueber beide Zeilen, darunter der Hinweis. */
+/* Zweizeilige Navigation: Symbol links ueber beide Zeilen, darunter der Hinweis.
+   Die Zeilen sind max-content und nicht auto (9.12.2026: "wenns klein gemacht
+   wird dann siehts kacke aus"): bricht ein langer Titel wie "Mitteilungen &
+   Sprache" um, blieb der Reiter 48 Pixel hoch, und die Hinweiszeile - wegen
+   overflow:hidden zusammendrueckbar - schrumpfte auf 0 und lag ueber dem
+   Titel. So waechst der Reiter mit. */
 .settings-nav .tab {
   height: auto;
   min-height: 48px;
   padding: 7px 12px;
-  grid-template-rows: auto auto;
+  grid-template-rows: max-content max-content;
   row-gap: 2px;
   align-items: center;
 }
@@ -9336,22 +9350,44 @@ button:focus-visible,
 }
 
 /* Breite Fenster nutzen (8.12.2026: "mach die settings das sie den Platz
-   nutzen rechts"). Die Gruppen stehen in einem Raster mit Spalten von
-   mindestens 520 Pixeln - auf einem breiten Bildschirm zwei nebeneinander, auf
-   einem schmalen wie bisher eine. Kein mehrspaltiger Textfluss: die Seite ist
-   selbst der Scrollbereich mit fester Hoehe, Spalten liefen dort seitwaerts
-   aus dem Bild. */
+   nutzen rechts"), und zwar ohne Loecher (9.12.2026: "schlecht positioniert",
+   "sind alle so random platziert").
+
+   Das Zeilenraster vom 8.12. richtete nebeneinanderliegende Karten an der
+   hoeheren aus: unter jeder kurzen Karte blieb ein Loch, und bei 1500 Pixeln
+   war Schluss - auf einem breiten Fenster lag rechts ein Viertel brach.
+   Jetzt fliessen die Karten in Spalten wie Mauerwerk, jede schliesst an die
+   darueber an. Spalten ab 440 Pixeln, hoechstens drei, und nie mehr als die
+   Seite Karten hat: zwei Karten sollen sich die Breite teilen statt eine
+   dritte, leere Spalte freizuhalten.
+
+   Der Fluss sitzt in .settings-spalten und nicht in der Seite selbst: die
+   Seite ist der Scrollbereich mit fester Hoehe, Spalten liefen dort
+   seitwaerts aus dem Bild. Die Huelle hat keine feste Hoehe und waechst. */
 .settings-modal .settings-page.is-active:not([data-page="appearance"]):not([data-page="providers"]):not([data-page="settingsHome"]):not([data-page="data"]) {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(520px, 100%), 1fr));
-  align-items: start;
-  align-content: start;
-  column-gap: 18px;
-  max-width: 1500px;
+  max-width: none;
 }
 
-.settings-modal .settings-page:not([data-page="appearance"]):not([data-page="providers"]) > .settings-head {
-  grid-column: 1 / -1;
+.settings-modal .settings-spalten {
+  max-width: 2000px;
+  columns: 3 440px;
+  column-gap: 18px;
+}
+
+/* Mit weniger Karten auch weniger Breite: eine einzelne Karte ueber 1700
+   Pixel stellt den Schalter weit weg von seinem Text. */
+.settings-modal .settings-spalten:not(:has(> :nth-child(3))) {
+  column-count: 2;
+  max-width: 1400px;
+}
+
+.settings-modal .settings-spalten:not(:has(> :nth-child(2))) {
+  column-count: 1;
+  max-width: 880px;
+}
+
+.settings-modal .settings-spalten > * {
+  break-inside: avoid;
 }
 
 /* Die Uebersicht ebenso breit wie der Rest. */

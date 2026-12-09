@@ -46,8 +46,8 @@ beides bleibt auf dem Gerät. Einträge einer Watchparty bleiben außerdem bei
 ihrem Raum: dort werden sie ohnehin abgeglichen, und zwei Wege für denselben
 Stand würden einander überholen.
 
-Auch die Anbieteradresse ist Sache des einzelnen Geräts, ebenso die gelernten
-Intro-Marken (`marken.json`) und gemerkten Fassungen (`fassungen.json`).
+Auch die Anbieteradresse ist Sache des einzelnen Geräts, ebenso die gemerkten
+Fassungen (`fassungen.json`).
 
 Fällt etwas auseinander, gilt der neuere Stand — dieselbe Regel wie in der
 Watchparty. Gerechnet wird dabei in der Zeit des Relays, nicht in der des

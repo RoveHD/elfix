@@ -69,8 +69,6 @@ andere. Siehe [Das Relay](#das-relay).
 - **Skip-Marken in der Zeitleiste.** Öffentliche Daten für Intro, Rückblick,
   Abspann und Vorschau werden zusammengeführt und farbig markiert; „Nächste
   Folge" erscheint ab erkanntem Abspann, ersatzweise ab 90 Prozent der Laufzeit.
-- **Intro überspringen, selbst gelernt.** Aus deinen eigenen Sprüngen entsteht
-  eine Marke, angeboten als Knopf — nie von selbst ausgeführt.
 - **Fassung merken (Sub/Dub).** Ab der zweiten Folge steht die Flagge
   vorgewählt, mit der du angefangen hast. Auch die Untertitelspur bleibt
   gemerkt.
@@ -309,7 +307,6 @@ ipc-schutz.js           Wer darf über IPC was — Absender und Frame werden gep
 discover.js             Auslesen der Anbieterseiten (Kacheln, Genres, Staffeln)
 direktquelle.js         Die Quelle hinter dem Hoster — Grundlage des eigenen Players
 skipsegmente.js         Intro, Rückblick, Abspann, Vorschau aus öffentlichen Daten
-marken.js               Intro überspringen: gelernte Marken und das Skript im Player
 fassung.js              Sub/Dub merken · untertitelwahl.js  gemerkte Untertitelspur
 taste.js                Geschmacksprofil für „Empfohlen für dich"
 empfehlung.js           Die Bewertung: Profil, Punkte, Vielfalt, Erkundung
@@ -347,7 +344,7 @@ mit und lassen sich vollständig prüfen.
 | [docs/MEINE-GERAETE.md](docs/MEINE-GERAETE.md) | Geräteabgleich, was abgeglichen wird und was das Relay sieht |
 | [docs/FERNBEDIENUNG.md](docs/FERNBEDIENUNG.md) | Handy als Fernbedienung, Kopplung und Installation als App |
 | [docs/STEUERKREUZ.md](docs/STEUERKREUZ.md) | Fokus und Steuerkreuz am Fernseher, Kopfzeile, Anbieterseite |
-| [docs/INTRO-UND-FASSUNG.md](docs/INTRO-UND-FASSUNG.md) | Gelernte Intro-Marken, Sub/Dub und Untertitelspur |
+| [docs/INTRO-UND-FASSUNG.md](docs/INTRO-UND-FASSUNG.md) | Sub/Dub und Untertitelspur merken |
 | [docs/SKIP-SEGMENTE.md](docs/SKIP-SEGMENTE.md) | Öffentliche Skip-Daten im eigenen Player |
 | [docs/PLAYER-KOMFORT.md](docs/PLAYER-KOMFORT.md) | Mini-Player, Gesten, Bildvorschau, zusammengefasste Suche |
 | [docs/PERFORMANCE-PRUEFUNG.md](docs/PERFORMANCE-PRUEFUNG.md) | Messungen und Befunde nach 2.0.19 |

@@ -41,7 +41,6 @@ app.whenReady().then(async () => {
   ];
   let abrufe = 0;
   let spaet;
-  const spruenge = [];
   const aktionen = [];
   ipcMain.on("spieler:bereit", e => e.sender.send("spieler:auftrag", basis));
   ipcMain.handle("spieler:chat-status", async () => ({ active: false, messages: [] }));
@@ -50,7 +49,6 @@ app.whenReady().then(async () => {
     if (id === 2 || id === 4) return new Promise(resolve => { spaet = resolve; });
     return id === 3 ? [] : segmente;
   });
-  ipcMain.on("spieler:sprung", (_e, von, nach, genutzt) => spruenge.push({ von, nach, genutzt }));
   ipcMain.on("spieler:aktion", (_e, aktion) => aktionen.push(aktion));
   fenster = new BrowserWindow({ show: false, width: 1280, height: 720, webPreferences: {
     preload: path.join(__dirname, "../src/spieler-preload.js"), sandbox: true,
@@ -105,9 +103,8 @@ app.whenReady().then(async () => {
   // was der Rundenstand ueber seinen Laufzustand wusste - war der einen
   // Herzschlag zu alt, blieben alle stehen (siehe rundenechotest).
   await js("inRunde = true; binHost = true; markeNutzen()");
-  await warten(() => Promise.resolve(spruenge.length > 0 && aktionen.includes("skip")));
-  assert.equal(spruenge[0].nach, 9);
-  assert.equal(spruenge[0].genutzt, true, "Daten-Sprung wird nicht als eigenes Intro gelernt");
+  await warten(() => Promise.resolve(aktionen.includes("skip")));
+  assert.ok(Math.abs(await js("bild.currentTime") - 9) < 0.5, "Der Knopf springt ans Segmentende");
   await js("inRunde = false; markeZeigen(9)");
   assert.equal(await js("knopfMarke.hidden"), true, "Segmentende ist exklusiv");
   for (const [zeit, text] of [[12, "Rückblick überspringen"], [30, "Vorschau überspringen"], [40, "Abspann überspringen"]]) {

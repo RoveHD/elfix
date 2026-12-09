@@ -11,7 +11,7 @@ const discover = require("./discover");
 // Untertiteln schaut, klickt das folglich zwanzig Mal.
 //
 // Erkennen laesst sich die richtige Fassung nicht, raten will man sie nicht.
-// Also dasselbe Verfahren wie bei den Intromarken: gelernt wird aus dem, was
+// Also wird aus dem gelernt, was
 // jemand selbst tut. Die erste Folge einer Serie sagt, womit man angefangen
 // hat; ab der zweiten klickt ELFIX sie an, bevor der Autostart nach einem
 // Hoster sucht.
@@ -28,7 +28,7 @@ const discover = require("./discover");
 const MAX_TITEL = 400;
 
 // Gemeldet wird ueber die Konsole. In einer fremden Seite gibt es ohne Preload
-// keinen anderen Kanal - denselben Weg nehmen der Folgenknopf und die Marken.
+// keinen anderen Kanal - denselben Weg nimmt der Folgenknopf.
 const MELDE_STAND = "__elfix:fassung:stand:";
 const MELDE_WAHL = "__elfix:fassung:wahl:";
 

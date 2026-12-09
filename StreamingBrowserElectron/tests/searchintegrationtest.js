@@ -18,10 +18,8 @@ const actualSearch = source.slice(from, to);
 const checks = [];
 const check = (name, value) => { checks.push(Boolean(value)); console.log(`${value ? "OK  " : "FAIL"}  ${name}`); };
 // Die Frist misst nicht Geschwindigkeit, sondern ob etwas ueberhaupt passiert.
-// Unter der vollen Pruefsuite kam das Schliessen der abgebrochenen Verbindung
-// gelegentlich erst nach gut zwei Sekunden an - die Pruefung scheiterte dann,
-// obwohl der Abbruch wirkte. Zehn Sekunden fangen das ab; ein echter Fehler
-// (die Verbindung bleibt offen) faellt weiterhin auf.
+// Sie ist ein Sicherheitsnetz gegen Haengen, nicht das Mittel gegen das
+// fruehere Flackern - das steht am Ende von startServer().
 async function innerhalb(promise, beschreibung, frist = 10000) {
   let timer;
   try {
@@ -42,7 +40,10 @@ async function startServer() {
       // Die Antwort bleibt offen, bis der echte Fetch-Abbruch sie schliesst.
       // Feste 25-ms-Pausen konnten vor der Zustellung des Socket-Ereignisses enden.
       res.on("close", () => { if (!res.writableEnded) ajaxClosed += 1; ajaxGeschlossen(); });
-      ajaxErreicht();
+      // Erst eine Zwischenantwort, dann darf der Test abbrechen. Warum: siehe
+      // den Kommentar am Ende von startServer().
+      res.writeProcessing();
+      req.socket.write("", () => ajaxErreicht());
       return;
     }
     html += 1;
@@ -51,6 +52,22 @@ async function startServer() {
   });
   await new Promise(resolve => app.listen(0, "127.0.0.1", resolve));
   const base = `http://127.0.0.1:${app.address().port}`;
+  // Warum die offene Ajax-Antwort mit "102 Processing" beginnt (gemessen
+  // 9.12.2026, Windows, Node 22.23, undici 6.27): undici zerstoert den Socket
+  // beim Abbruch zuverlaessig und sofort. Hatte der Server auf der Verbindung
+  // aber noch kein einziges Byte gesendet, schloss Windows den Client-Socket
+  // gelegentlich abrupt (die Client-Seite verschwand sofort aus netstat statt
+  // in TIME_WAIT zu gehen). Dieses RST kam beim Server nie an: dessen Seite
+  // blieb "hergestellt", Node las weiter und erfuhr nie davon. Keine Frist
+  // half; auch eine Nachfrage nach dem Abbruch ging ins Leere.
+  // Bei frischem Prozess scheiterte so etwa jeder zehnte Lauf, mit
+  // Zwischenantwort vorab keiner (0/40 frisch, 0/300 in einem Prozess).
+  // 1xx statt echter Kopfzeilen, damit beim Client kein Response-Objekt
+  // entsteht: fetch ignoriert Status unter 200. Ein uebrig gebliebenes
+  // Response-Objekt koennte beim Aufraeumen durch den Garbage Collector die
+  // Verbindung schliessen und so eine Suche bestehen lassen, die das Signal
+  // gar nicht an fetch weitergibt. So gilt weiter: haelt der Client die
+  // Verbindung offen, kommt kein "close", und die Pruefung scheitert.
   return { base, erreicht, geschlossen, counts: () => ({ ajax, html, ajaxClosed }), close: () => {
     app.closeAllConnections();
     return new Promise(resolve => app.close(resolve));
@@ -91,7 +108,9 @@ async function startServer() {
     const cancelled = context.searchProvider(ajaxProvider, "alt", controller.signal);
     await innerhalb(server.erreicht, "Ajax-Anfrage erreicht den lokalen Server nicht");
     controller.abort();
-    await assert.rejects(cancelled, error => error.name === "AbortError");
+    // Mit Frist: fehlt das Signal ganz, haengt die Suche sonst endlos, statt
+    // dass die Pruefung scheitert.
+    await innerhalb(assert.rejects(cancelled, error => error.name === "AbortError"), "Abbruch erreicht die Ajax-Suche nicht");
     await innerhalb(server.geschlossen, "Fetch-Abbruch schliesst die offene Ajax-Antwort nicht");
     check("abgebrochenes Ajax startet weder HTML-Fallback noch Alias-Variante", server.counts().ajax === 1 && server.counts().html === 0);
     check("Ajax-Fetch erhielt und befolgte das Signal", server.counts().ajaxClosed >= 1);

@@ -12,7 +12,6 @@
 //   watchparty   welche Titel eingestellt und welche Runden beigetreten sind
 //   sitzungen    die gemessenen Wiedergabesitzungen - der ganze Rueckblick
 //   fassungen    welche Sprachfassung je Titel gemerkt ist
-//   marken       Intro und Abspann je Staffel
 //
 // DRAUSSEN, und warum
 //   Filterlisten, Geschmacksprofil und der Metadaten-Zwischenspeicher. Sie
@@ -31,19 +30,22 @@
 //
 // WAS EINMAL GEFEHLT HAT
 //
-// Bis Fassung 2 waren sitzungen, fassungen und marken nicht dabei. Das war
-// still und teuer: die Sitzungen sind gemessene Zeit, die nie wiederkommt -
-// beim Benutzer 224 Saetze ueber siebzehn Stunden -, und wer eine Sicherung
+// Bis Fassung 2 waren sitzungen und fassungen nicht dabei. Das war still und
+// teuer: die Sitzungen sind gemessene Zeit, die nie wiederkommt - beim
+// Benutzer 224 Saetze ueber siebzehn Stunden -, und wer eine Sicherung
 // einlas, verlor seinen ganzen Rueckblick, ohne dass irgendwo etwas davon
-// stand. Fassungen und Marken sind Handarbeit je Titel und ebenso wenig
-// nachzubauen.
+// stand. Fassungen sind Handarbeit je Titel und ebenso wenig nachzubauen.
+//
+// Die gelernten Intromarken waren bis Dezember 2026 ebenfalls dabei. Das
+// Lernen ist entfallen; aeltere Sicherungen mit "marken" lassen sich weiter
+// einlesen, das Feld wird uebergangen.
 //
 // Das Modul rechnet nur; Dateien und Dialoge bleiben im Hauptprozess. Dadurch
 // laesst sich das Heikle daran - was uebernommen wird und was nicht - ohne
 // laufende App pruefen.
 
 const KENNUNG = "elfix-sicherung";
-// 2: sitzungen, fassungen und marken kamen dazu. Eine Sicherung der Fassung 1
+// 2: sitzungen und fassungen kamen dazu (damals auch marken, inzwischen entfallen). Eine Sicherung der Fassung 1
 // laesst sich weiter einlesen - was fehlt, bleibt dann eben stehen, statt
 // geleert zu werden.
 const FASSUNG = 2;
@@ -55,7 +57,7 @@ const FASSUNG = 2;
 // haelt sie fuer eines - Host-Wahl und Leiste waeren dahin. Ein
 // wiederhergestelltes Geraet behaelt ausschliesslich seine eigene Identitaet;
 // Anzeigenamen koennen keine Mitgliedschaft oder Besitzerrechte uebertragen.
-function bauen({ settings, favorites, providers, watchparty, sitzungen, fassungen, marken,
+function bauen({ settings, favorites, providers, watchparty, sitzungen, fassungen,
   programm, anlass } = {}) {
   const einstellungen = settings ? JSON.parse(JSON.stringify(settings)) : null;
   if (einstellungen && einstellungen.watchparty) {
@@ -76,9 +78,8 @@ function bauen({ settings, favorites, providers, watchparty, sitzungen, fassunge
     providers: Array.isArray(providers) ? providers : [],
     watchparty: watchparty || null,
     sitzungen: Array.isArray(sitzungen) ? sitzungen : [],
-    // Fassungen und Marken sind Karten nach Titel, keine Listen.
-    fassungen: fassungen && typeof fassungen === "object" ? fassungen : null,
-    marken: marken && typeof marken === "object" ? marken : null
+    // Fassungen sind eine Karte nach Titel, keine Liste.
+    fassungen: fassungen && typeof fassungen === "object" ? fassungen : null
   };
 }
 
@@ -108,26 +109,24 @@ function umfang(daten) {
     anbieter: Array.isArray(daten?.providers) ? daten.providers.length : 0,
     raeume: Array.isArray(daten?.settings?.watchparty?.rooms) ? daten.settings.watchparty.rooms.length : 0,
     einstellungen: Boolean(daten?.settings),
-    // Eine Sicherung der Fassung 1 kennt diese drei nicht. Dann steht dort
+    // Eine Sicherung der Fassung 1 kennt diese beiden nicht. Dann steht dort
     // null - und der Dialog kann sagen, dass sie nichts davon enthaelt,
     // statt eine Null zu behaupten.
     sitzungen: Array.isArray(daten?.sitzungen) ? daten.sitzungen.length : null,
-    fassungen: daten && "fassungen" in daten ? zaehle(daten.fassungen) : null,
-    marken: daten && "marken" in daten ? zaehle(daten.marken) : null
+    fassungen: daten && "fassungen" in daten ? zaehle(daten.fassungen) : null
   };
 }
 
 // Ein Satz darueber, was fehlt.
 //
-// Eine Sicherung der Fassung 1 hat keine Sitzungen, keine Fassungen und keine
-// Marken - nicht, weil sie leer waeren, sondern weil es sie dort nicht gab.
+// Eine Sicherung der Fassung 1 hat keine Sitzungen und keine Fassungen -
+// nicht, weil sie leer waeren, sondern weil es sie dort nicht gab.
 // Der Unterschied gehoert vor das Einlesen: was hier steht, bleibt stehen,
 // statt geleert zu werden.
 function fehlendeTeile(daten) {
   const fehlt = [];
   if (!daten || !("sitzungen" in daten)) fehlt.push("Wiedergabezeiten");
   if (!daten || !("fassungen" in daten)) fehlt.push("gemerkte Sprachfassungen");
-  if (!daten || !("marken" in daten)) fehlt.push("Intromarken");
   return fehlt;
 }
 

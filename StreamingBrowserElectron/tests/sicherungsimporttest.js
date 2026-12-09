@@ -21,8 +21,7 @@ function buehne(backup, { bestaetigt = true, warm = true } = {}) {
   const dateien = new Map([
     ["backup", JSON.stringify(backup)],
     ["providers", "[]"],
-    ["fassungen", JSON.stringify({ version: 1, eintraege: { alt: { key: "1", roh: "german" } } })],
-    ["marken", JSON.stringify({ version: 1, eintraege: { alt: { marke: { von: 10, nach: 90 } } } })]
+    ["fassungen", JSON.stringify({ version: 1, eintraege: { alt: { key: "1", roh: "german" } } })]
   ]);
   let importieren;
   const geschrieben = [];
@@ -42,8 +41,8 @@ function buehne(backup, { bestaetigt = true, warm = true } = {}) {
     providerViews: new Map(), providerViewRecords: new WeakMap(),
     SETTINGS_FILE: "settings", FAVORITES_FILE: "favorites", PROVIDER_FILE: "providers",
     WATCHPARTY_FILE: "watchparty", SESSION_FILE: "sessions", SITZUNG_SCHEMA_VERSION: 1,
-    FASSUNGEN_FILE: "fassungen", MARKEN_FILE: "marken",
-    fassungSpeicher: null, fassungSchmutzig: false, markenSpeicher: null, markenSchmutzig: false,
+    FASSUNGEN_FILE: "fassungen",
+    fassungSpeicher: null, fassungSchmutzig: false,
     fassungWartet: new Map([["anbieter", 123]]), fassungGemeldet: new Map([["anbieter", "alt"]]),
     sitzungenSpeicher: null, sitzungenSchmutzig: false,
     ensureDataDir() {}, selbstSichern() {}, loadSettings: () => ({}), loadFavorites: () => [],
@@ -60,14 +59,13 @@ function buehne(backup, { bestaetigt = true, warm = true } = {}) {
     try { return JSON.parse(c.fs.readFileSync(pfad)); } catch { return ersatz; }
   };
   c.nutzerdatenSchreiben = (pfad, text) => { if (!c.ablageGesperrt.has(pfad)) c.fs.writeFileSync(pfad, text); };
-  vm.runInContext(["loadMarken", "saveMarken", "loadFassungen", "saveFassungen", "loadProviders", "reuseProviderRecords"]
+  vm.runInContext(["loadFassungen", "saveFassungen", "loadProviders", "reuseProviderRecords"]
     .map(funktion).join("\n"), c);
   if (warm) {
-    c.loadMarken();
     c.loadFassungen();
     // Auch noch ausstehende alte Schreibmarker duerfen den Import nicht
     // zurueckdrehen; bei einer Sicherung ohne diese Teile bleiben sie dagegen.
-    c.markenSchmutzig = c.fassungSchmutzig = true;
+    c.fassungSchmutzig = true;
   }
   const start = source.indexOf('ipcMain.handle("data:backup-import"');
   vm.runInContext(source.slice(start, source.indexOf('\nipcMain.handle("data:confirm-reset"', start)), c);
@@ -77,6 +75,8 @@ function buehne(backup, { bestaetigt = true, warm = true } = {}) {
 const voll = () => ({
   kennung: sicherung.KENNUNG, fassung: sicherung.FASSUNG, providers: [],
   fassungen: { version: 1, eintraege: { neu: { key: "3", roh: "japanese-german" } } },
+  // Sicherungen bis Dezember 2026 trugen noch die gelernten Intromarken. Sie
+  // lassen sich weiter einlesen; das Feld wird uebergangen.
   marken: { version: 1, eintraege: { neu: { marke: { von: 20, nach: 100 } } } }
 });
 
@@ -85,36 +85,28 @@ const voll = () => ({
     const b = buehne(voll(), { warm });
     assert.equal((await b.importieren()).restored, true);
     assert.deepEqual(Object.keys(b.c.loadFassungen()), ["neu"]);
-    assert.deepEqual(Object.keys(b.c.loadMarken()), ["neu"]);
+    assert.equal(b.geschrieben.includes("marken"), false, "Alte Intromarken werden nicht wieder angelegt");
     assert.equal(b.c.fassungSchmutzig, false);
-    assert.equal(b.c.markenSchmutzig, false);
     assert.equal(b.c.fassungWartet.size, 0);
     assert.equal(b.c.fassungGemeldet.size, 0);
     b.c.loadFassungen().danach = { key: "2", roh: "english" };
-    b.c.loadMarken().danach = { marke: { von: 30, nach: 120 } };
-    b.c.fassungSchmutzig = b.c.markenSchmutzig = true;
-    b.c.saveFassungen(); b.c.saveMarken();
-    for (const datei of ["fassungen", "marken"]) {
-      assert.deepEqual(Object.keys(JSON.parse(b.dateien.get(datei)).eintraege), ["neu", "danach"]);
-    }
+    b.c.fassungSchmutzig = true;
+    b.c.saveFassungen();
+    assert.deepEqual(Object.keys(JSON.parse(b.dateien.get("fassungen")).eintraege), ["neu", "danach"]);
   }
 
-  for (const fehlend of [{}, { fassungen: null, marken: null }]) {
+  for (const fehlend of [{}, { fassungen: null }]) {
     const b = buehne({ kennung: sicherung.KENNUNG, fassung: 1, ...fehlend });
-    const sprachen = b.c.loadFassungen(), marken = b.c.loadMarken();
+    const sprachen = b.c.loadFassungen();
     assert.equal((await b.importieren()).restored, true);
     assert.equal(b.c.loadFassungen(), sprachen);
-    assert.equal(b.c.loadMarken(), marken);
     assert.equal(b.c.fassungSchmutzig, true);
-    assert.equal(b.c.markenSchmutzig, true);
     assert.equal(b.geschrieben.includes("fassungen"), false);
-    assert.equal(b.geschrieben.includes("marken"), false);
   }
 
-  const leer = buehne({ ...voll(), fassungen: { version: 1, eintraege: {} }, marken: { version: 1, eintraege: {} } });
+  const leer = buehne({ ...voll(), fassungen: { version: 1, eintraege: {} } });
   assert.equal((await leer.importieren()).restored, true);
   assert.equal(Object.keys(leer.c.loadFassungen()).length, 0);
-  assert.equal(Object.keys(leer.c.loadMarken()).length, 0);
   assert.equal(leer.c.providers.length, 0);
   assert.equal(leer.geschrieben.includes("providers"), true);
 
@@ -145,5 +137,5 @@ const voll = () => ({
   assert.equal((await abgesagt.importieren()).restored, false);
   assert.equal(abgesagt.geschrieben.length, 0);
   assert.deepEqual(Object.keys(abgesagt.c.loadFassungen()), ["alt"]);
-  console.log("OK Sicherungsimport: warme/kalte Caches, Weiterschreiben, alte Formate, leere Abschnitte und Abbruch");
+  console.log("OK Sicherungsimport: warme/kalte Caches, Weiterschreiben, alte Formate (auch mit Intromarken), leere Abschnitte und Abbruch");
 })().catch(error => { console.error(error); process.exitCode = 1; });

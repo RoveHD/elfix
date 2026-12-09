@@ -173,7 +173,6 @@ public class MainActivity extends Activity {
     private Werbefilter werbefilter;
     private Fassungen fassungen;
     private Rahmen rahmen;
-    private Marken marken;
     private Sponsorblock sponsorblock;
     private YoutubeDislikes youtubeDislikes;
     private Qualitaet qualitaet;
@@ -1039,8 +1038,8 @@ public class MainActivity extends Activity {
         kern.wennBereit(() -> bestand.filmeUmziehen(bestand::doppelteZusammenfuehren));
         // Der Weg in die Rahmen muss stehen, *bevor* ihn jemand bekommt.
         //
-        // Er wurde bis hierher erst weiter unten angelegt, neben Marken und
-        // Mitschauen - die beiden bekamen ihn damit richtig. Die Messung nicht:
+        // Er wurde bis hierher erst weiter unten angelegt, neben Mitschauen -
+        // das bekam ihn damit richtig. Die Messung nicht:
         // ihr `setzeRahmen` steht ein paar Zeilen nach dieser Stelle und reichte
         // das noch leere Feld weiter. Ein Feld, das spaeter belegt wird, ist
         // beim Weitergeben trotzdem null, und der Fehler ist lautlos: die
@@ -1245,7 +1244,11 @@ public class MainActivity extends Activity {
             settingsGeaendert();
         });
         fassungen = new Fassungen(this, kern);
-        marken = new Marken(this, kern, rahmen);
+        // Die gelernten Intromarken sind entfallen (Dezember 2026). Ihre Datei
+        // und ihr Schalter werden weggeraeumt; die Knoepfe kommen nur noch aus
+        // AniSkip und Co.
+        new java.io.File(getFilesDir(), "marken.json").delete();
+        getSharedPreferences("elflix_settings", MODE_PRIVATE).edit().remove("intro_skip").apply();
         sponsorblock = new Sponsorblock(this, kern, rahmen);
         youtubeDislikes = new YoutubeDislikes(this, kern, rahmen);
         mitschauen = new Mitschauen(kern, rahmen, watchparty, new Mitschauen.Umgebung() {
@@ -1442,8 +1445,8 @@ public class MainActivity extends Activity {
         qualitaet = new Qualitaet(kern, rahmen);
         if (!Rahmen.verfuegbar()) {
             // Aeltere WebViews kennen den Weg in die Rahmen nicht. Die App
-            // laeuft dann wie zuvor - nur ohne Intromarke und ohne
-            // Qualitaetswahl, und die Messung sieht nur das Hauptdokument.
+            // laeuft dann wie zuvor - nur ohne Qualitaetswahl, und die
+            // Messung sieht nur das Hauptdokument.
             Log.w(TAG, "WebView ohne Rahmenzugriff - Player-Skripte bleiben aus");
         }
         kern.wennBereit(() -> {
@@ -1454,7 +1457,6 @@ public class MainActivity extends Activity {
             kosmetik.vorbereiten();
             werbefilter.vorbereiten();
             fassungen.vorbereiten();
-            marken.vorbereiten();
             mitschauen.vorbereiten();
             qualitaet.vorbereiten();
             bestand.nachschubHinweiseBereinigen();
@@ -3603,28 +3605,6 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * Intro ueberspringen - eine Karte fuer beide Geraete.
-     *
-     * <p>Der Text sagt, warum nichts dasteht, solange nichts gelernt wurde: eine
-     * Funktion, die auf zwei uebereinstimmende Spruenge wartet, sieht sonst
-     * kaputt aus. Ohne Rahmenzugriff sagt sie das ebenfalls, statt einen
-     * Schalter anzubieten, der nichts bewirkt.
-     */
-    private void introKarte(LinearLayout koerper, boolean fernseher, int luecke) {
-        boolean moeglich = Rahmen.verfuegbar();
-        lebendeKarte(koerper, fernseher, luecke, "Intro überspringen",
-            () -> introText(moeglich),
-            moeglich ? () -> (marken != null && marken.eingeschaltet() ? "Ausschalten" : "Einschalten") : null,
-            moeglich ? () -> {
-                if (marken == null) return;
-                marken.einschalten(!marken.eingeschaltet());
-                introGelernt = -1;
-                einstellungenAuffrischen();
-            } : null);
-        introStandHolen();
-    }
-
-    /**
      * Anime4K fuer Anime im eigenen Player. Der Knopf geht reihum durch
      * Automatisch, Qualitaet, Schnell und Aus; wer Automatisch neu waehlt,
      * vergisst eine fruehere Rueckstufung und das Geraet wird neu gemessen.
@@ -3700,7 +3680,7 @@ public class MainActivity extends Activity {
         return "Automatisch – dieses Gerät: " + geraet + ". Ruckelt es, geht ELFIX eine Stufe zurück.";
     }
 
-    /** Externe, normalisierte Segmente neben den weiterhin gelernten Marken. */
+    /** Externe, normalisierte Segmente fuer Intro, Rueckblick und Abspann. */
     private void skipSegmenteKarte(LinearLayout koerper, boolean fernseher, int luecke) {
         lebendeKarte(koerper, fernseher, luecke, "Vorspann und Abspann überspringen",
             () -> skipSegmenteEingeschaltet()
@@ -3850,45 +3830,6 @@ public class MainActivity extends Activity {
         String seite = ansicht.getUrl();
         if (youtube == null || !youtube.istYoutube(seite)) return;
         youtubeDislikes.einspielen(ansicht, seite);
-    }
-
-    /**
-     * Wie viele Staffeln gelernt sind - {@code -1} heisst "noch nicht gefragt".
-     *
-     * <p>Die Zahl steht hier und nicht in der Karte, weil sie aus dem Kern
-     * kommt und erst nach der Antwort da ist. Frueher schrieb die Antwort
-     * geradewegs in die Ansicht; das ging nur, solange die Karte gleich
-     * darauf ohnehin neu gebaut wurde. Jetzt bleibt die Karte stehen, also
-     * gehoert die Auskunft an die Stelle, die ihren Text bestimmt.
-     */
-    private int introGelernt = -1;
-
-    private String introText(boolean moeglich) {
-        if (!moeglich) {
-            return "Braucht eine neuere Android System WebView.";
-        }
-        if (marken == null || !marken.eingeschaltet()) {
-            return "Aus.";
-        }
-        if (introGelernt == 1) {
-            return "Für eine Staffel gelernt. Der Knopf steht dort ab der nächsten Folge.";
-        }
-        if (introGelernt > 1) {
-            return "Für " + introGelernt + " Staffeln gelernt. Der Knopf steht dort ab der "
-                + "nächsten Folge.";
-        }
-        return "Zweimal dasselbe Intro weggespult – ab dann steht ein Knopf da.";
-    }
-
-    /** Fragt den Kern, wie viel gelernt wurde - und schreibt die Karte danach fort. */
-    private void introStandHolen() {
-        if (marken == null || !marken.eingeschaltet()) return;
-        marken.stand(bericht -> {
-            int gelernt = bericht == null ? 0 : bericht.optInt("marken", 0);
-            if (gelernt == introGelernt) return;
-            introGelernt = gelernt;
-            einstellungenAuffrischen();
-        });
     }
 
     /**
@@ -7160,7 +7101,6 @@ public class MainActivity extends Activity {
                     einstellungenAuffrischen();
                 });
             fassungsKarte(koerper, fernseher, luecke);
-            introKarte(koerper, fernseher, luecke);
             skipSegmenteKarte(koerper, fernseher, luecke);
         });
 
@@ -10825,7 +10765,7 @@ public class MainActivity extends Activity {
      * <p>Die Seite bestand aus rund dreissig Karten in einer Reihe, mit genau
      * zwei Ueberschriften darin. Wer den Raumcode aendern wollte, scrollte an
      * Werbeblocker, Filterlisten, Fortschritt, Autoplay, sieben Startseiten-
-     * schaltern, Intromarken und Sprachfassung vorbei - und wusste unterwegs
+     * schaltern, Intro-Knoepfen und Sprachfassung vorbei - und wusste unterwegs
      * nie, wie weit es noch ist.
      *
      * <p>Jetzt stehen sechs Zeilen da, und jede sagt schon zugeklappt, wie es
@@ -11489,10 +11429,6 @@ public class MainActivity extends Activity {
                 public boolean darfAutoplay() {
                     return mitschauen == null || !mitschauen.laeuftMit() || mitschauen.binHostHier();
                 }
-                public void marke(java.util.function.Consumer<JSONObject> fertig) {
-                    if (marken == null || bestand == null) fertig.accept(null);
-                    else marken.nativeMarke(provider, url, bestand.roh(), fertig);
-                }
                 public void skipKontext(java.util.function.Consumer<JSONObject> fertig) {
                     skipKontext(null, fertig);
                 }
@@ -11524,11 +11460,6 @@ public class MainActivity extends Activity {
                         try { fertig.accept(new JSONObject(wert)); }
                         catch (Exception ignoriert) { fertig.accept(null); }
                     });
-                }
-                public void sprung(double von, double nach) {
-                    if (marken != null && bestand != null && (mitschauen == null || !mitschauen.laeuftMit())) {
-                        marken.nativerSprung(provider, url, bestand.roh(), von, nach);
-                    }
                 }
                 public void bedienung(boolean sichtbar) {
                     // Der Streifen kommt und geht mit der Bedienung des Players -
@@ -13034,11 +12965,6 @@ public class MainActivity extends Activity {
                 return;
             }
             String seite = ansicht.getUrl();
-            if (marken != null && marken.istMeldung(nachricht)) {
-                marken.meldung(activeProvider, seite,
-                    bestandRoh(), nachricht, this::showToast);
-                return;
-            }
             if (fassungen != null && fassungen.istMeldung(nachricht)) {
                 fassungen.meldung(activeProvider, seite,
                     bestandRoh(), nachricht, this::showToast);
@@ -13055,22 +12981,6 @@ public class MainActivity extends Activity {
         // gestorben. Das Skript traegt seinen eigenen Merker, ein zweites
         // Einspielen kostet also nichts.
         if (mitschauen != null) mitschauen.anPlayer(ansicht);
-        org.json.JSONArray eintraege = bestandRoh();
-        // Waehrend einer laufenden Watchparty wird nicht gelernt - beim Gast.
-        // Der Player wird dann von aussen gefahren, und ein Sprung, den die
-        // Runde ausgeloest hat, ist keine Entscheidung dessen, der hier sitzt -
-        // daraus eine Intromarke zu lernen hiesse, fremde Sekunden als eigene
-        // Gewohnheit zu merken.
-        //
-        // Beim Host schon, und das war der gemeldete Fehler: wer eine Serie in
-        // einer Runde schaut und jede Folge das Intro wegspult, brachte ELFIX
-        // damit nichts bei. Die Bedingung unterschied nicht zwischen "mein
-        // Player wird gezogen" und "ich ziehe ihn". Der Host ist derjenige,
-        // nach dem sich alle richten; sein Sprung ist seine Entscheidung.
-        // Dieselbe Unterscheidung wie am Rechner.
-        boolean lernen = mitschauen == null || !mitschauen.laeuftMit()
-            || mitschauen.binHostHier();
-        if (marken != null) marken.einspielen(ansicht, activeProvider, seite, eintraege, lernen);
         // Nur bei YouTube. Gefragt wird zweimal: hier mit der Namensliste des
         // Kerns, damit fuer jede andere Seite gar kein Gang in den Kern
         // anfaellt - und drueben noch einmal, weil dort die Videokennung

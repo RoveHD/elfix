@@ -26,13 +26,13 @@
  */
 
 const bruecke = window.elfixSpieler || {
-  aufAuftrag() {}, aufNaechste() {}, aufMarke() {}, aufSteuern() {}, bereit() {}, autoplay() {}, schlussNachFolge() {}, stand() {},
+  aufAuftrag() {}, aufNaechste() {}, aufSteuern() {}, bereit() {}, autoplay() {}, schlussNachFolge() {}, stand() {},
   skipSegmente() {}, aufSkipEinstellung() {}, untertitelMerken() {}, upscalingSetzen() {},
   hochrechnerQuelle() { return Promise.resolve({ ok: false, grund: "ohne Bruecke" }); },
-  hochrechnerVorrechnen() { return Promise.resolve({ ok: false }); }, hochrechnerVorrat() { return Promise.resolve({ bereit: false }); },
+  hochrechnerVorrechnen() { return Promise.resolve({ ok: false }); }, hinweis() {}, hochrechnerVorrat() { return Promise.resolve({ bereit: false }); },
   fehler() {}, schliessen() {}, vollbild() {}, miniStatus() {}, folgen() {}, wechseln() {}, hoster() {}, filler() { return Promise.resolve(null); },
   anbieterSeite() { return Promise.resolve("fehlgeschlagen"); },
-  sprung() {}, takt() {}, aktion() {}, aufLeiste() {}, tempo() {}, aufTempo() {},
+  takt() {}, aktion() {}, aufLeiste() {}, tempo() {}, aufTempo() {},
   chatStatus() { return Promise.resolve({ active: false, messages: [] }); }, chatSenden() { return Promise.resolve({ ok: false }); }, aufChat() {}
 };
 
@@ -520,7 +520,7 @@ let upscalingZielHoehe = monitorZiel();
 function upscalingZielFuellen() {
   upscalingZiel.textContent = "";
   for (const [wert, text] of [["auto", `Auto · Monitor (${upscalingZielHoehe === 2160 ? "4K" : "1440p"})`],
-    [1440, "1440p"], [2160, monitorZiel() < 2160 ? "4K (hier 1440p)" : "4K (2160p)"]]) {
+    [1440, "1440p"], [2160, monitorZiel() < 2160 ? "4K SSAA" : "4K (2160p)"]]) {
     const option = document.createElement("option");
     option.value = String(wert); option.textContent = text;
     upscalingZiel.appendChild(option);
@@ -574,10 +574,10 @@ const videoUpscaler = {
   setzeAktiv(an, methode = upscalingMethode, aufloesung = upscalingAufloesung) {
     const next = upscalingVerfahren(methode);
     const wahl = upscalingWahl(aufloesung);
-    // Nie ueber den Monitor (9.12.2026): 4K auf einem 1440p-Bildschirm kostet
-    // Rechenzeit (beim Hochrechner das 2,25-fache an Bildpunkten) und zeigt
-    // nichts mehr - der Bildschirm rechnet es ohnehin wieder herunter.
-    const ziel = wahl === "auto" ? monitorZiel() : Math.min(wahl, monitorZiel());
+    // Automatisch folgt dem Monitor. Ausdruecklich 4K bleibt 4K, auch auf
+    // 1440p: hochgerechnet und dann heruntergerechnet (Supersampling) wirkt
+    // feiner (9.12.2026, Wunsch des Nutzers - am Vortag noch begrenzt).
+    const ziel = wahl === "auto" ? monitorZiel() : wahl;
     if (ziel !== upscalingZielHoehe) { upscalingZielHoehe = ziel; upscalingZielFuellen(); }
     if (upscalingEingeschaltet === an && upscalingMethode === next && upscalingAufloesung === wahl
       && upscalingZielGesetzt === ziel) { upscalingZeigen(); return; }
@@ -777,38 +777,76 @@ function ueberUebergeben() {
   if (Math.abs((Number(bild.currentTime) || 0) - stelle) > 0.3) bild.currentTime = stelle;
 }
 
+/*
+ * Ueberblenden statt hart umschalten (9.12.2026, "seamless von Anime4K zu
+ * AnimeJaNai"). Das Ueberbild ist jetzt eine Huelle mit Video und eigenem
+ * Linien-Durchgang: vorher zeigte es AnimeJaNai ohne die dunklen Linien, und
+ * Sekunden spaeter - als bild uebernahm - kamen sie ploetzlich dazu. So
+ * aenderte sich das Bild zweimal. Jetzt: einmal weich von Anime4K auf
+ * AnimeJaNai mit Linien, und beim Ausschalten weich zurueck.
+ */
+const UEBERGANG_BLENDE_MS = 500;
+/** Neue Sitzungen aus dem Uebergang hoechstens so oft (gemessen 9.12.: vier in zwei Sekunden). */
+const UEBERGANG_NEU_FRIST_MS = 10000;
+let letzterNachzug = 0;
+
+function hochrechnerHinweis(text) {
+  try { bruecke.hinweis?.(text); } catch (_) { /* nur Protokoll */ }
+}
+
 function ueberAbbauen() {
   const u = ueber;
   if (!u) return;
   ueber = null;
   clearTimeout(u.uhr);
   if (u.sichtbar) bild.muted = u.bildStumm;
+  try { u.filter?.zerstoeren(); } catch (_) { /* schon weg */ }
   try { u.hls?.destroy(); } catch (_) { /* schon weg */ }
   try { u.tonQuelle?.disconnect(); } catch (_) { /* schon getrennt */ }
   u.video.pause();
   u.video.removeAttribute("src");
   u.video.load();
-  u.video.remove();
+  u.huelle.remove();
   pufferZeigen(false);
 }
 
+/** Weich ausblenden, dann abbauen. Bild und Ton gehoeren ab sofort wieder bild. */
+function ueberAusblenden() {
+  const u = ueber;
+  if (!u) return;
+  u.video.muted = true;
+  bild.muted = u.bildStumm;
+  u.sichtbar = false;
+  u.huelle.style.opacity = "0";
+  setTimeout(() => { if (ueber === u) ueberAbbauen(); }, UEBERGANG_BLENDE_MS + 50);
+}
+
 /** Ueberbild laden und bei {@code ab} bereitstellen. Wahr, wenn es dort spielbar steht. */
-function ueberVorbereiten(adresse, ab) {
+function ueberVorbereiten(adresse, ab, linien) {
   ueberAbbauen();
   if (typeof Hls === "undefined" || !Hls.isSupported()) return Promise.resolve(false);
+  const huelle = document.createElement("div");
+  huelle.id = "ueberbild";
+  huelle.setAttribute("aria-hidden", "true");
+  huelle.style.visibility = "hidden";
+  huelle.style.opacity = "0";
+  huelle.style.transition = `opacity ${UEBERGANG_BLENDE_MS}ms ease`;
   const video = document.createElement("video");
-  video.id = "ueberbild";
   video.playsInline = true;
   video.muted = true;
   video.preload = "auto";
-  video.setAttribute("aria-hidden", "true");
-  video.style.visibility = "hidden";
-  document.getElementById("linienBild").after(video);
+  const leinwand = document.createElement("canvas");
+  leinwand.hidden = true;
+  huelle.append(video, leinwand);
+  document.getElementById("linienBild").after(huelle);
+  // Dieselben Linien wie auf bild - auf der Karte, die auch das Video zeigt.
+  const filter = linien && window.ElfixSpielerFsr
+    ? window.ElfixSpielerFsr.erstellen({ video, canvas: leinwand, verfahren: "linien" }) : null;
   const instanz = new Hls({ autoStartLoad: false, startPosition: ab, testBandwidth: false, maxBufferLength: 30,
     fragLoadPolicy: { default: { maxTimeToFirstByteMs: 30000, maxLoadTimeMs: 120000,
       timeoutRetry: { maxNumRetry: 4, retryDelayMs: 0, maxRetryDelayMs: 0 },
       errorRetry: { maxNumRetry: 6, retryDelayMs: 1000, maxRetryDelayMs: 8000 } } } });
-  const u = { video, hls: instanz, generation: quellenGeneration, sichtbar: false, bildStumm: bild.muted, uhr: 0 };
+  const u = { huelle, video, filter, hls: instanz, generation: quellenGeneration, sichtbar: false, bildStumm: bild.muted, uhr: 0 };
   ueber = u;
   return new Promise((fertig) => {
     let erledigt = false;
@@ -829,7 +867,7 @@ function ueberVorbereiten(adresse, ab) {
   });
 }
 
-/** Ueberbild sichtbar und hoerbar machen - genau an der Stelle von bild. */
+/** Ueberbild einblenden und hoerbar machen - genau an der Stelle von bild. */
 function ueberEinblenden() {
   const u = ueber;
   const video = u.video;
@@ -844,7 +882,10 @@ function ueberEinblenden() {
   }
   video.muted = u.bildStumm;
   video.play().catch(() => {});
-  video.style.visibility = "visible";
+  u.filter?.setzeAktiv(true);
+  u.huelle.style.visibility = "visible";
+  // Erst nach einem Bild auf 1 setzen, sonst springt der Browser ohne Uebergang.
+  requestAnimationFrame(() => { if (ueber === u) u.huelle.style.opacity = "1"; });
   bild.muted = true;
   u.sichtbar = true;
   pufferZeigen(false);
@@ -857,27 +898,39 @@ function ueberEinblenden() {
 
 /*
  * Warten, bis bild bei {@code ziel} ankommt, dann einblenden. Laeuft bild
- * nicht (Pause, Puffer), wird weiter gewartet; ist es schon vorbei, rueckt das
- * Ueberbild nach, solange sein Puffer reicht.
+ * nicht (Pause, Puffer), wird weiter gewartet. Ist es schon vorbei, rueckt
+ * das Ueberbild in derselben Sitzung auf die naechste Stueckgrenze nach -
+ * statt eine neue Sitzung zu verlangen. Der Hochrechner rechnet schneller
+ * als Echtzeit und holt bild so ein. Nur ein weiter Sprung (ueber eine
+ * Minute) gibt auf.
  */
 function ueberEinblendenBei(ziel) {
   const u = ueber;
+  let nachgerueckt = 0;
   return new Promise((fertig) => {
     const pruefen = () => {
       if (ueber !== u || u.generation !== quellenGeneration) { fertig(false); return; }
       const t = Number(bild.currentTime) || 0;
       if (bild.paused || bild.seeking || bild.readyState < 3 || t < ziel - 0.6) { u.uhr = setTimeout(pruefen, 150); return; }
       if (t > ziel + 0.15) {
-        const neu = t + 0.8;
-        const puffer = u.video.buffered;
-        let drin = false;
-        for (let i = 0; i < puffer.length; i += 1) if (puffer.start(i) <= neu && puffer.end(i) > neu + 1) drin = true;
-        if (!drin) { fertig(false); return; }
+        const neu = Math.ceil((t + 3) / 4) * 4 + 0.3;
+        if (neu - ziel > 60) {
+          hochrechnerHinweis(`Uebergang: Player sprang von ${Math.round(ziel)} auf ${Math.round(t)} s`);
+          fertig(false);
+          return;
+        }
+        nachgerueckt += 1;
+        if (nachgerueckt === 1 || nachgerueckt % 5 === 0) {
+          hochrechnerHinweis(`Uebergang: AnimeJaNai noch nicht so weit, rueckt nach auf ${Math.round(neu)} s (${nachgerueckt}.)`);
+        }
         ziel = neu;
         u.video.currentTime = neu;
         u.uhr = setTimeout(pruefen, 150);
         return;
       }
+      // Das Ueberbild muss an seiner Stelle wirklich spielbar stehen.
+      // Pausiert und vorgeladen meldet ein Video HAVE_CURRENT_DATA (2), nicht mehr.
+      if (u.video.seeking || u.video.readyState < 2) { u.uhr = setTimeout(pruefen, 100); return; }
       u.uhr = setTimeout(() => {
         if (ueber !== u) { fertig(false); return; }
         ueberEinblenden();
@@ -891,7 +944,7 @@ function ueberEinblendenBei(ziel) {
 /*
  * Unter dem Ueberbild die Quelle von bild wechseln: vorgeladen und pausiert
  * bei einer Stelle etwas voraus; holt das Ueberbild sie ein, laeuft bild an
- * genau dort weiter und das Ueberbild verschwindet.
+ * genau dort weiter und das Ueberbild blendet aus.
  */
 function ueberUmschalten(neuerAuftrag, vorsprung) {
   const u = ueber;
@@ -914,38 +967,49 @@ function ueberUmschalten(neuerAuftrag, vorsprung) {
     u.uhr = setTimeout(() => {
       if (ueber !== u) return;
       vorgeladen = false;
-      const stumm = u.bildStumm;
       bild.play().catch(() => {});
-      ueberAbbauen();
-      bild.muted = stumm;
+      ueberAusblenden();
     }, Math.max(0, ((ziel - t) / (u.video.playbackRate || 1)) * 1000));
   };
   pruefen();
 }
 
+const pauseKurz = (ms) => new Promise((fertig) => setTimeout(fertig, ms));
+
 /** An: AnimeJaNai im Hintergrund vorbereiten und nahtlos uebernehmen. */
 async function hochrechnerNachziehen() {
   const generation = quellenGeneration;
   const id = auftrag.id;
-  const jetzt = Math.max(Number(bild.currentTime) || 0, Number(auftrag.startzeit) || 0);
+  const alt = () => generation !== quellenGeneration || auftrag?.id !== id || !hochrechnerSoll;
+  // Nie mehrere Sitzungen kurz hintereinander: jede neue wirft die vorige weg.
+  const warten = letzterNachzug + UEBERGANG_NEU_FRIST_MS - Date.now();
+  if (warten > 0) {
+    await pauseKurz(warten);
+    if (alt() || ueber) return;
+  }
+  letzterNachzug = Date.now();
+  // Die Stelle, an der bild jetzt steht - nach dem Start ist das nicht mehr startzeit.
+  const jetzt = standBereit ? (Number(bild.currentTime) || 0) : Math.max(Number(bild.currentTime) || 0, Number(auftrag.startzeit) || 0);
   const stueck = 4;
   const erstes = Math.ceil((jetzt + UEBERGANG_VORLAUF_S) / stueck);
   const antwort = await hochrechnerFragen(erstes * stueck);
-  const alt = () => generation !== quellenGeneration || auftrag?.id !== id || !hochrechnerSoll;
   if (alt()) return;
   if (!antwort?.ok) { hochrechnerRueckfall(antwort?.grund); return; }
   hochrechnerAntwort = antwort;
   const ziel = erstes * (Number(antwort.stueck) || stueck) + 0.3;
-  if (!await ueberVorbereiten(antwort.adresse, ziel) || alt()) {
-    if (!alt()) { ueberAbbauen(); hochrechnerRueckfall("Strom kam nicht rechtzeitig"); }
+  if (!await ueberVorbereiten(antwort.adresse, ziel, antwort.linien === true) || alt()) {
+    if (!alt()) { ueberAbbauen(); hochrechnerHinweis("Uebergang: Strom kam nicht rechtzeitig - Anime4K"); hochrechnerRueckfall("Strom kam nicht rechtzeitig"); }
     return;
   }
   if (!await ueberEinblendenBei(ziel) || alt()) {
     ueberAbbauen();
-    // Gesprungen oder zu spaet: von der neuen Stelle aus noch einmal.
+    // Weit gesprungen: von der neuen Stelle aus noch einmal (hoechstens alle 10 s).
     if (!alt()) hochrechnerNachziehen();
     return;
   }
+  // Erst ueberblenden lassen, dann bild darunter umbauen.
+  await pauseKurz(UEBERGANG_BLENDE_MS + 50);
+  if (alt() || !ueber) return;
   ueberUmschalten({ ...auftrag, hochrechnerFertig: antwort }, 2.5);
 }
 
@@ -956,7 +1020,7 @@ async function hochrechnerVerlassen() {
   hochrechnerSoll = false;
   const stueck = Number(antwort?.stueck) || 4;
   const ziel = Math.ceil(((Number(bild.currentTime) || 0) + 1.5) / stueck) * stueck + 0.3;
-  if (!antwort?.ok || bild.paused || !await ueberVorbereiten(antwort.adresse, ziel)
+  if (!antwort?.ok || bild.paused || !await ueberVorbereiten(antwort.adresse, ziel, antwort.linien === true)
     || generation !== quellenGeneration || !await ueberEinblendenBei(ziel) || generation !== quellenGeneration) {
     ueberAbbauen();
     if (generation === quellenGeneration) {
@@ -965,6 +1029,8 @@ async function hochrechnerVerlassen() {
     return;
   }
   hochrechnerStrom = false;
+  await pauseKurz(UEBERGANG_BLENDE_MS + 50);
+  if (generation !== quellenGeneration || !ueber) return;
   ueberUmschalten({ ...auftrag, hochrechnerFertig: null }, 7);
 }
 
@@ -1055,8 +1121,6 @@ let vorigeStelle = 0;
 let gerettet = { netz: false, medium: false };
 /** Die naechste Folge, sobald der Hauptprozess sie kennt. */
 let naechste = null;
-/** Die gelernte Intro-Marke dieser Staffel, falls es eine gibt. */
-let marke = null;
 let skipSegmente = [];
 let skipAnfrage = "";
 let skipAn = false;
@@ -1404,7 +1468,6 @@ function rundeNeustarten(syncId) {
   gelaufen = 0;
   standBereit = false;
   vorigeStelle = 0;
-  marke = null;
   naechsteSetzen(null);
   weiterAbbrechen();
   spulVorschauVerbergen();
@@ -1614,10 +1677,8 @@ function spielenJetzt() {
 async function springen(sekunden) {
   if (!lokalesSpulenErlaubt()) return;
   if (!Number.isFinite(bild.duration) || bild.duration <= 0) return;
-  const von = bild.currentTime;
-  const ziel = Math.min(Math.max(0, von + sekunden), bild.duration - 0.5);
+  const ziel = Math.min(Math.max(0, bild.currentTime + sekunden), bild.duration - 0.5);
   if (!await stelleSetzen(ziel)) return;
-  bruecke.sprung(von, ziel, false);
   tatMelden("seek");
   schichtenZeigen();
 }
@@ -1625,9 +1686,9 @@ async function springen(sekunden) {
 /**
  * Das Intro ueberspringen.
  *
- * Ein Knopf, kein Automatismus - derselbe Grund wie in marken.js: ein Skript,
- * das ungefragt springt, ist eine Bevormundung, und ein falscher Sprung kostet
- * neunzig Sekunden Handlung, die man erst wiederfinden muss.
+ * Ein Knopf, kein Automatismus: ein Skript, das ungefragt springt, ist eine
+ * Bevormundung, und ein falscher Sprung kostet neunzig Sekunden Handlung, die
+ * man erst wiederfinden muss.
  */
 async function markeNutzen() {
   // Das Intro ueberspringen darf jeder, auch als Gast - wie den Folgenwechsel.
@@ -1636,13 +1697,8 @@ async function markeNutzen() {
   // Aktion: das Relay macht daraus die gemeinsame Startverabredung, und die
   // Runde faehrt hinter dem Intro zusammen wieder an.
   const segment = aktuellesSkipsegment();
-  const gelernt = marke && bild.currentTime >= marke.ab && bild.currentTime <= marke.bis
-    && !skipSegmente.some((s) => s.type === "intro");
-  if (!segment && !gelernt) return;
-  const von = bild.currentTime;
-  const ziel = segment ? segment.end : Math.max(von + 1, marke.ziel);
-  if (!await stelleSetzen(ziel)) return;
-  bruecke.sprung(von, ziel, true);
+  if (!segment) return;
+  if (!await stelleSetzen(segment.end)) return;
   // Und zwar fuer jeden dasselbe - auch fuer den Host.
   //
   // Als "seek" trug der Sprung des Hosts die Runde zwar mit, aber ohne
@@ -1662,9 +1718,7 @@ async function markeNutzen() {
 /** Der Knopf steht nur in seinem Fenster - davor und danach waere er im Weg. */
 function markeZeigen(stelle) {
   const segment = aktuellesSkipsegment(stelle);
-  const gelernt = marke && stelle >= marke.ab && stelle <= marke.bis
-    && !skipSegmente.some((s) => s.type === "intro");
-  const sichtbar = Boolean(segment || gelernt);
+  const sichtbar = Boolean(segment);
   const text = segment ? skipRegeln.beschriftung(segment.type) : "Intro überspringen";
   if (knopfMarke.textContent !== text) knopfMarke.textContent = text;
   knopfMarke.title = text;
@@ -2183,6 +2237,9 @@ function aktionMelden(aktion, stelle, weg) {
   console.log(`[WATCHPARTY] ${String(aktion).toUpperCase()} gemeldet (${weg}): letzte Eingabe `
     + (seitEingabe < 0 ? "keine" : `vor ${seitEingabe} ms (${letzteEingabe.art})`)
     + (seitEingabe < 0 || seitEingabe > 2000 ? " - OHNE EINGABE" : ""));
+  // Play oder Pause, waehrend die Quelle noch laedt: die Runde soll dort
+  // weitermachen, wo dieser Player gleich steht, und nicht bei 0.
+  if (stelleUnbekannt() && Number(auftrag?.startzeit) > 0) stelle = Number(auftrag.startzeit);
   bruecke.aktion(aktion, stelle);
 }
 
@@ -2234,10 +2291,8 @@ function lautstaerkeLaden() {
 async function springenAuf(anteil) {
   if (!lokalesSpulenErlaubt()) return;
   if (!Number.isFinite(bild.duration) || bild.duration <= 0) return;
-  const von = bild.currentTime;
   const ziel = Math.min(Math.max(0, bild.duration * anteil), bild.duration - 0.5);
   if (!await stelleSetzen(ziel)) return;
-  bruecke.sprung(von, ziel, false);
   tatMelden("seek");
   schichtenZeigen();
 }
@@ -2900,11 +2955,35 @@ function untertitelSetzen(spuren) {
  * zu erhoehen, waere Arbeit ohne Ertrag. Bei Pause, Sprung und Ende geht die
  * Meldung sofort - das sind die Augenblicke, in denen der Stand zaehlt.
  */
+/**
+ * Ist die Stelle des Videos noch keine Auskunft?
+ *
+ * Solange eine Quelle laedt, steht `currentTime` auf 0 und das Video gilt als
+ * angehalten - auch wenn der Player gleich bei Minute 20 weitermacht. Wer das
+ * meldet, behauptet "pausiert bei 0". Am 9.12.2026 genau so in einer Runde
+ * mit AnimeJaNai: dort wartet der Player vor dem Start einige Sekunden auf den
+ * Hochrechner, ohne Quelle. War er Host, nahm das Relay den Puls als Stand der
+ * Runde - laufende Geraete wurden auf 0 "nachgehalten", eine frische Pause auf
+ * 0 ausgerichtet ("manchmal auf 0 Sekunden zurueckgesetzt"). Dasselbe bei jedem
+ * Neuladen der Quelle mitten in der Folge (Rueckfall vom Hochrechner-Strom).
+ *
+ * Keine Auskunft ist die Stelle, solange das Video gar kein Medium hat
+ * (readyState 0) oder noch bei 0 steht, obwohl eine Startstelle aussteht.
+ * Hat der Player seine Startstelle angesprungen oder spielt er
+ * (`standBereit`), gilt sie immer - ebenso eine Stelle, auf die Runde oder
+ * Fernbedienung ihn schon vorher gestellt haben.
+ */
+function stelleUnbekannt() {
+  if (standBereit || bild.ended) return false;
+  if (bild.readyState === 0) return true;
+  return (Number(bild.currentTime) || 0) < 1 && Number(auftrag?.startzeit) > 1;
+}
+
 function standMelden(sofort = false) {
   if (resetWartetAufAuftrag) return;
-  // Gesperrt ist genau der falsche Fall: Stelle noch bei 0, eine gemerkte
-  // Startstelle (ueber 5 s, wie beim Anspringen) steht noch aus.
-  if (!standBereit && !bild.ended && (Number(bild.currentTime) || 0) < 1 && Number(auftrag?.startzeit) > 5) return;
+  // Gesperrt ist genau der falsche Fall: die Stelle steht noch nicht, der
+  // Player laedt oder hat seine Startstelle noch nicht angesprungen.
+  if (stelleUnbekannt()) return;
   vorratPruefen();
   const jetzt = Date.now();
   if (!sofort && jetzt - zuletztGemeldet < 5000) return;
@@ -3260,13 +3339,9 @@ regler.addEventListener("change", async () => {
   spulVorschauVerbergen();
   if (!lokalesSpulenErlaubt()) return;
   if (!Number.isFinite(bild.duration) || bild.duration <= 0) return;
-  const von = bild.currentTime;
   const ziel = (Number(regler.value) / 1000) * bild.duration;
   const quelle = quellenGeneration;
   if (!await stelleSetzen(ziel, startAuftrag) || quelle !== quellenGeneration) return;
-  // Die Zaehlung darf einen Sprung nicht mitzaehlen - sonst waere der Regler
-  // eine Abkuerzung zum "geschaut" der ganzen Serie.
-  bruecke.sprung(von, ziel, false);
   tatMelden("seek");
 });
 let sprachchatLeiser = false;
@@ -4040,7 +4115,6 @@ function starten(neuerAuftrag) {
     ? Math.max(0, Number(auftrag.weiterZaehler))
     : WEITER_SEKUNDEN;
   autoZeigen();
-  marke = auftrag.marke || null;
   knopfMarke.hidden = true;
   inRunde = Boolean(auftrag.runde);
   rundenKontext = inRunde ? String(auftrag.rundeKontext || "") : "";
@@ -4098,7 +4172,7 @@ bruecke.aufAuftrag(starten);
 bruecke.aufUpscaling?.((an, methode, aufloesung) => upscalingAnwenden(an, methode, aufloesung));
 // Nachgereichtes auch im Auftrag festhalten: ein Neustart derselben Folge
 // (Quellwechsel unter dem Ueberbild, Rueckfall) baut aus { ...auftrag } neu
-// und verlor sonst "Naechste Folge", Folgentitel und Intro-Marke (9.12.2026).
+// und verlor sonst "Naechste Folge" und Folgentitel (9.12.2026).
 bruecke.aufNaechste((wert, folgentitel) => {
   if (auftrag) { auftrag.naechste = wert || null; auftrag.folgentitel = folgentitel || ""; }
   naechsteSetzen(wert);
@@ -4127,7 +4201,6 @@ function staffelSetzen(an) {
   const sichtbare = (folgenStand?.folgen || []).filter((wert) => wert.staffel === offeneStaffel);
   if (sichtbare.length) gesehenSetzen(sichtbare, an);
 }
-bruecke.aufMarke((neue) => { marke = neue || null; if (auftrag) auftrag.marke = marke; });
 bruecke.aufSkipEinstellung?.((an) => {
   skipAn = Boolean(an);
   skipGeneration++;
@@ -4225,6 +4298,9 @@ bruecke.aufLeiste(zeichneRunde);
 setInterval(() => {
   // Der Live-Puls schreibt keinen Verlauf; auch private Pausen bleiben sichtbar.
   if (!inRunde && (!auftrag || !(Number.isFinite(bild.duration) && bild.duration > 0))) return;
+  // Kein Puls aus einer ladenden Quelle: "pausiert bei 0" zog als Stand des
+  // Hosts die ganze Runde auf 0 (siehe stelleUnbekannt).
+  if (stelleUnbekannt()) return;
   bruecke.takt({
     auftragId: auftrag?.id,
     stelle: Number(bild.currentTime) || 0,

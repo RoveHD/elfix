@@ -31,13 +31,16 @@ app.whenReady().then(async()=>{
   const basis={id:1,adresse:`http://127.0.0.1:${server.address().port}/farben.webm`,typ:"datei",titel:"Vorschau",weiterZaehler:0};
   ipcMain.on("spieler:bereit",e=>e.sender.send("spieler:auftrag",basis));
   ipcMain.handle("spieler:chat-status",()=>({active:false,messages:[]}));
-  ipcMain.on("spieler:sprung",()=>spruenge++);
+  // Watchparty-Spruenge gehen als Aktion "seek" hinaus; dafuer laeuft der
+  // Player unten als Host einer Runde.
+  ipcMain.on("spieler:aktion",(_e,aktion)=>{if(aktion==="seek")spruenge++;});
   await fenster.loadFile(path.join(__dirname,"../src/renderer/spieler.html"));
   // requestAnimationFrame steuert die Pointer-Koaleszierung und läuft nur für
   // ein sichtbares Renderer-Fenster; genau das ist auch der reale Nutzerpfad.
   fenster.show();
   const js=c=>fenster.webContents.executeJavaScript(c);
   await warten(()=>js("bild.readyState>=2 && Number.isFinite(bild.duration)"));
+  await js("inRunde = true; binHost = true");
   await js("bild.pause(); bild.currentTime=.3; schichtenZeigen()");
   await warten(()=>js("!bild.seeking"));
   await js("spulVorschauZeigen(2)");
@@ -83,7 +86,7 @@ app.whenReady().then(async()=>{
   assert.ok(Math.abs(await js("bild.currentTime")-.3)<.05,"Ziehen bleibt bis zum Loslassen eine Vorschau");
   await js("regler.dispatchEvent(new Event('change'))");
   await warten(()=>Promise.resolve(spruenge===1));
-  assert.ok(Math.abs(await js("bild.currentTime")-2)<.1,"Loslassen spult einmal zum Ziel");
+  const stelleNachLoslassen=await js("bild.currentTime"); assert.ok(Math.abs(stelleNachLoslassen-2)<.1,`Loslassen spult einmal zum Ziel: ${stelleNachLoslassen}`);
   assert.equal(await js("vorschauKasten.hidden"),true);
   await js("spulVorschauZeigen(0)");
   await warten(()=>js("!vorschauBild.hidden"));

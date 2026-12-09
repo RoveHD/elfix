@@ -89,16 +89,6 @@ contextBridge.exposeInMainWorld("elfixSpieler", {
   aufSpoiler: (rueckruf) => ipcRenderer.on("spieler:spoiler", (_event, wert) => rueckruf(wert)),
   aufNaechste: (rueckruf) =>
     ipcRenderer.on("spieler:naechste", (_ereignis, naechste, folgentitel) => rueckruf(naechste, folgentitel)),
-  /**
-   * Ein Sprung des Zuschauers. Daraus lernt ELFIX das Intro.
-   *
-   * `genutzt` heisst: das war der Intro-Knopf selbst. Er darf nicht mitzaehlen,
-   * sonst bestaetigt die Marke immer nur sich selbst.
-   */
-  sprung: (von, nach, genutzt = false) =>
-    ipcRenderer.send("spieler:sprung", Number(von) || 0, Number(nach) || 0, Boolean(genutzt)),
-  /** Eine frisch gelernte Marke wird nachgereicht. */
-  aufMarke: (rueckruf) => ipcRenderer.on("spieler:marke", (_ereignis, marke) => rueckruf(marke)),
   skipSegmente: (id, dauer) => ipcRenderer.invoke("spieler:skip-segmente", id, dauer),
   untertitelMerken: (id, vorgabe) => ipcRenderer.send("spieler:untertitel", id, vorgabe),
   aufSkipEinstellung: (rueckruf) => ipcRenderer.on("spieler:skip-einstellung", (_ereignis, an) => rueckruf(an)),
@@ -109,6 +99,7 @@ contextBridge.exposeInMainWorld("elfixSpieler", {
   hochrechnerQuelle: (id, bild) => ipcRenderer.invoke("spieler:hochrechner-quelle", id, bild),
   hochrechnerVorrechnen: (id, bild) => ipcRenderer.invoke("spieler:hochrechner-vorrechnen", id, bild),
   hochrechnerVorrat: (id) => ipcRenderer.invoke("spieler:hochrechner-vorrat", id),
+  hinweis: (text) => ipcRenderer.send("spieler:hinweis", String(text || "")),
   rtxBild: (id, bild) => ipcRenderer.invoke("spieler:rtx-bild", id, bild),
   rtxStop: id => ipcRenderer.send("spieler:rtx-stop", id),
   /**
