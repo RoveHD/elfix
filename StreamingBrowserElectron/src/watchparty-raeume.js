@@ -293,6 +293,21 @@ class WatchpartyRaeume {
     return gesendet;
   }
 
+  fillerSetzen(room, an) {
+    const raum = this.raumZumTeilen(room);
+    return Boolean(raum && raum.fillerSetzen(an));
+  }
+
+  naechsteMelden(key, ziel, room) {
+    const raum = this.raumFuer(key, room);
+    return Boolean(raum && raum.naechsteMelden(key, ziel));
+  }
+
+  naechsteAnfordern(key, fromEpisodeId, room) {
+    const raum = this.raumFuer(key, room);
+    return Boolean(raum && raum.naechsteAnfordern(key, fromEpisodeId));
+  }
+
   steuernMitEinstellung(key, action, position, url, room, einstellung) {
     for (const raum of this.raeumeMitTitel(key, room)) {
       raum.steuernMitEinstellung(key, action, position, url, einstellung);

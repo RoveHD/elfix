@@ -1,0 +1,188 @@
+"use strict";
+
+/*
+ * AnimeJaNai in der Runde: kein Warten vor dem gemeinsamen Start.
+ *
+ * Gemeldet am 9.12.2026: "Watchparty konnte nicht vorbereitet werden - Elias
+ * gescheitert, Video nicht rechtzeitig bereit". Das Relay gibt fuer einen
+ * gemeinsamen Start 5 s; der Player wartete in der Runde aber ohne Quelle auf
+ * den Hochrechner, bei 4K laenger. Jetzt: ohne vorgerechnete Folge sofort das
+ * Original mit Anime4K, und die naechste Folge wird vorgerechnet.
+ *
+ * (Aufbau wie in ladepulstest.js.)
+ *
+ * Urspruenglicher Kopf von ladepulstest.js:
+ *
+ * Gemeldet am 9.12.2026: in einer Runde mit AnimeJaNai "laggt es, Bilder
+ * werden geskippt und manchmal auf 0 Sekunden zurueckgesetzt". Im Protokoll
+ * stand dazu ein Abgleich der ganzen Runde auf 0,00 direkt nach einer Pause
+ * bei 8,32 s.
+ *
+ * Die Ursache: in einer Runde wartet der Player vor dem Start einige Sekunden
+ * auf den Hochrechner - ohne Quelle, also `currentTime` 0 und angehalten. Der
+ * Live-Puls ging trotzdem jede Sekunde hinaus, als "pausiert bei 0". War dieses
+ * Geraet Host, nahm das Relay den Puls als Stand der Runde: laufende Geraete
+ * wurden auf 0 nachgehalten, eine frische Pause auf 0 ausgerichtet. Dasselbe
+ * bei jedem Neuladen der Quelle mitten in der Folge.
+ *
+ * Der Puls selbst muss trotzdem hinaus: er ist beim Relay der Herzschlag
+ * ("here"). Blieb er beim Laden ganz aus, galt der Host als weg und die Rolle
+ * wanderte weiter (watchparty-recovery-electrontest im Release-Build 2.1.2).
+ * Er nennt beim Laden deshalb die Stelle, an der der Player gleich steht.
+ *
+ * Geprueft wird am echten Skript des Players (renderer/spieler.js) gegen ein
+ * nachgebautes <video>. Die Gegenproben gehoeren dazu: ein Player, der steht,
+ * meldet wie immer - und eine echte 0 am Anfang der Folge bleibt eine Auskunft.
+ */
+
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const { performance } = require("node:perf_hooks");
+
+const WURZEL = path.join(__dirname, "..");
+const SPIELER = fs.readFileSync(path.join(WURZEL, "src/renderer/spieler.js"), "utf8");
+
+const pruefungen = [];
+function pruefe(name, bedingung, detail) {
+  pruefungen.push(Boolean(bedingung));
+  console.log(`${bedingung ? "OK  " : "FAIL"}  ${name}${detail ? "   -> " + detail : ""}`);
+}
+
+function videoBauen() {
+  const horcher = {};
+  const textTracks = [];
+  textTracks.addEventListener = () => {};
+  return {
+    paused: true, ended: false, seeking: false, readyState: 4,
+    duration: 1464, currentTime: 0, volume: 1, muted: false,
+    playbackRate: 1, defaultPlaybackRate: 1,
+    buffered: { length: 0 }, textTracks,
+    style: { setProperty() {} },
+    classList: { add() {}, remove() {}, toggle() {} },
+    addEventListener(name, fn) { (horcher[name] ||= []).push(fn); },
+    removeEventListener(name, fn) { horcher[name] = (horcher[name] || []).filter((f) => f !== fn); },
+    dispatchEvent(ereignis) { for (const fn of [...(horcher[ereignis.type] || [])]) fn(ereignis); },
+    play() { this.paused = false; this.dispatchEvent({ type: "play" }); return Promise.resolve(); },
+    pause() {
+      const lief = !this.paused;
+      this.paused = true;
+      if (lief) this.dispatchEvent({ type: "pause" });
+    },
+    load() {}, canPlayType() { return ""; },
+    setAttribute() {}, getAttribute() { return ""; }, removeAttribute() {},
+    append() {}, appendChild() {}, replaceChildren() {}
+  };
+}
+
+function spielerKontext(bild) {
+  const elemente = new Map();
+  const takte = [];
+  const staende = [];
+  const aktionen = [];
+  const intervalle = [];
+  const quellenAnfragen = [];
+  const vorrechnen = [];
+  function element(id) {
+    if (id === "bild") return bild;
+    if (elemente.has(id)) return elemente.get(id);
+    const attribute = new Map();
+    const el = {
+      hidden: true, value: "", children: [], disabled: false, title: "",
+      style: { setProperty() {} },
+      classList: { add() {}, remove() {}, toggle() {} },
+      addEventListener() {}, removeEventListener() {}, dispatchEvent() {},
+      appendChild(kind) { this.children.push(kind); return kind; },
+      append(...kinder) { this.children.push(...kinder); },
+      replaceChildren(...kinder) { this.children = kinder; },
+      querySelector() { return null; }, querySelectorAll() { return []; },
+      getBoundingClientRect() { return { left: 0, width: 0 }; },
+      setAttribute(name, wert) { attribute.set(name, String(wert)); },
+      getAttribute(name) { return attribute.get(name) ?? null; },
+      removeAttribute(name) { attribute.delete(name); },
+      focus() {}, requestLayout() {}
+    };
+    Object.defineProperty(el, "textContent", {
+      get() { return this.text || ""; },
+      set(wert) { this.text = wert; this.children = []; }
+    });
+    elemente.set(id, el);
+    return el;
+  }
+  const bruecke = new Proxy(
+    {
+      takt: (wert) => takte.push(wert),
+      stand: (wert) => staende.push(wert),
+      aktion: (...werte) => aktionen.push(werte),
+      hochrechnerVorrat: async () => ({ bereit: false }),
+      hochrechnerQuelle: async (...werte) => { quellenAnfragen.push(werte); return { ok: false, grund: "test" }; },
+      hochrechnerVorrechnen: async (...werte) => { vorrechnen.push(werte); return { ok: true }; },
+      syncBereit: () => {}, folgen: async () => null, wechseln: async () => ({ ok: true })
+    },
+    { get: (objekt, key) => objekt[key] || (() => {}) }
+  );
+  const still = { log() {}, warn() {}, error() {}, info() {} };
+  const vorschau = { erstellen: () => ({ quelle() {}, zeigen: async () => ({}), verbergen() {}, zerstoeren() {} }) };
+  const c = vm.createContext({
+    window: {
+      elfixSpieler: bruecke,
+      ElfixSpielerVorschau: vorschau,
+      ElfixUntertitelwahl: require("../src/untertitelwahl"),
+      ElfixSkipsegmente: require("../src/skipsegmente"),
+      addEventListener() {}
+    },
+    navigator: {}, console: still, Date, Event, Promise, performance,
+    document: { getElementById: element, createElement: () => element(Symbol()), addEventListener() {} },
+    setTimeout, clearTimeout,
+    setInterval: (fn) => { intervalle.push(fn); return intervalle.length; },
+    clearInterval() {}
+  });
+  vm.runInContext(SPIELER, c);
+  // Alle Intervalle einmal laufen lassen; eines davon ist der Live-Puls.
+  const takt = () => {
+    for (const fn of intervalle) {
+      try { fn(); } catch (_) { /* fremde Intervalle brauchen hier nichts */ }
+    }
+  };
+  return { c, takte, staende, aktionen, takt, quellenAnfragen, vorrechnen };
+}
+
+
+const schlaf = (ms) => new Promise((r) => setTimeout(r, ms));
+const ajnAuftrag = `{ id: 3, adresse: "https://example.invalid/v.mp4", typ: "datei", startzeit: 0,
+  videoUpscaling: true, videoUpscalingMethod: "animejanai", videoUpscalingResolution: "auto" }`;
+
+(async () => {
+  {
+    const bild = videoBauen();
+    const { c, quellenAnfragen } = spielerKontext(bild);
+    vm.runInContext(`inRunde = true; auftrag = ${ajnAuftrag};`, c);
+    await vm.runInContext("quelleStarten()", c);
+    await schlaf(20);
+    pruefe("1. Runde ohne Vorrat: der Hochrechner wird gar nicht erst gefragt", quellenAnfragen.length === 0,
+      JSON.stringify(quellenAnfragen));
+    pruefe("2. ... und die Quelle steht sofort", bild.src === "https://example.invalid/v.mp4", String(bild.src));
+  }
+  {
+    const bild = videoBauen();
+    const { c, quellenAnfragen } = spielerKontext(bild);
+    vm.runInContext(`inRunde = false; auftrag = ${ajnAuftrag};`, c);
+    await vm.runInContext("quelleStarten()", c);
+    await schlaf(20);
+    pruefe("3. Gegenprobe ohne Runde: Original sofort, AnimeJaNai wird nachgezogen",
+      bild.src === "https://example.invalid/v.mp4" && quellenAnfragen.length === 1, JSON.stringify(quellenAnfragen));
+  }
+  {
+    const bild = videoBauen();
+    bild.duration = 1400;
+    bild.currentTime = 1300;
+    const { c, vorrechnen } = spielerKontext(bild);
+    vm.runInContext(`inRunde = true; auftrag = ${ajnAuftrag}; hochrechnerStrom = false;
+      naechste = { url: "https://example.invalid/folge-2", beschriftung: "Folge 2" };`, c);
+    vm.runInContext("vorratPruefen()", c);
+    pruefe("4. In der Runde mit Anime4K wird die naechste Folge trotzdem vorgerechnet", vorrechnen.length === 1,
+      JSON.stringify(vorrechnen));
+  }
+  console.log(`${pruefungen.filter(Boolean).length}/${pruefungen.length} bestanden`);
+  process.exit(pruefungen.every(Boolean) ? 0 : 1);
+})().catch((fehler) => { console.error(fehler); process.exit(1); });

@@ -27,7 +27,8 @@
 
 const bruecke = window.elfixSpieler || {
   aufAuftrag() {}, aufNaechste() {}, aufSteuern() {}, bereit() {}, autoplay() {}, schlussNachFolge() {}, stand() {},
-  skipSegmente() {}, aufSkipEinstellung() {}, untertitelMerken() {}, upscalingSetzen() {},
+  skipSegmente() {}, aufSkipEinstellung() {}, untertitelMerken() {}, upscalingSetzen() {}, aufFillerEinstellung() {},
+  fillerUeberspringenSetzen() { return Promise.resolve({ ok: false }); }, naechste() { return Promise.resolve({ ok: false }); },
   hochrechnerQuelle() { return Promise.resolve({ ok: false, grund: "ohne Bruecke" }); },
   hochrechnerVorrechnen() { return Promise.resolve({ ok: false }); }, hinweis() {}, hochrechnerVorrat() { return Promise.resolve({ bereit: false }); },
   fehler() {}, schliessen() {}, vollbild() {}, miniStatus() {}, folgen() {}, wechseln() {}, hoster() {}, filler() { return Promise.resolve(null); },
@@ -496,6 +497,38 @@ const WEITER_SEKUNDEN = 8;
 let auftrag = null;
 const upscalingHinweis = document.getElementById("upscalingHinweis");
 const upscalingKnopf = document.getElementById("upscalingKnopf");
+const fillerKnopf = document.getElementById("fillerKnopf");
+const fillerHinweis = document.getElementById("fillerHinweis");
+let fillerAnfrage = null;
+function fillerEinstellungZeigen(wert) {
+  if (!auftrag || !wert) return;
+  auftrag.fillerUeberspringen = wert.fillerUeberspringen === true;
+  auftrag.rundeFillerVerfuegbar = wert.rundeFillerVerfuegbar === true;
+  if (typeof wert.runde === "boolean") auftrag.runde = wert.runde;
+  if (!fillerKnopf) return;
+  fillerKnopf.hidden = !(auftrag.runde && auftrag.rundeFillerVerfuegbar);
+  fillerKnopf.textContent = `Filler überspringen ${auftrag.fillerUeberspringen ? "an" : "aus"}`;
+  fillerKnopf.setAttribute("aria-pressed", String(auftrag.fillerUeberspringen));
+  fillerKnopf.title = "Gilt für alle in diesem Raum. Jedes Mitglied kann umschalten.";
+}
+fillerKnopf?.addEventListener("click", async () => {
+  if (!auftrag?.runde || !auftrag.rundeFillerVerfuegbar || fillerAnfrage) return;
+  const anfrage = { id: auftrag.id };
+  fillerAnfrage = anfrage;
+  fillerKnopf.disabled = true;
+  if (fillerHinweis) fillerHinweis.hidden = true;
+  let ergebnis;
+  try { ergebnis = await bruecke.fillerUeberspringenSetzen(auftrag.id, !auftrag.fillerUeberspringen); }
+  catch { ergebnis = { ok: false }; }
+  if (fillerAnfrage !== anfrage) return;
+  fillerAnfrage = null;
+  fillerKnopf.disabled = false;
+  if (auftrag?.id !== anfrage.id) return;
+  if (!ergebnis?.ok && fillerHinweis) {
+    fillerHinweis.textContent = ergebnis?.grund || "Die Raum-Einstellung ließ sich nicht ändern.";
+    fillerHinweis.hidden = false;
+  }
+});
 const upscalingZiel = new Wahl("upscalingZiel", "Upscaling-Ziel");
 const UPSCALING_NAMEN = { fsr1: "FSR 1", anime4k: "Anime4K", rtx: "RTX Video", animejanai: "AnimeJaNai" };
 const upscalingVerfahren = methode => (["rtx", "anime4k", "animejanai"].includes(methode) ? methode : "fsr1");
@@ -684,6 +717,18 @@ async function quelleStarten() {
     hochrechnerNachziehen();
     return;
   }
+  // In einer Runde ohne vorgerechnete Folge: sofort das Original mit Anime4K.
+  // Das Relay gibt fuer einen gemeinsamen Start nur 5 s (SYNC_BEREIT_FRIST_MS);
+  // auf den Hochrechner gewartet, kam bei 4K das erste Stueck spaeter, und die
+  // Runde meldete "Video nicht rechtzeitig bereit" (9.12.2026). Ein Wechsel
+  // mitten in der Runde waere ein eigener Sprung - AnimeJaNai kommt deshalb
+  // mit der naechsten Folge, die vorratPruefen dafuer schon vorrechnet.
+  if (!vorrat?.bereit && inRunde) {
+    originalMitAnime4k();
+    hochrechnerSoll = false;
+    if (upscalingHinweis) upscalingHinweis.title = "AnimeJaNai in der Runde ab der nächsten Folge – bis dahin Anime4K";
+    return;
+  }
   upscalingMelden({ zustand: "bereit", grund: "hochrechner-startet", verfahren: "animejanai" }, "animejanai");
   if (upscalingHinweis) { upscalingHinweis.hidden = false; upscalingHinweis.textContent = "AnimeJaNai startet …"; }
   const antwort = await hochrechnerFragen(Number(auftrag.startzeit) || 0);
@@ -750,7 +795,10 @@ let vorratAngestossen = false;
 
 /** Zwei Minuten vor Schluss die naechste Folge beim Hochrechner anlegen. */
 function vorratPruefen() {
-  if (vorratAngestossen || !hochrechnerStrom || !naechste || !bruecke.hochrechnerVorrechnen) return;
+  // Auch in einer Runde, die diese Folge mit Anime4K spielt (siehe
+  // quelleStarten): sonst kaeme AnimeJaNai dort nie zum Zug.
+  const gewollt = hochrechnerStrom || (inRunde && hochrechnerGewuenscht());
+  if (vorratAngestossen || !gewollt || !naechste || !bruecke.hochrechnerVorrechnen) return;
   const dauer = Number(bild.duration);
   if (!Number.isFinite(dauer) || dauer <= 0 || dauer - (Number(bild.currentTime) || 0) > 120) return;
   vorratAngestossen = true;
@@ -1232,6 +1280,7 @@ let offeneStaffel = 0;
 /** Solange ein Wechsel laeuft, darf kein zweiter angestossen werden. */
 let wechselLaeuft = false;
 let wechselAnfrage = null;
+let raumWeiterAnfrage = null;
 /** Ob die gespeicherte Stelle fuer diesen Auftrag schon angesprungen wurde. */
 let startGesetzt = false;
 /**
@@ -1741,6 +1790,16 @@ function ausRunde() {
  */
 function steuernAusRunde(befehl) {
   if (!befehl) return;
+  if (befehl.tun === "weiter-fehler") {
+    if (befehl.auftragId !== auftrag?.id || !raumWeiterAnfrage) return;
+    raumWeiterAnfrage = null;
+    wechselAnfrage = null;
+    wechselLaeuft = false;
+    weiterAbbrechen();
+    pufferZeigen(false);
+    aufgeben(befehl.grund || "Die nächste Folge ließ sich nicht öffnen.", "wechsel");
+    return;
+  }
   if (befehl.tun === "runde-neustart") {
     rundeNeustarten(befehl.syncId);
     return;
@@ -1753,6 +1812,12 @@ function steuernAusRunde(befehl) {
     rundenKontext = kontext;
     binHost = inRunde && Boolean(befehl.host);
     if (geaendert) {
+      if (raumWeiterAnfrage) {
+        raumWeiterAnfrage = null;
+        wechselAnfrage = null;
+        wechselLaeuft = false;
+        pufferZeigen(false);
+      }
       ++startAuftrag;
       startAusstehend = false;
       clearTimeout(startNotbremse);
@@ -2679,9 +2744,10 @@ function spoilerSchalterZeichnen(regel) {
  * Der Stand der laufenden geht vorher noch einmal hinaus - danach gilt die
  * neue, und was bis hierher geschaut wurde, waere sonst verloren.
  */
-async function folgeWechseln(url) {
+async function folgeWechseln(url, naechsteFolge = false) {
   if (!url || wechselLaeuft) return;
-  const anfrage = { url, ladeId: null };
+  const anfrage = { url, naechsteFolge, ladeId: null };
+  raumWeiterAnfrage = naechsteFolge && inRunde ? anfrage : null;
   wechselAnfrage = anfrage;
   wechselLaeuft = true;
   weiterAbbrechen();
@@ -2691,11 +2757,12 @@ async function folgeWechseln(url) {
   fehlerKasten.hidden = true;
   pufferZeigen(true);
   let ergebnis;
-  try { ergebnis = await bruecke.wechseln(url); }
+  try { ergebnis = await (naechsteFolge ? bruecke.naechste(auftrag.id) : bruecke.wechseln(url)); }
   catch { ergebnis = { ok: false }; }
   if (wechselAnfrage !== anfrage) return;
   wechselAnfrage = null;
   wechselLaeuft = false;
+  if (!ergebnis?.ok || !ergebnis.wartetAufRunde) raumWeiterAnfrage = null;
   if (!ergebnis || !ergebnis.ok) {
     aufgeben(ergebnis?.grund || "Die Folge ließ sich nicht öffnen.", "wechsel");
     return;
@@ -3104,7 +3171,7 @@ function weiterAnbieten() {
       // Schlafmodus: nach zwei Folgen ohne Eingabe erst fragen.
       if (schlafFragen(ziel)) return;
       schlafFolgenOhneEingabe += 1;
-      folgeWechseln(ziel);
+      folgeWechseln(ziel, true);
     }
   }, 1000);
   weiterKnopfZeigen();
@@ -3156,7 +3223,7 @@ function schlafFragen(ziel) {
     clearInterval(schlafUhr);
     kasten.hidden = true;
     schlafFolgenOhneEingabe = 0;
-    folgeWechseln(ziel);
+    folgeWechseln(ziel, true);
   };
   document.getElementById("wachStopp").onclick = () => {
     clearInterval(schlafUhr);
@@ -3242,12 +3309,12 @@ document.getElementById("folgenKnopf").addEventListener("click", () => {
   else folgenPanel.hidden = true;
 });
 document.getElementById("folgenZu").addEventListener("click", () => { folgenPanel.hidden = true; });
-knopfWeiter.addEventListener("click", () => folgeWechseln(naechste?.url || ""));
+knopfWeiter.addEventListener("click", () => folgeWechseln(naechste?.url || "", true));
 knopfMarke.addEventListener("click", markeNutzen);
 document.getElementById("weiterJetzt").addEventListener("click", () => {
   const ziel = naechste?.url || "";
   weiterAbbrechen();
-  folgeWechseln(ziel);
+  folgeWechseln(ziel, true);
 });
 document.getElementById("weiterAbbruch").addEventListener("click", () => {
   weiterVerworfen = true;
@@ -3603,7 +3670,7 @@ document.addEventListener("keydown", (ereignis) => {
   else if (taste === "m") tonUmschalten();
   else if (taste === "f") bruecke.vollbild(true);
   else if (taste === "e") { if (folgenPanel.hidden) folgenZeigen(); else folgenPanel.hidden = true; }
-  else if (taste === "n" && naechste) folgeWechseln(naechste.url);
+  else if (taste === "n" && naechste) folgeWechseln(naechste.url, true);
   else if (taste === "s") markeNutzen();
   else if (taste === "Escape") {
     // Erst die Liste, dann der Player: Escape schliesst, was offen ist.
@@ -4048,6 +4115,11 @@ function starten(neuerAuftrag) {
   spulVorschau.quelle({});
   vorschauQuelle = "";
   auftrag = { ...(neuerAuftrag || {}) };
+  raumWeiterAnfrage = null;
+  fillerAnfrage = null;
+  if (fillerKnopf) fillerKnopf.disabled = false;
+  if (fillerHinweis) fillerHinweis.hidden = true;
+  fillerEinstellungZeigen(auftrag);
   delete auftrag.hochrechnerFertig;
   delete auftrag.uebergang;
   delete auftrag.gelaufenBisher;
@@ -4056,7 +4128,7 @@ function starten(neuerAuftrag) {
   // Genau der erste passende Ladeauftrag gehoert noch zur offenen Anfrage.
   // Eine weitere Auswahl oder eine fertige Quelle macht deren Antwort alt.
   if (wechselAnfrage) {
-    if (auftrag.laden && auftrag.url === wechselAnfrage.url
+    if (auftrag.laden && (wechselAnfrage.naechsteFolge || auftrag.url === wechselAnfrage.url)
       && (wechselAnfrage.ladeId === null || wechselAnfrage.ladeId === auftrag.id)) wechselAnfrage.ladeId = auftrag.id;
     else wechselAnfrage = null;
   }
@@ -4175,6 +4247,7 @@ function starten(neuerAuftrag) {
 }
 
 bruecke.aufAuftrag(starten);
+bruecke.aufFillerEinstellung?.(fillerEinstellungZeigen);
 bruecke.aufUpscaling?.((an, methode, aufloesung) => upscalingAnwenden(an, methode, aufloesung));
 // Nachgereichtes auch im Auftrag festhalten: ein Neustart derselben Folge
 // (Quellwechsel unter dem Ueberbild, Rueckfall) baut aus { ...auftrag } neu
@@ -4309,8 +4382,59 @@ bruecke.aufLeiste(zeichneRunde);
  * sonst einmal je Minute. Was danach auf einer Leinwand (Anime4K, Linien)
  * gezeichnet wird, zaehlt das Video nicht mit.
  */
+/*
+ * Rueckspruenge ohne Eingabe (9.12.2026: "die seamless transition von Anime4K
+ * zu AnimeJaNai ... es wird fett zurueckgespult"). Im Code fand sich kein
+ * Schritt, der weit zurueckspringt; geraten wird nicht. Springt das Bild
+ * mehr als 1,5 s zurueck, ohne Eingabe in der letzten Sekunde und nicht aus
+ * der Runde, steht im Protokoll: von wo nach wo, die Phase des Uebergangs und
+ * die Quelle.
+ */
+let letzteLaufstelle = 0;
+function uebergangsPhase() {
+  if (!ueber) return hochrechnerStrom ? "AnimeJaNai-Strom" : (hochrechnerSoll ? "Anime4K, AnimeJaNai wird vorbereitet" : "ohne Uebergang");
+  return ueber.sichtbar ? "Ueberbild eingeblendet" : "Ueberbild vorbereitet";
+}
+bild.addEventListener("timeupdate", () => {
+  if (!bild.seeking && !bild.paused) letzteLaufstelle = Number(bild.currentTime) || 0;
+});
+// Eine neue Quelle beginnt woanders - das ist kein Ruecksprung.
+bild.addEventListener("emptied", () => { letzteLaufstelle = 0; });
+bild.addEventListener("seeking", () => {
+  const nach = Number(bild.currentTime) || 0;
+  const von = letzteLaufstelle;
+  // Nur waehrend der Wiedergabe: gemeldet war ein Ruecksprung beim Schauen.
+  // Ein Sprung im Stillstand (Neustart, Regler, Tests) loeste sonst Meldungen
+  // aus - und die zusaetzliche Nachricht verschob im Bedienungstest das
+  // Timing des Reglers (spielerbedienung-electrontest, 2 von 3 rot).
+  if (bild.paused) { letzteLaufstelle = nach; return; }
+  const eingabe = letzteEingabe.zeit && Date.now() - letzteEingabe.zeit < 1000;
+  if (von - nach > 1.5 && !eingabe && !ausRunde()) {
+    hochrechnerHinweis(`Ruecksprung ohne Eingabe: ${von.toFixed(1)} -> ${nach.toFixed(1)} s`
+      + ` | ${uebergangsPhase()} | ${auftrag?.typ || "?"}${vorgeladen ? " | vorgeladen" : ""}`);
+  }
+  letzteLaufstelle = nach;
+});
+
 const BILDMESSUNG_TAKT_MS = 10000;
-const bildMessung = { gezeigt: 0, verworfen: 0, seit: 0, quelle: "" };
+const bildMessung = { gezeigt: 0, verworfen: 0, seit: 0, quelle: "", leinwandGezeichnet: 0, leinwandAusgelassen: 0 };
+
+/*
+ * Was die Leinwaende (Linien, Anime4K, FSR) gezeichnet und ausgelassen haben.
+ * Bei AnimeJaNai mit Linien ist das, was man sieht: am 9.12. meldete das
+ * Video 0 verworfene Bilder, waehrend sichtbar Bilder fehlten.
+ */
+function leinwandZaehler() {
+  let gezeichnet = 0, ausgelassen = 0, aktiv = false;
+  for (const filter of [linienFilter, fsrUpscaler, anime4kUpscaler]) {
+    const z = filter?.bildzaehler?.();
+    if (!z) continue;
+    gezeichnet += z.gezeichnet;
+    ausgelassen += z.ausgelassen;
+    aktiv = aktiv || z.aktiv;
+  }
+  return { gezeichnet, ausgelassen, aktiv };
+}
 
 function vorratVoraus() {
   const stelle = Number(bild.currentTime) || 0;
@@ -4326,19 +4450,27 @@ function bildMessen(jetzt = Date.now()) {
   const gezeigt = Number(q.totalVideoFrames) || 0;
   const verworfen = Number(q.droppedVideoFrames) || 0;
   const quelle = String(bild.currentSrc || "");
+  const leinwand = leinwandZaehler();
   // Neue Quelle (oder Zaehler zurueckgesetzt): ab hier neu zaehlen.
-  if (quelle !== bildMessung.quelle || gezeigt < bildMessung.gezeigt) {
-    Object.assign(bildMessung, { gezeigt, verworfen, seit: jetzt, quelle });
+  if (quelle !== bildMessung.quelle || gezeigt < bildMessung.gezeigt
+    || leinwand.gezeichnet < bildMessung.leinwandGezeichnet) {
+    Object.assign(bildMessung, { gezeigt, verworfen, seit: jetzt, quelle,
+      leinwandGezeichnet: leinwand.gezeichnet, leinwandAusgelassen: leinwand.ausgelassen });
     return null;
   }
   const neuGezeigt = gezeigt - bildMessung.gezeigt;
   const neuVerworfen = verworfen - bildMessung.verworfen;
-  if (neuVerworfen <= 0 && jetzt - bildMessung.seit < 60000) return null;
+  const leinwandNeu = leinwand.gezeichnet - bildMessung.leinwandGezeichnet;
+  const leinwandFehlt = leinwand.ausgelassen - bildMessung.leinwandAusgelassen;
+  if (neuVerworfen <= 0 && leinwandFehlt <= 0 && jetzt - bildMessung.seit < 60000) return null;
   const sekunden = Math.max(1, Math.round((jetzt - bildMessung.seit) / 1000));
-  Object.assign(bildMessung, { gezeigt, verworfen, seit: jetzt });
+  Object.assign(bildMessung, { gezeigt, verworfen, seit: jetzt,
+    leinwandGezeichnet: leinwand.gezeichnet, leinwandAusgelassen: leinwand.ausgelassen });
   const verfahren = (upscalingHinweis && !upscalingHinweis.hidden && upscalingHinweis.textContent)
     || (hochrechnerStrom ? "AnimeJaNai" : "Originalbild");
-  return `Bilder ${neuGezeigt} gezeigt, ${neuVerworfen} verworfen in ${sekunden} s`
+  const leinwandText = leinwand.aktiv || leinwandNeu > 0
+    ? ` | Leinwand ${leinwandNeu} gezeichnet, ${leinwandFehlt} ausgelassen` : "";
+  return `Bilder ${neuGezeigt} gezeigt, ${neuVerworfen} verworfen in ${sekunden} s${leinwandText}`
     + ` | Vorrat ${Math.round(vorratVoraus())} s | ${verfahren}${inRunde ? " | Runde" : ""}`;
 }
 

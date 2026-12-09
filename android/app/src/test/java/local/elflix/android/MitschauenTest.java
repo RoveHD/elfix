@@ -29,6 +29,49 @@ public class MitschauenTest {
     private static final String BASIS = "https://aniworld.to/anime/stream/naruto";
 
     @Test
+    public void altRelayFallbackErstNachAuthentifiziertemRaumzustand() throws Exception {
+        JSONObject stand = new JSONObject().put("connected", true).put("fillerVerfuegbar", false);
+        assertFalse(Mitschauen.legacyNaechste(stand));
+        stand.put("identityConfirmed", true);
+        assertTrue(Mitschauen.legacyNaechste(stand));
+        stand.put("fillerVerfuegbar", true);
+        assertFalse(Mitschauen.legacyNaechste(stand));
+        stand.put("connected", false).put("fillerVerfuegbar", false);
+        assertFalse(Mitschauen.legacyNaechste(stand));
+    }
+
+    @Test
+    public void alterRelayBehaeltNaechsteFolgeAberVerbindungsabbruchWechseltNichtLokal() throws Exception {
+        assertFalse(Mitschauen.raumNaechsteNutzen(new JSONObject()));
+        assertFalse(Mitschauen.raumNaechsteNutzen(new JSONObject().put("room", "salon")
+            .put("legacyNaechste", true).put("fillerVerfuegbar", false)));
+        assertTrue(Mitschauen.raumNaechsteNutzen(new JSONObject().put("room", "salon")
+            .put("legacyNaechste", false).put("fillerVerfuegbar", true)));
+        // Disconnected is not a legacy server: keep the common Next path blocked.
+        assertTrue(Mitschauen.raumNaechsteNutzen(new JSONObject().put("room", "salon")
+            .put("legacyNaechste", false).put("fillerVerfuegbar", false)));
+    }
+
+    @Test
+    public void fillerAufloesungVeraltetBeiRaumHostVersionOderAusgangswechsel() throws Exception {
+        JSONObject stand = new JSONObject().put("room", "salon").put("key", "serie:naruto")
+            .put("fromEpisodeId", "s1e1").put("hostId", "pc").put("fillerVersion", 1)
+            .put("fillerUeberspringen", false).put("fillerVerfuegbar", true);
+        String marke = Mitschauen.fillerMarke(stand);
+        for (String feld : new String[] { "room", "key", "fromEpisodeId", "hostId", "fillerVersion",
+            "fillerUeberspringen", "fillerVerfuegbar", "host" }) {
+            JSONObject neu = new JSONObject(stand.toString());
+            neu.put(feld, "fillerVersion".equals(feld) ? 2 :
+                ("fillerUeberspringen".equals(feld) || "host".equals(feld)) ? true : "fillerVerfuegbar".equals(feld) ? false : "anders");
+            assertFalse(feld, marke.equals(Mitschauen.fillerMarke(neu)));
+        }
+        // Turning on and off again still invalidates an in-flight lookup.
+        stand.put("fillerVersion", 3);
+        assertFalse(marke.equals(Mitschauen.fillerMarke(stand)));
+        assertEquals("", Mitschauen.fillerMarke(new JSONObject()));
+    }
+
+    @Test
     public void folgenwechselFriertDieAusgangsfolgeVorDerAsynchronenLageabfrageEin() {
         Mitschauen.FolgenwechselAuftrag auftrag = Mitschauen.FolgenwechselAuftrag.erfassen(
             BASIS + "/staffel-1/episode-5", BASIS + "/staffel-1/episode-4");

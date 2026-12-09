@@ -3,6 +3,36 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.1.5 — 10. Dezember 2026
+
+- **Gemeinsamer Filler-Schalter im Player.** Neben Upscaling kann jedes
+  Mitglied für den aktuellen Raum „Filler überspringen“ ein- oder ausschalten.
+  Die Runde verwendet beim Weitergehen dasselbe Ziel; persönliche Einstellungen
+  anderer Geräte entscheiden nicht mehr über den gemeinsamen Filler-Sprung.
+  Eine manuell ausgewählte Folge bleibt weiterhin erreichbar.
+  Der gemeinsame Schalter benötigt auch das Relay aus dieser Version;
+  bei älteren Relays bleibt er ausgeblendet.
+- **AnimeJaNai gleichmäßiger vorbereiten.** Nach 24 Sekunden Anlauf liest
+  der Hochrechner die Quelle mit 1,5-facher Echtzeit statt ungebremst in
+  Schüben. Der Vorrat wächst weiter, während die Last gleichmäßiger verteilt
+  werden soll. Ob die sichtbaren Aussetzer damit verschwinden, muss die
+  Wiedergabe einer echten Folge zeigen.
+- **Watchparty startet ohne Wartezeit auf den Hochrechner.** Ist die Folge
+  noch nicht vorbereitet, spielt der PC sofort mit Anime4K. Die nächste Folge
+  wird trotzdem für AnimeJaNai vorbereitet. So blockiert der Hochrechner nicht
+  mehr den gemeinsamen Start mit „Video nicht rechtzeitig bereit“.
+- **Bildmessung erweitert.** Das Protokoll erfasst jetzt auch gezeichnete und
+  ausgelassene Bilder der Linien-/FSR-Leinwand. Die Videostatistik allein
+  konnte trotz sichtbarer Aussetzer null verworfene Bilder melden.
+- **Rücksprünge beim Übergang protokollieren.** Ein unerwarteter Rücksprung
+  während laufender Wiedergabe wird mit Ausgangsstelle, Ziel und
+  Übergangsphase erfasst. Die Ursache des gemeldeten Rücksprungs ist damit
+  noch nicht behoben.
+- **Ruhigerer Watchparty-Abgleich.** Unveränderte Raumoperationen lösen keinen
+  erneuten Beitritt und keinen Neustart der Raumbarriere mehr aus.
+- Die Raumübersicht wird nur bei Änderungen protokolliert. Die unnötige
+  Updater-Warnung zum nicht verwendeten Web-Installer entfällt.
+
 ## 2.1.4 — 9. Dezember 2026
 
 - **Intro-Knopf an der richtigen Stelle.**

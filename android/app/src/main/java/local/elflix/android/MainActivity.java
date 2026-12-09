@@ -306,6 +306,8 @@ public class MainActivity extends Activity {
     /** Der Leser fuer die Seite vor der ersten Folge. */
     private Serienuebersicht serienuebersicht;
     private AnimeFiller animeFiller;
+    private String raumNaechsteMarke = "";
+    private int raumNaechsteGeneration;
     /** Legt vor einem Update eine Sicherung an - siehe {@link Sicherung}. */
     private Sicherung sicherung;
     /** Ob die gerade ladende Seite fuer die Uebersicht gelesen werden soll. */
@@ -1364,6 +1366,8 @@ public class MainActivity extends Activity {
                 // es ist nur eine andere Folge davon.
                 openProvider(anbieter, url, true);
             }
+
+            @Override public void naechsteNeuBerechnen() { raumNaechsteAktualisieren(true); }
 
             @Override
             public void anzeigeAuffrischen() {
@@ -11514,6 +11518,16 @@ public class MainActivity extends Activity {
                 public JSONObject rundenFassung() {
                     return mitschauen == null ? new JSONObject() : mitschauen.rundenFassung();
                 }
+                public JSONObject fillerStand() {
+                    return mitschauen == null ? new JSONObject() : mitschauen.fillerStand();
+                }
+                public void fillerSetzen(boolean an) { if (mitschauen != null) mitschauen.fillerSetzen(an); }
+                public boolean naechsteAnfordern() {
+                    return mitschauen != null && mitschauen.naechsteAnfordern();
+                }
+                public void naechsteMelden(JSONObject kontext, JSONObject plan) {
+                    if (mitschauen != null) mitschauen.naechsteMelden(kontext, plan);
+                }
                 public void chatSenden(String key, String text, String raum, Kern.Antwort antwort) {
                     if (watchparty == null) {
                         antwort.fertig(null, "Watchparty ist nicht verfügbar");
@@ -13236,6 +13250,7 @@ public class MainActivity extends Activity {
 
     /** Die Runde hat sich gemeldet - der Watchparty-Bildschirm zeichnet neu. */
     private void watchpartyGeaendert() {
+        raumNaechsteAktualisieren(false);
         if (sprachchat != null) sprachchat.kontextAktualisieren();
         spielerChatAktualisieren();
         if ("watchparty".equals(currentScreen)) {
@@ -14300,7 +14315,49 @@ public class MainActivity extends Activity {
      * Seitenende. Ein einmaliger Blick beim Laden fiele genau in die Luecke.
      *
      */
+    /** A room has one host result, even if guests have different local caches. */
+    private void raumNaechsteAktualisieren(boolean erzwingen) {
+        if (direktWiedergabe != null) {
+            direktWiedergabe.raumNaechsteAktualisieren(erzwingen);
+            return;
+        }
+        if (mitschauen == null || folgen == null) return;
+        JSONObject kontext = mitschauen.fillerStand();
+        String marke = Mitschauen.fillerMarke(kontext);
+        if (marke.isEmpty() || !kontext.optBoolean("host") || !"provider".equals(currentScreen)) {
+            raumNaechsteMarke = "";
+            raumNaechsteGeneration++;
+            return;
+        }
+        if (!kontext.optBoolean("fillerVerfuegbar") || (!erzwingen && marke.equals(raumNaechsteMarke))) return;
+        WebView view = currentWebView();
+        String adresse = laufendeFolgenAdresse(view);
+        if (view == null || adresse == null || adresse.isEmpty()) return;
+        raumNaechsteMarke = marke;
+        int generation = ++raumNaechsteGeneration;
+        java.util.function.BooleanSupplier gueltig = () -> generation == raumNaechsteGeneration
+            && view == currentWebView() && adresse.equals(laufendeFolgenAdresse(currentWebView()))
+            && marke.equals(Mitschauen.fillerMarke(mitschauen.fillerStand()));
+        new Serienuebersicht(kern).lesen(view, bestand -> {
+            if (!gueltig.getAsBoolean()) return;
+            folgen.raumNaechste(MainActivity.this, Serienuebersicht.alsJson(bestand), adresse,
+                kontext.optBoolean("fillerUeberspringen"), gueltig, plan -> {
+                    mitschauen.naechsteMelden(kontext, plan);
+                });
+        });
+    }
+
     private void naechsteFolgeBestimmen() {
+        if (mitschauen != null && mitschauen.laeuftMit()
+            && !mitschauen.fillerStand().optBoolean("legacyNaechste")) {
+            if (spielerleiste != null) {
+                JSONObject kontext = mitschauen.fillerStand();
+                spielerleiste.setzeAmSchauen(true);
+                spielerleiste.setzeZiel(kontext.optString("nextUrl"));
+            }
+            raumNaechsteAktualisieren(false);
+            return;
+        }
         if (spielerleiste == null) return;
         final String laufend = laufendeFolgenAdresse(currentWebView());
         if (folgen == null || !"provider".equals(currentScreen)
@@ -14392,6 +14449,7 @@ public class MainActivity extends Activity {
      *               niemand angefordert hat.
      */
     private void naechsteFolgeStarten(String anlass, boolean melden) {
+        if (mitschauen != null && mitschauen.naechsteAnfordern()) return;
         if (folgen == null || activeProvider == null) return;
         if (folgenwechselLaeuft()) {
             Log.i(TAG, "Folgenwechsel laeuft bereits - " + anlass + " ignoriert");

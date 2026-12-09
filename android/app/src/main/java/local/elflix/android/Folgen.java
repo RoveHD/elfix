@@ -108,6 +108,131 @@ final class Folgen {
         this.kern = kern;
     }
 
+    /** One guarded resolver for native playback and the browser fallback. */
+    void raumNaechste(android.app.Activity activity, JSONObject stand, String adresse,
+                      boolean filler, java.util.function.BooleanSupplier gueltig,
+                      java.util.function.Consumer<JSONObject> fertig) {
+        new RaumSuche(activity, stand, adresse, filler, gueltig, fertig).suchen();
+    }
+
+    private final class RaumSuche {
+        final android.app.Activity activity;
+        final String adresse;
+        final boolean filler;
+        final java.util.function.BooleanSupplier gueltig;
+        final java.util.function.Consumer<JSONObject> fertig;
+        final java.util.HashSet<Integer> gelesen = new java.util.HashSet<>();
+        JSONObject stand;
+        android.webkit.WebView leser;
+        final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
+        Runnable frist;
+        boolean beendet;
+        RaumSuche(android.app.Activity activity, JSONObject stand, String adresse, boolean filler,
+                  java.util.function.BooleanSupplier gueltig, java.util.function.Consumer<JSONObject> fertig) {
+            this.activity = activity; this.adresse = adresse; this.filler = filler;
+            this.gueltig = gueltig; this.fertig = fertig;
+            try { this.stand = new JSONObject(stand.toString()); }
+            catch (Exception e) { this.stand = new JSONObject(); }
+            JSONArray liste = this.stand.optJSONArray("folgen");
+            if (liste != null) for (int i = 0; i < liste.length(); i++) {
+                JSONObject f = liste.optJSONObject(i);
+                if (f != null) gelesen.add(f.optInt("staffel"));
+            }
+        }
+        void ende(JSONObject ergebnis) {
+            if (beendet) return;
+            beendet = true;
+            if (frist != null) handler.removeCallbacks(frist);
+            if (leser != null) {
+                leser.stopLoading();
+                if (leser.getParent() instanceof android.view.ViewGroup)
+                    ((android.view.ViewGroup) leser.getParent()).removeView(leser);
+                leser.destroy(); leser = null;
+            }
+            if (gueltig.getAsBoolean()) fertig.accept(ergebnis);
+        }
+        void suchen() {
+            if (beendet || !gueltig.getAsBoolean()) { ende(null); return; }
+            java.util.function.Consumer<JSONObject> weiter = daten -> {
+                if (!gueltig.getAsBoolean()) { ende(null); return; }
+                stand = daten;
+                kern.rufe("direkt-android.naechstePlan", Kern.args(stand, adresse, filler,
+                    new JSONArray(gelesen)), (wert, fehler) -> {
+                    if (!gueltig.getAsBoolean()) { ende(null); return; }
+                    JSONObject plan;
+                    try { plan = new JSONObject(wert); }
+                    catch (Exception e) { ende(null); return; }
+                    if (plan.has("fehler")) { ende(null); return; }
+                    JSONObject fehlt = plan.optJSONObject("lesen");
+                    if (fehlt == null) { ende(plan); return; }
+                    lesen(fehlt);
+                });
+            };
+            if (filler) new AnimeFiller(kern).anreichern(stand, adresse, weiter);
+            else weiter.accept(stand);
+        }
+        @android.annotation.SuppressLint("SetJavaScriptEnabled")
+        void lesen(JSONObject staffel) {
+            final int nummer = staffel.optInt("staffel");
+            final String url = staffel.optString("url");
+            if (!gelesen.add(nummer) || !gleicheSerie(adresse, url)) { ende(null); return; }
+            if (leser == null) {
+                leser = new android.webkit.WebView(activity);
+                leser.getSettings().setJavaScriptEnabled(true);
+                leser.getSettings().setDomStorageEnabled(true);
+                leser.getSettings().setAllowFileAccess(false);
+                leser.getSettings().setAllowContentAccess(false);
+                leser.getSettings().setUserAgentString(CookieNetz.kennung(activity));
+                leser.setVisibility(android.view.View.INVISIBLE);
+                ((android.view.ViewGroup) activity.getWindow().getDecorView()).addView(leser,
+                    new android.view.ViewGroup.LayoutParams(1, 1));
+            }
+            final boolean[] liest = { false };
+            if (frist != null) handler.removeCallbacks(frist);
+            frist = () -> ende(null);
+            handler.postDelayed(frist, 20000);
+            leser.setWebViewClient(new android.webkit.WebViewClient() {
+                @Override public boolean shouldOverrideUrlLoading(android.webkit.WebView v,
+                    android.webkit.WebResourceRequest r) {
+                    if (!r.isForMainFrame()) return false;
+                    if (gleicheSerie(adresse, r.getUrl().toString())) return false;
+                    ende(null); return true;
+                }
+                @Override public void onPageFinished(android.webkit.WebView v, String geladen) {
+                    if (beendet || liest[0]) return;
+                    if (!gueltig.getAsBoolean() || !gleicheSerie(adresse, geladen)) { ende(null); return; }
+                    liest[0] = true;
+                    new Serienuebersicht(kern).lesen(v, bestand -> {
+                        if (beendet) return;
+                        JSONObject neu = Serienuebersicht.alsJson(bestand);
+                        JSONArray episoden = neu.optJSONArray("folgen");
+                        if (neu.optInt("offeneStaffel") != nummer || episoden == null || episoden.length() == 0) {
+                            ende(null); return;
+                        }
+                        JSONArray alle = stand.optJSONArray("folgen");
+                        if (alle == null) alle = new JSONArray();
+                        for (int i = 0; i < episoden.length(); i++) alle.put(episoden.optJSONObject(i));
+                        try { stand.put("folgen", alle); } catch (Exception e) { ende(null); return; }
+                        suchen();
+                    });
+                }
+            });
+            leser.loadUrl(url);
+        }
+    }
+
+    static boolean gleicheSerie(String a, String b) {
+        try {
+            java.net.URI links = new java.net.URI(a), rechts = new java.net.URI(b);
+            if (!("https".equalsIgnoreCase(rechts.getScheme()) || "http".equalsIgnoreCase(rechts.getScheme()))
+                || links.getHost() == null || !links.getHost().equalsIgnoreCase(rechts.getHost())
+                || links.getPort() != rechts.getPort()) return false;
+            String muster = "(?i)/(?:staffel|season)-\\d+(?:/(?:episode|folge)-\\d+)?/?$";
+            String basis = links.getPath().replaceFirst(muster, "");
+            return !basis.isEmpty() && basis.equalsIgnoreCase(rechts.getPath().replaceFirst(muster, ""));
+        } catch (Exception e) { return false; }
+    }
+
     /* ----------------------------------------------------- Die Einstellung */
 
     /** Schlafmodus: nach zwei Folgen ohne Eingabe nachfragen. Von Haus aus an. */

@@ -843,6 +843,16 @@
     return wert;
   }
 
+  function fillerSetzen(room, an) {
+    return Boolean(raeume && raeume.fillerSetzen(String(room || ""), Boolean(an)));
+  }
+  function naechsteMelden(key, ziel, room) {
+    return Boolean(raeume && raeume.naechsteMelden(key, ziel, room));
+  }
+  function naechsteAnfordern(key, fromEpisodeId, room) {
+    return Boolean(raeume && raeume.naechsteAnfordern(key, fromEpisodeId, room));
+  }
+
   /** Ein Folgenwechsel dieses Geraets. */
   function folgenwechselMelden(key, url, room, fromEpisodeId) {
     if (!raeume || !key) return false;
@@ -1210,6 +1220,9 @@
     nativeZielBerechnen,
     meldungSenden,
     meldungStand,
+    fillerSetzen,
+    naechsteMelden,
+    naechsteAnfordern,
     folgenwechselMelden,
     zuruecksetzen,
     // Der Folgen-Autostart.

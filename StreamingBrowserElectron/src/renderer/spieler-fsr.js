@@ -193,6 +193,14 @@
     let gl = null;
     let gpu = null;
     let frameId = null;
+    // Gezeichnete und ausgelassene Videobilder (9.12.2026). Sichtbar ist bei
+    // Linien, Anime4K und FSR diese Leinwand, nicht das Video: das Video
+    // verlor in der Messung 0 Bilder, waehrend man Aussetzer sah. presentedFrames
+    // zaehlt die Bilder, die das Video vorgelegt hat - springt er zwischen zwei
+    // Rueckrufen um mehr als eins, hat die Leinwand eines ausgelassen.
+    let gezeichnet = 0;
+    let ausgelassen = 0;
+    let letzteVorgelegt = null;
     let quellfehler = false;
     let quelle = "";
     let gemeldet = "";
@@ -216,6 +224,7 @@
     function frameAbbrechen() {
       if (frameId !== null && video.cancelVideoFrameCallback) video.cancelVideoFrameCallback(frameId);
       frameId = null;
+      letzteVorgelegt = null;
     }
     function shader(typ, quelltext) {
       const objekt = gl.createShader(typ);
@@ -391,8 +400,15 @@
     }
     function frameAnfordern() {
       if (frameId !== null || !aktiv || zerstoert || !video.requestVideoFrameCallback) return;
-      frameId = video.requestVideoFrameCallback(() => {
+      frameId = video.requestVideoFrameCallback((_jetzt, daten) => {
         frameId = null;
+        const vorgelegt = Number(daten?.presentedFrames);
+        if (Number.isFinite(vorgelegt)) {
+          // Ein Ruecksprung des Zaehlers (neue Quelle) ist kein Auslassen.
+          if (letzteVorgelegt !== null && vorgelegt > letzteVorgelegt + 1) ausgelassen += vorgelegt - letzteVorgelegt - 1;
+          letzteVorgelegt = vorgelegt;
+        }
+        gezeichnet += 1;
         aktualisieren(true);
       });
     }
@@ -525,6 +541,8 @@
     original();
     status("aus", "deaktiviert");
     return {
+      /** Seit dem Anlegen gezeichnete und ausgelassene Videobilder - fuer die Bildmessung. */
+      bildzaehler() { return { gezeichnet, ausgelassen, aktiv: aktiv && !zerstoert }; },
       setzeAktiv(wert, neueZielHoehe = 1440) {
         if (zerstoert) return;
         const naechstesZiel = Number(neueZielHoehe) === 2160 ? 2160 : 1440;

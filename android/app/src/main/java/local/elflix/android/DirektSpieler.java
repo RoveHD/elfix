@@ -94,6 +94,8 @@ final class DirektSpieler {
         void hoster();
         void folgen();
         void naechste();
+        default JSONObject fillerStand() { return new JSONObject(); }
+        default void fillerSetzen(boolean an) { }
         void stand(JSONObject wert);
         void live(JSONObject wert, String aktion);
         void bereit();
@@ -239,6 +241,7 @@ final class DirektSpieler {
     /** Wie am Rechner: Verfahren und Aufloesung, darunter der Anime4K-Schalter. */
     private final TextView upscalingInfo;
     private final TextView upscalingKnopf;
+    private final TextView fillerKnopf;
     private final View leiste;
     private final TextView stelleText;
     private final TextView dauerText;
@@ -724,6 +727,7 @@ final class DirektSpieler {
         quellenname = kopf.findViewWithTag("quelle");
         upscalingInfo = kopf.findViewWithTag("upscaling");
         upscalingKnopf = kopf.findViewWithTag("anime4k");
+        fillerKnopf = kopf.findViewWithTag("raum-filler");
 
 
         LinearLayout unten = leisteBauen();
@@ -878,7 +882,7 @@ final class DirektSpieler {
 
     private View kopfBauen() {
         LinearLayout reihe = new LinearLayout(activity);
-        reihe.setOrientation(LinearLayout.HORIZONTAL);
+        reihe.setOrientation(fernseher ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
         reihe.setGravity(Gravity.CENTER_VERTICAL);
         reihe.setPadding(dp(18), dp(14), dp(18), dp(22));
         reihe.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
@@ -926,24 +930,49 @@ final class DirektSpieler {
         upscaling.setEllipsize(android.text.TextUtils.TruncateAt.END);
         upscaling.setVisibility(View.GONE);
         namen.addView(upscaling);
-        LinearLayout.LayoutParams namenLage = new LinearLayout.LayoutParams(0, -2, 1f);
+        LinearLayout.LayoutParams namenLage = new LinearLayout.LayoutParams(
+            fernseher ? 0 : -1, -2, fernseher ? 1f : 0f);
         reihe.addView(namen, namenLage);
+        // Auf schmalen Handys umbrechen, statt Titel oder Schalter abzuschneiden.
+        ViewGroup aktionen = fernseher ? reihe : new Fliessreihe(activity, dp(2), dp(2));
 
         TextView chatKnopf = chat == null ? null : chat.ausloeser();
         if (chatKnopf != null) {
             chatKnopf.setContentDescription("Livechat öffnen");
             anfassbar(chatKnopf, 10, chat::oeffnen);
-            reihe.addView(chatKnopf);
+            aktionen.addView(chatKnopf);
         }
         TextView anime4kSchalter = knopf("Anime4K", this::anime4kUmschalten);
         anime4kSchalter.setTag("anime4k");
         anime4kSchalter.setVisibility(View.GONE);
-        reihe.addView(anime4kSchalter);
+        aktionen.addView(anime4kSchalter);
+        TextView fillerSchalter = knopf("Filler überspringen: aus", () -> {
+            JSONObject stand = umgebung.fillerStand();
+            if (stand.optBoolean("fillerVerfuegbar"))
+                umgebung.fillerSetzen(!stand.optBoolean("fillerUeberspringen"));
+        });
+        fillerSchalter.setTag("raum-filler");
+        fillerSchalter.setVisibility(View.GONE);
+        aktionen.addView(fillerSchalter);
         sprachchatKnopf = knopf("Sprachchat", umgebung::sprachchat);
         sprachchatKnopf.setVisibility(sprachchatVerfuegbar ? View.VISIBLE : View.GONE);
-        reihe.addView(sprachchatKnopf);
-        reihe.addView(knopf("Schließen", umgebung::schliessen));
+        aktionen.addView(sprachchatKnopf);
+        aktionen.addView(knopf("Schließen", umgebung::schliessen));
+        if (!fernseher) reihe.addView(aktionen, new LinearLayout.LayoutParams(-1, -2));
         return reihe;
+    }
+
+    void fillerAktualisieren() {
+        if (fillerKnopf == null) return;
+        JSONObject stand = umgebung.fillerStand();
+        boolean sichtbar = umgebung.inRunde() && stand.optBoolean("fillerVerfuegbar");
+        boolean fokusVerloren = !sichtbar && fillerKnopf.hasFocus();
+        fillerKnopf.setVisibility(sichtbar ? View.VISIBLE : View.GONE);
+        if (fokusVerloren) fokusAufSpielen();
+        boolean an = stand.optBoolean("fillerUeberspringen");
+        fillerKnopf.setText("Filler überspringen: " + (an ? "an" : "aus"));
+        fillerKnopf.setContentDescription("Filler im Raum " + stand.optString("room")
+            + " überspringen: " + (an ? "an" : "aus"));
     }
 
     private LinearLayout leisteBauen() {

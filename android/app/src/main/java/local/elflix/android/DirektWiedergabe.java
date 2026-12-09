@@ -71,6 +71,10 @@ final class DirektWiedergabe {
          *         dieses Geraet auf dessen {@code syncprepare} warten muss
          */
         default boolean folgenwechsel(String url, Runnable fehlgeschlagen) { return false; }
+        default JSONObject fillerStand() { return new JSONObject(); }
+        default void fillerSetzen(boolean an) { }
+        default boolean naechsteAnfordern() { return false; }
+        default void naechsteMelden(JSONObject kontext, JSONObject plan) { }
         default void chatSenden(String key, String text, String raum, Kern.Antwort antwort) {
             if (antwort != null) antwort.fertig(null, "Chat ist nicht verfügbar");
         }
@@ -115,6 +119,8 @@ final class DirektWiedergabe {
     /** Welche Staffel in der Blende gerade aufgeschlagen ist. -1: noch keine. */
     private int offeneStaffel = -1;
     private JSONObject naechste;
+    private int raumNaechsteGeneration;
+    private String raumNaechsteMarke = "";
     private JSONObject meta = new JSONObject();
     /** Nennt die Folgenseite Animation als Genre? Dann laeuft Anime4K wie bei AniWorld. */
     private boolean animationSeite;
@@ -261,7 +267,12 @@ final class DirektWiedergabe {
             public void fassungen() { fassungenZeigen(); }
             public void hoster() { hosterZeigen(); }
             public void folgen() { folgenZeigen(folgen); }
-            public void naechste() { if (naechste != null) wechseln(naechste.optString("url")); }
+            public void naechste() {
+                if (umgebung.naechsteAnfordern()) return;
+                if (naechste != null) wechseln(naechste.optString("url"));
+            }
+            public JSONObject fillerStand() { return umgebung.fillerStand(); }
+            public void fillerSetzen(boolean an) { umgebung.fillerSetzen(an); }
             public void stand(JSONObject wert) {
                 umgebung.stand(anbieter, adresse, fortschrittMitNaechster(wert, naechste), meta);
             }
@@ -1332,7 +1343,56 @@ final class DirektWiedergabe {
         return umgebung.darfFassungUndHosterWaehlen();
     }
 
+    void raumNaechsteAktualisieren(boolean erzwingen) {
+        if (geschlossen) return;
+        spieler.fillerAktualisieren();
+        JSONObject kontext = umgebung.fillerStand();
+        String marke = Mitschauen.fillerMarke(kontext);
+        if (marke.isEmpty()) {
+            boolean warInRunde = !raumNaechsteMarke.isEmpty();
+            raumNaechsteMarke = "";
+            raumNaechsteGeneration++;
+            if (warInRunde && !umgebung.inRunde()) naechsteSuchen(auftrag);
+            return;
+        }
+        if (kontext.optBoolean("legacyNaechste")) {
+            if (!marke.equals(raumNaechsteMarke)) {
+                raumNaechsteMarke = marke;
+                raumNaechsteGeneration++;
+                naechsteSuchen(auftrag);
+            }
+            return;
+        }
+        if (!kontext.optBoolean("host")) {
+            raumNaechsteGeneration++;
+            raumNaechsteMarke = marke;
+            // A guest can request Next while the host is still resolving it.
+            spieler.naechsteVorhanden(true);
+            spieler.naechsterTitel(kontext.optString("nextBeschriftung"));
+            naechste = null;
+            return;
+        }
+        if (!erzwingen && marke.equals(raumNaechsteMarke)) return;
+        if (!kontext.optBoolean("fillerVerfuegbar") || folgen.optJSONArray("folgen") == null) return;
+        raumNaechsteMarke = marke;
+        int generation = ++raumNaechsteGeneration;
+        final int id = auftrag;
+        new Folgen(kern).raumNaechste(activity, folgen, adresse,
+            kontext.optBoolean("fillerUeberspringen"),
+            () -> !geschlossen && aktuell(id) && generation == raumNaechsteGeneration
+                && marke.equals(Mitschauen.fillerMarke(umgebung.fillerStand())), plan -> {
+                if (plan == null) { umgebung.naechsteMelden(kontext, null); return; }
+                naechste = plan.optJSONObject("ziel");
+                spieler.naechsteVorhanden(naechste != null);
+                spieler.naechsterTitel(plan.optString("beschriftung"));
+                umgebung.naechsteMelden(kontext, plan);
+            });
+    }
+
     private void naechsteSuchen(int id) {
+        if (umgebung.inRunde() && !umgebung.fillerStand().optBoolean("legacyNaechste")) {
+            raumNaechsteAktualisieren(true); return;
+        }
         kern.rufe("direkt-android.naechste", Kern.args(folgen, adresse), (wert, fehler) -> {
             if (!aktuell(id)) return;
             try { naechste = new JSONObject(wert); } catch (Exception ignoriert) { naechste = null; }

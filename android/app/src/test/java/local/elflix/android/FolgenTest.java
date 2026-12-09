@@ -31,6 +31,16 @@ public class FolgenTest {
     /* ------------------------------------------------- Das Ende der Folge */
 
     @Test
+    public void stilleStaffelsucheBleibtBeiDerselbenAnbieterserie() {
+        String start = "https://aniworld.to/anime/stream/naruto/staffel-1/episode-1";
+        assertTrue(Folgen.gleicheSerie(start, "https://aniworld.to/anime/stream/naruto/staffel-3"));
+        assertFalse(Folgen.gleicheSerie(start, "https://aniworld.to/anime/stream/bleach/staffel-2"));
+        assertFalse(Folgen.gleicheSerie(start, "https://evil.example/anime/stream/naruto/staffel-2"));
+        assertFalse(Folgen.gleicheSerie(start, "file:///anime/stream/naruto/staffel-2"));
+        assertFalse(Folgen.gleicheSerie(start, "https://aniworld.to:444/anime/stream/naruto/staffel-2"));
+    }
+
+    @Test
     public void mittenInDerFolgeIstKeinEnde() {
         assertFalse(Folgen.amEnde(10, 1400, false));
         assertFalse(Folgen.amEnde(700, 1400, false));

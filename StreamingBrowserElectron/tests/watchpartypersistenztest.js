@@ -362,4 +362,17 @@ assert.ok(!keys(kontoMain.watchpartyLokal.joined).includes("Bangus|serie:1"));
 assert.deepEqual([...kontoMain.verlassen], ["Bangus|serie:1"]);
 assert.ok(kontoMain.barrieren.includes("Bangus"));
 
-console.log("OK Watchparty-Persistenz: vier Raeume, Teilausfall, Leerzustand und Wiederbeitritt");
+// Derselbe Satz noch einmal ist keine Aenderung. Bis 2.1.4 galt er als eine:
+// verglichen wurde JSON.stringify, und Lesen ({room, key, at}) und Vereinigung
+// ({key, room, at}) schreiben die Felder in anderer Reihenfolge. Jeder
+// Geraeteabgleich speicherte neu und startete alle Raum-Barrieren neu
+// (9.12.2026: 629-mal an einem Tag).
+const vorDemZweiten = { gespeichert: kontoMain.gespeichert, barrieren: kontoMain.barrieren.length };
+assert.equal(kontoMain.uebernimmGeraeteWatchparty({
+  version: 2, rooms: ["Bangus"], joined: [],
+  left: [{ room: "Bangus", key: "serie:1", at: basis }]
+}, basis), false, "ein unveraenderter Satz gilt als Aenderung");
+assert.equal(kontoMain.gespeichert, vorDemZweiten.gespeichert, "unveraenderter Satz wurde neu gespeichert");
+assert.equal(kontoMain.barrieren.length, vorDemZweiten.barrieren, "unveraenderter Satz startete Barrieren neu");
+
+console.log("OK Watchparty-Persistenz: vier Raeume, Teilausfall, Leerzustand, Wiederbeitritt und ruhiger Abgleich");

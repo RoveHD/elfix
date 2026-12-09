@@ -168,6 +168,12 @@ const gesprungen = kette.holen.indexOf("-ss");
 pruefe("Kette holt genau ab Stueck 50 mit den Hoster-Sicherungen", kette.holen[gesprungen + 1] === "200"
   && gesprungen < kette.holen.indexOf("-i") && kette.holen.includes("-rw_timeout")
   && kette.holen.join(" ").includes("-c:v rawvideo -pix_fmt yuv420p -c:a pcm_s16le -f nut pipe:1"));
+// Gleichmaessig statt in Schueben (9.12.2026): 24 s Anlauf, dann 1,5-fache
+// Echtzeit - gemessen 70 s Material in 30,75 s statt 0,2 s.
+const tempoAb = kette.holen.indexOf("-readrate");
+pruefe("Kette liest gebremst: 1,5-fache Echtzeit nach 24 s Anlauf, vor -i",
+  tempoAb > 0 && tempoAb < kette.holen.indexOf("-i") && kette.holen[tempoAb + 1] === "1.5"
+  && kette.holen[kette.holen.indexOf("-readrate_initial_burst") + 1] === "24");
 pruefe("aji_encode: stdin, benannte Pipe, Balanced, GOP = 4 s in Bildern",
   kette.rechnen[kette.rechnen.indexOf("--input") + 1] === "pipe:0"
   && /^\\\\\.\\pipe\\.+\.mkv$/.test(kette.rechnen[kette.rechnen.indexOf("--output") + 1])

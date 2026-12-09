@@ -61,6 +61,9 @@ contextBridge.exposeInMainWorld("elfixSpieler", {
     ipcRenderer.invoke("spieler:folgen", Boolean(frisch), String(staffelUrl || "")),
   /** Die Einordnung wird erst nach dem ersten Zeichnen der Liste angefragt. */
   filler: (staffelUrl = "") => ipcRenderer.invoke("spieler:folgen-filler", String(staffelUrl || "")),
+  fillerUeberspringenSetzen: (id, an) => ipcRenderer.invoke("spieler:filler-ueberspringen", id, Boolean(an)),
+  aufFillerEinstellung: (callback) => ipcRenderer.on("spieler:filler-einstellung", (_event, wert) => callback(wert)),
+  naechste: (id) => ipcRenderer.invoke("spieler:naechste", id),
   /**
    * Den Haken "Gesehen" setzen oder zuruecknehmen - fuer eine Folge oder
    * gleich fuer alle, die die Liste gerade zeigt.

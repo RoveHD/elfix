@@ -205,6 +205,9 @@ class Watchparty {
     this.verbunden = false;
     this.teilnehmer = [];
     this.geteilt = [];
+    this.fillerUeberspringen = false;
+    this.fillerVersion = 0;
+    this.fillerVerfuegbar = false;
     this.queueZiele = new Map();
     this.abstimmung = { room: "", rev: 0, items: [], selectedId: "", pending: null, reason: "" };
     this.letzterFehler = "";
@@ -229,7 +232,11 @@ class Watchparty {
     return {
       enabled: this.aktiv,
       connected: this.verbunden,
+      identityConfirmed: this.identitaetBestaetigt,
       room: this.raum,
+      fillerUeberspringen: this.fillerUeberspringen,
+      fillerVersion: this.fillerVersion,
+      fillerVerfuegbar: this.fillerVerfuegbar,
       peers: this.teilnehmer,
       queue: this.queueStatus(),
       error: this.letzterFehler
@@ -342,7 +349,7 @@ class Watchparty {
       this.versuche = 0;
       this.senden({
         type: "join",
-        capabilities: ["playback-recovery-v1"],
+        capabilities: ["playback-recovery-v1", "roomfiller-v1"],
         room: this.raum,
         name: this.name,
         // Der gespeicherte Wurzelnachweis verlaesst das Geraet nie. Jede
@@ -648,6 +655,9 @@ class Watchparty {
         if (!kennung || !this.deviceSecret) return;
         const warBestaetigt = this.identitaetBestaetigt;
         this.identitaetBestaetigt = true;
+        this.fillerVerfuegbar = Array.isArray(nachricht.features) && nachricht.features.includes("roomfiller");
+        this.fillerUeberspringen = this.fillerVerfuegbar && nachricht.fillerUeberspringen === true;
+        this.fillerVersion = Math.max(0, nachrichtenZahl(nachricht.fillerVersion, 0));
         this.voiceAvailable = Array.isArray(nachricht.features) && nachricht.features.includes("voice");
         if (kennung !== this.geraetId) this.geraetId = kennung;
         this.aufKennung(this.geraetId);
@@ -839,6 +849,21 @@ class Watchparty {
   }
 
   // Beim Folgenwechsel gehoert die neue Adresse dazu.
+  fillerSetzen(an) {
+    return this.aktiv && this.fillerVerfuegbar
+      && this.senden({ type: "roomfiller", enabled: an === true });
+  }
+
+  naechsteMelden(key, ziel) {
+    if (!this.aktiv || !this.fillerVerfuegbar || !this.istBeigetreten(key)) return false;
+    return this.senden({ type: "nexttarget", key, ...ziel });
+  }
+
+  naechsteAnfordern(key, fromEpisodeId) {
+    if (!this.aktiv || !this.fillerVerfuegbar || !this.istBeigetreten(key)) return false;
+    return this.senden({ type: "next", key, fromEpisodeId: String(fromEpisodeId || "") });
+  }
+
   steuernMitAdresse(key, action, position, url, fromEpisodeId = "") {
     if (!this.aktiv || !key || !this.istBeigetreten(key)) return false;
     const nachricht = { type: "control", key, action, position, url };

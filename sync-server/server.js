@@ -176,7 +176,8 @@ function raumHolen(code) {
     vorhanden.at = Date.now();
     return vorhanden;
   }
-  const neu = { titel: new Map(), graeber: new Map(), warteschlange: warteschlangeAnlegen(code), at: Date.now() };
+  const neu = { titel: new Map(), graeber: new Map(), warteschlange: warteschlangeAnlegen(code),
+    fillerUeberspringen: false, fillerVersion: 0, at: Date.now() };
   raeume.set(code, neu);
   return neu;
 }
@@ -217,7 +218,9 @@ function zustandLaden() {
     }
     const warteschlange = warteschlangeAnlegen(code);
     warteschlange.laden(raum?.queue);
-    raeume.set(code, { titel, graeber, warteschlange, at: Number(raum?.at) || Date.now() });
+    raeume.set(code, { titel, graeber, warteschlange, at: Number(raum?.at) || Date.now(),
+      fillerUeberspringen: raum?.fillerUeberspringen === true,
+      fillerVersion: Math.max(0, Number(raum?.fillerVersion) || 0) });
   }
   for (const eintrag of Array.isArray(roh?.identitaeten) ? roh.identitaeten : []) {
     const fingerabdruck = text(eintrag?.fingerabdruck, 64);
@@ -253,6 +256,8 @@ function zustandSpeichernSpaeter() {
     for (const [code, raum] of raeume) {
       roh.raeume[code] = {
         at: raum.at,
+        fillerUeberspringen: raum.fillerUeberspringen === true,
+        fillerVersion: raum.fillerVersion || 0,
         // Grabsteine gehoeren auf die Platte: ihr ganzer Zweck ist, einen
         // Neustart und ein Geraet zu ueberleben, das eine Woche aus war.
         graeber: [...(raum.graeber || new Map()).entries()].map(([key, at]) => ({ key, at })),
@@ -264,6 +269,8 @@ function zustandSpeichernSpaeter() {
           sync: undefined,
           syncTimer: undefined,
           syncAbschluss: undefined,
+          naechste: undefined,
+          naechsteAngefordert: undefined,
           playbackAusgeschlossen: undefined,
           stand: undefined,
           abgeloesteFolgen: undefined,
@@ -651,6 +658,13 @@ function titelNachAussen(raumcode, eintrag, fuerGeraet, fuerKonto) {
     tempo: eintrag.tempo || 1,
     fassung: eintrag.fassung || "",
     hoster: eintrag.hoster || "",
+    fillerUeberspringen: raeume.get(raumcode)?.fillerUeberspringen === true,
+    fillerVersion: raeume.get(raumcode)?.fillerVersion || 0,
+    fillerVerfuegbar: true,
+    nextUrl: naechstesZiel(raumcode, eintrag)?.url || "",
+    nextFromEpisodeId: naechstesZiel(raumcode, eintrag)?.fromEpisodeId || "",
+    nextBeschriftung: naechstesZiel(raumcode, eintrag)?.beschriftung || "",
+    nextUebersprungen: naechstesZiel(raumcode, eintrag)?.uebersprungen || 0,
     addedBy: eintrag.addedBy,
     addedById: eintrag.addedById,
     // Das Kontokennzeichen ist ein geheimer Besitznachweis und darf nicht im
@@ -790,7 +804,7 @@ const server = http.createServer((req, res) => {
         // "tempo" heisst: der Host stellt Geschwindigkeit und Fassung fuer die
         // ganze Runde. Fehlt der Eintrag, laeuft drueben ein aelteres Relay -
         // es wirft beide Befehle weg, und jeder bleibt bei seiner Einstellung.
-        "tempo",
+        "tempo", "roomfiller",
         // "fern" heisst: dieses Relay koppelt Handy und Rechner und liefert die
         // Seite dafuer unter /fern aus.
         "fern",
@@ -1084,7 +1098,9 @@ function zustandSenden(raumcode) {
     client.send(JSON.stringify({
       type: "state",
       identityVersion: 2,
-      features: ["voice", "playback-recovery-v1"],
+      features: ["voice", "playback-recovery-v1", "roomfiller"],
+      fillerUeberspringen: raum.fillerUeberspringen === true,
+      fillerVersion: raum.fillerVersion || 0,
       shared,
       peers,
       you: client.geraetId
@@ -1649,6 +1665,61 @@ function folgeAusAdresse(url) {
     season: staffel ? Number(staffel[1]) || 0 : 0,
     episode: folge ? Number(folge[1]) || 0 : 0
   };
+}
+
+// Alle Weiter-Knoepfe benutzen das einmal vom aktuellen Host ermittelte Ziel.
+// Insbesondere darf ein Gast mit kaltem Filler-Cache kein anderes Ziel waehlen.
+function naechstesZiel(raumcode, eintrag) {
+  const ziel = eintrag.naechste;
+  const raum = raeume.get(raumcode);
+  return ziel && ziel.hostId === aktuelleHostId(raumcode, eintrag)
+    && ziel.fillerVersion === (raum?.fillerVersion || 0)
+    && ziel.fromEpisodeId === laufendeFolgenKennung(eintrag) ? ziel : null;
+}
+
+function laufendeFolgenKennung(eintrag) {
+  const live = folgeAusAdresse(eintrag.live?.url);
+  return live.episode ? folgenKennung(live.season, live.episode) : folgenKennung(eintrag.season, eintrag.episode);
+}
+
+function naechstesZielAnfragen(raumcode, eintrag) {
+  const hostId = aktuelleHostId(raumcode, eintrag);
+  const host = [...wss.clients].find((client) => client.raum === raumcode
+    && client.geraetId === hostId && client.readyState === client.OPEN);
+  if (!host || !host.roomFiller) {
+    naechstenWunschAbsagen(raumcode, eintrag, host ? "host-unsupported" : "host-unavailable");
+    return;
+  }
+  anMitgliederSenden(raumcode, {
+    type: "control", action: "nextrequest", key: eintrag.key,
+    url: eintrag.live?.url || eintrag.url,
+    fromEpisodeId: laufendeFolgenKennung(eintrag),
+    fillerVersion: raeume.get(raumcode)?.fillerVersion || 0
+  }, new Set([hostId]));
+}
+
+function naechstenWunschAbsagen(raumcode, eintrag, reason) {
+  const wunsch = eintrag.naechsteAngefordert;
+  if (!wunsch) return;
+  eintrag.naechsteAngefordert = null;
+  const gruende = {
+    "no-next": "Keine nächste Folge vorhanden.",
+    "host-unavailable": "Der Host ist gerade nicht erreichbar. Bitte erneut versuchen, sobald die Runde verbunden ist.",
+    "host-unsupported": "Der Host benötigt ein ELFIX-Update für den gemeinsamen Folgenwechsel.",
+    "source-changed": "Die Runde hat sich geändert. Bitte erneut versuchen.",
+    "source-unavailable": "Die nächste Folge konnte beim Anbieter nicht ermittelt werden. Bitte erneut versuchen."
+  };
+  anMitgliederSenden(raumcode, { type: "control", action: "nextfailed", key: eintrag.key,
+    fromEpisodeId: wunsch.fromEpisodeId, reason, grund: gruende[reason] || gruende["source-changed"]
+  }, new Set(wunsch.geraetIds || [wunsch.geraetId]));
+}
+
+function naechstenWunschEntfernen(eintrag, geraetId) {
+  const wunsch = eintrag.naechsteAngefordert;
+  if (!wunsch) return;
+  const uebrige = (wunsch.geraetIds || [wunsch.geraetId]).filter((id) => id !== geraetId);
+  if (!uebrige.length) eintrag.naechsteAngefordert = null;
+  else { wunsch.geraetIds = uebrige; wunsch.geraetId = uebrige[0]; }
 }
 
 const SYNC_BEREIT_FRIST_MS = 5000;
@@ -2363,6 +2434,8 @@ wss.on("connection", (socket) => {
       socket.geraetId = identitaet.geraetId;
       socket.playbackRecovery = Array.isArray(nachricht.capabilities)
         && nachricht.capabilities.includes("playback-recovery-v1");
+      socket.roomFiller = Array.isArray(nachricht.capabilities)
+        && nachricht.capabilities.includes("roomfiller-v1");
       // Das Konto - alle Geraete einer Person unter einer Kennung.
       //
       // Es ist nicht die Kennung des Geraeteabgleichs, sondern ein HMAC
@@ -2610,6 +2683,8 @@ wss.on("connection", (socket) => {
         // Echte Wiederanschluesse bekommen sie weiterhin im Join-Pfad.
         if (!warMitglied) syncTeilnehmerNachtragen(socket.raum, eintrag, socket);
       } else {
+        naechstenWunschEntfernen(eintrag, socket.geraetId);
+        if (eintrag.hostId === socket.geraetId) naechstenWunschAbsagen(socket.raum, eintrag, "host-unavailable");
         eintrag.members.delete(socket.geraetId);
         eintrag.spoiler?.delete(socket.geraetId);
         eintrag.spoilerWartet?.delete(socket.geraetId);
@@ -2633,8 +2708,10 @@ wss.on("connection", (socket) => {
       if (wen === socket.geraetId) return;
       const wenName = verlaufName(eintrag, wen);
       if (!eintrag.members.delete(wen)) return;
+      if (eintrag.hostId === wen) naechstenWunschAbsagen(socket.raum, eintrag, "host-unavailable");
       verlaufMerken(eintrag, "rausgeworfen", { wer: socket.name, wen: wenName });
       eintrag.spoiler?.delete(wen);
+      naechstenWunschEntfernen(eintrag, wen);
       eintrag.spoilerWartet?.delete(wen);
       syncTeilnehmerEntfernen(socket.raum, eintrag, wen);
       eintrag.stand?.delete(wen);
@@ -2643,6 +2720,90 @@ wss.on("connection", (socket) => {
       standSenden(socket.raum, eintrag);
       spoilerStandSenden(socket.raum, eintrag);
       return;
+    }
+
+    // Eine Raumregel, unabhaengig vom Titel und von privaten Einstellungen.
+    // Jeder authentifizierte Teilnehmer dieses Raums darf sie umlegen.
+    if (nachricht.type === "roomfiller") {
+      if (typeof nachricht.enabled !== "boolean") return;
+      if ((raum.fillerUeberspringen === true) !== nachricht.enabled) {
+        raum.fillerUeberspringen = nachricht.enabled;
+        raum.fillerVersion = (raum.fillerVersion || 0) + 1;
+        for (const eintrag of raum.titel.values()) {
+          eintrag.naechste = null;
+          // Ein noch wartender Weiterwunsch gilt fuer die neue Regel.
+          if (eintrag.naechsteAngefordert) eintrag.naechsteAngefordert.fillerVersion = raum.fillerVersion;
+        }
+      }
+      zustandSenden(socket.raum);
+      for (const eintrag of raum.titel.values()) {
+        if (eintrag.naechsteAngefordert) naechstesZielAnfragen(socket.raum, eintrag);
+      }
+      return;
+    }
+
+    if (nachricht.type === "nexttarget" || nachricht.type === "next") {
+      const eintrag = raum.titel.get(text(nachricht.key, 300));
+      if (!eintrag?.members.has(socket.geraetId) || eintrag.playbackAusgeschlossen?.has(socket.geraetId)) return;
+      const aktuell = laufendeFolgenKennung(eintrag);
+      const herkunft = text(nachricht.fromEpisodeId, 32);
+      if (nachricht.type === "nexttarget") {
+        if (socket.geraetId !== aktuelleHostId(socket.raum, eintrag)
+          || nachricht.fillerVersion !== (raum.fillerVersion || 0) || herkunft !== aktuell) return;
+        if (nachricht.fehler === "source-unavailable") {
+          eintrag.naechste = null;
+          naechstenWunschAbsagen(socket.raum, eintrag, "source-unavailable");
+          return;
+        }
+        const url = httpAdresse(nachricht.url);
+        const folge = folgeAusAdresse(url);
+        const ausgang = folgeAusAdresse(eintrag.live?.url || eintrag.url);
+        if (url && (!folge.episode || (folge.season < ausgang.season)
+          || (folge.season === ausgang.season && folge.episode <= ausgang.episode))) return;
+        eintrag.naechste = { hostId: socket.geraetId, fromEpisodeId: aktuell,
+          fillerVersion: raum.fillerVersion || 0, url,
+          beschriftung: text(nachricht.beschriftung, 300),
+          uebersprungen: zahl(nachricht.uebersprungen, 10000) };
+        const wartend = eintrag.naechsteAngefordert;
+        zustandSenden(socket.raum);
+        if (!wartend || wartend.fromEpisodeId !== aktuell
+          || wartend.fillerVersion !== (raum.fillerVersion || 0)) return;
+        if (!url) {
+          naechstenWunschAbsagen(socket.raum, eintrag, "no-next");
+          return;
+        }
+        eintrag.naechsteAngefordert = null;
+        if (!(wartend.geraetIds || [wartend.geraetId]).some((id) => eintrag.members.has(id)
+          && !eintrag.playbackAusgeschlossen?.has(id) && istVerbunden(socket.raum, id))) return;
+        // Derselbe autoritative navigate-Weg, einschliesslich Startschranke.
+        nachricht = { type: "control", action: "navigate", key: eintrag.key,
+          position: 0, url, fromEpisodeId: aktuell };
+      } else {
+        if (!/^s\d+e\d+$/.test(herkunft)) return;
+        if (herkunft !== aktuell) {
+          // Ein spaeter zweiter Weiter-Klick holt nur nach, er startet keine
+          // zweite neue Folge und ersetzt keine laufende Vorbereitung.
+          nachricht = { type: "control", action: "navigate", key: eintrag.key,
+            position: 0, url: eintrag.live?.url || eintrag.url, fromEpisodeId: herkunft };
+        } else {
+          const ziel = naechstesZiel(socket.raum, eintrag);
+          if (!ziel) {
+            const vorher = eintrag.naechsteAngefordert;
+            const geraetIds = vorher?.fromEpisodeId === aktuell ? (vorher.geraetIds || [vorher.geraetId]) : [];
+            eintrag.naechsteAngefordert = { fromEpisodeId: aktuell, geraetIds: [...new Set([...geraetIds, socket.geraetId])],
+              fillerVersion: raum.fillerVersion || 0, geraetId: socket.geraetId };
+            naechstesZielAnfragen(socket.raum, eintrag);
+            return;
+          }
+          if (!ziel.url) {
+            eintrag.naechsteAngefordert = { fromEpisodeId: aktuell, geraetId: socket.geraetId };
+            naechstenWunschAbsagen(socket.raum, eintrag, "no-next");
+            return;
+          }
+          nachricht = { type: "control", action: "navigate", key: eintrag.key,
+            position: 0, url: ziel.url, fromEpisodeId: aktuell };
+        }
+      }
     }
 
     // Live-Steuerung: Pause, Weiter, Springen und Folgenwechsel gehen sofort an
@@ -2973,6 +3134,7 @@ wss.on("connection", (socket) => {
           return;
         }
         if (!schonDort) {
+          naechstenWunschAbsagen(socket.raum, eintrag, "source-changed");
           offeneStartverabredungAbbrechen();
           // Nicht "pause": eine neue Folge ist noch gar nichts: weder angehalten
           // noch laufend. Stand hier "pause", bekam jedes Geraet, das die neue
@@ -3764,6 +3926,8 @@ wss.on("connection", (socket) => {
       if (!eintrag || !wen || wen === socket.geraetId) return;
       if (socket.geraetId !== aktuelleHostId(socket.raum, eintrag)) return;
 
+      naechstenWunschAbsagen(socket.raum, eintrag, "source-changed");
+
       const runde = aktiveTeilnehmer(socket.raum, eintrag, eintrag.season, eintrag.episode);
       if (!runde.some((teilnehmer) => teilnehmer.geraetId === wen)) return;
 
@@ -3784,6 +3948,8 @@ wss.on("connection", (socket) => {
     if (nachricht.type === "bye") {
       const eintrag = raum.titel.get(text(nachricht.key, 300));
       if (!eintrag) return;
+      naechstenWunschEntfernen(eintrag, socket.geraetId);
+      if (eintrag.hostId === socket.geraetId) naechstenWunschAbsagen(socket.raum, eintrag, "host-unavailable");
       const standWeg = Boolean(eintrag.stand?.delete(socket.geraetId));
       const spoilerWeg = Boolean(eintrag.spoiler?.delete(socket.geraetId));
       const wartenWeg = Boolean(eintrag.spoilerWartet?.delete(socket.geraetId));
@@ -4062,6 +4228,8 @@ wss.on("connection", (socket) => {
     for (const eintrag of raum?.titel.values() || []) {
       syncTeilnehmerEntfernen(socket.raum, eintrag, socket.geraetId, socket);
       if (weiterVerbunden) continue;
+      naechstenWunschEntfernen(eintrag, socket.geraetId);
+      if (eintrag.hostId === socket.geraetId) naechstenWunschAbsagen(socket.raum, eintrag, "host-unavailable");
       if (eintrag.members.has(socket.geraetId)) verlaufMerken(eintrag, "getrennt", { wer: socket.name });
       const spoilerWeg = Boolean(eintrag.spoiler?.delete(socket.geraetId));
       const wartenWeg = Boolean(eintrag.spoilerWartet?.delete(socket.geraetId));

@@ -64,7 +64,7 @@ pruefe("Gesperrte Nummern werden weiter uebersprungen",
 // Verdrahtung im Hauptprozess.
 const main = fs.readFileSync(path.join(__dirname, "../src/main.js"), "utf8");
 const nachtragen = main.slice(main.indexOf("async function spielerNaechsteNachtragen"), main.indexOf("async function direktSpielerOeffnen"));
-pruefe("Der Player fragt den Schalter ab", /settings\.playback\?\.fillerUeberspringen === true/.test(nachtragen));
+pruefe("Der Player fragt die wirksame private oder Raumregel ab", /const fillerStand = spielerFillerEinstellung\(\)/.test(nachtragen));
 pruefe("Die Folgenliste wird mit AnimeFillerList angereichert", /animeFillerClientHolen\(\)\.anreichern/.test(nachtragen));
 pruefe("Auch die Folgen der naechsten Staffeln werden angereichert und gefiltert",
   /mitFiller\(await folgenlisteLesen\(provider, staffel\.url/.test(nachtragen) && /!auslassen \|\| !auslassen\(eintrag\)/.test(nachtragen));
@@ -95,6 +95,8 @@ async function staffelsprung(fillerAn) {
   const kontext = {
     spielerLauf: { url: url6 },
     settings: { playback: { fillerUeberspringen: fillerAn } },
+    spielerFillerEinstellung: () => ({ fillerUeberspringen: fillerAn, signatur: "privat" }),
+    spielerFillerSignatur: () => "privat",
     direktfolgen,
     episodeIdentity: (u) => {
       const m = /staffel-(\d+)\/episode-(\d+)/.exec(u);

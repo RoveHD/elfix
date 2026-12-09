@@ -111,6 +111,7 @@ public final class Mitschauen {
 
         /** Der Zustand hat sich geaendert - die Anzeige darf nachziehen. */
         void anzeigeAuffrischen();
+        default void naechsteNeuBerechnen() { }
 
         /**
          * Ein kurzer Hinweis an den Zuschauer.
@@ -1149,6 +1150,26 @@ public final class Mitschauen {
         String adresse = umgebung.adresse();
         String key = nachricht.optString("key", "");
         if (key.isEmpty()) return;
+        if ("nextfailed".equals(nachricht.optString("action"))) {
+            JSONObject kontext = fillerStand();
+            if (key.equals(kontext.optString("key"))
+                && nachricht.optString("room").equals(kontext.optString("room"))
+                && nachricht.optString("fromEpisodeId").equals(kontext.optString("fromEpisodeId"))) {
+                wartetAufFolgenBarriere = false;
+                umgebung.hinweisZeigen("no-next".equals(nachricht.optString("reason"))
+                    ? "Hier gibt es keine nächste Folge" : "Nächste Folge ist gerade nicht verfügbar");
+            }
+            return;
+        }
+        if ("nextrequest".equals(nachricht.optString("action"))) {
+            JSONObject kontext = fillerStand();
+            if (kontext.optBoolean("host") && key.equals(kontext.optString("key"))
+                && nachricht.optString("room").equals(kontext.optString("room"))
+                && nachricht.optString("fromEpisodeId").equals(kontext.optString("fromEpisodeId"))
+                && nachricht.optInt("fillerVersion", -1) == kontext.optInt("fillerVersion"))
+                umgebung.naechsteNeuBerechnen();
+            return;
+        }
 
         JSONObject lage = new JSONObject();
         int[] folge = folgeAus(adresse);
@@ -2256,7 +2277,7 @@ public final class Mitschauen {
                 Log.d(TAG, "Lage unlesbar: " + ausnahme);
                 return;
             }
-            boolean neu = !key.equals(lageKey) || !raum.equals(lageRaum);
+            boolean neu = !gefragt.equals(lageAdresse) || !key.equals(lageKey) || !raum.equals(lageRaum);
             lageAdresse = gefragt;
             lageKey = key;
             lageRaum = raum;
@@ -2369,9 +2390,103 @@ public final class Mitschauen {
         JSONArray eintraege = watchparty.eintraege();
         for (int i = 0; i < eintraege.length(); i += 1) {
             JSONObject eintrag = eintraege.optJSONObject(i);
-            if (eintrag != null && key.equals(eintrag.optString("key", ""))) return eintrag;
+            if (eintrag != null && key.equals(eintrag.optString("key", ""))
+                && (lageRaum.isEmpty() || lageRaum.equals(eintrag.optString("room", "")))) return eintrag;
         }
         return null;
+    }
+
+    /** Relay-owned room setting; never persist it as a device preference. */
+    public JSONObject fillerStand() {
+        JSONObject antwort = new JSONObject();
+        String room = raum();
+        String key = schluessel();
+        if (room.isEmpty() || key.isEmpty() || watchparty == null
+            || (!lageAdresse.isEmpty() && !lageAdresse.equals(umgebung.adresse()))) return antwort;
+        JSONObject eintrag = eintragZu(key);
+        JSONObject raumStand = null;
+        JSONArray rooms = watchparty.raeume();
+        for (int i = 0; i < rooms.length(); i++) {
+            JSONObject r = rooms.optJSONObject(i);
+            if (r != null && room.equals(r.optString("room"))) { raumStand = r; break; }
+        }
+        if (raumStand == null) raumStand = eintrag;
+        if (raumStand == null) return antwort;
+        int[] folge = folgeAus(umgebung.adresse());
+        try {
+            antwort.put("room", room).put("key", key);
+            antwort.put("fillerVerfuegbar", raumStand.optBoolean("fillerVerfuegbar")
+                && raumStand.optBoolean("connected") && raumStand.optBoolean("identityConfirmed"));
+            antwort.put("legacyNaechste", legacyNaechste(raumStand));
+            antwort.put("fillerUeberspringen", raumStand.optBoolean("fillerUeberspringen"));
+            antwort.put("fillerVersion", raumStand.optInt("fillerVersion"));
+            antwort.put("host", binHost(key));
+            antwort.put("hostId", eintrag == null ? "" : eintrag.optString("hostId"));
+            antwort.put("fromEpisodeId", folge[1] > 0 ? "s" + folge[0] + "e" + folge[1] : "");
+            if (eintrag != null && antwort.optString("fromEpisodeId").equals(eintrag.optString("nextFromEpisodeId"))) {
+                antwort.put("nextUrl", eintrag.optString("nextUrl"));
+                antwort.put("nextBeschriftung", eintrag.optString("nextBeschriftung"));
+            }
+        } catch (Exception ignoriert) { }
+        return antwort;
+    }
+
+    static String fillerMarke(JSONObject stand) {
+        if (stand == null || stand.optString("room").isEmpty()) return "";
+        return stand.optString("room") + "|" + stand.optString("key") + "|"
+            + stand.optString("fromEpisodeId") + "|" + stand.optString("hostId") + "|"
+            + stand.optInt("fillerVersion") + "|" + stand.optBoolean("fillerUeberspringen")
+            + "|" + stand.optBoolean("fillerVerfuegbar") + "|" + stand.optBoolean("host") + "|" + stand.optBoolean("legacyNaechste");
+    }
+
+    public void fillerSetzen(boolean an) {
+        JSONObject stand = fillerStand();
+        if (kern == null || !stand.optBoolean("fillerVerfuegbar")) return;
+        kern.rufe("watchparty-bruecke.fillerSetzen", Kern.args(stand.optString("room"), an),
+            (wert, fehler) -> {
+                if (fehler != null || !"true".equals(textAus(wert)))
+                    umgebung.hinweisZeigen("Filler-Einstellung konnte nicht gesendet werden");
+            });
+    }
+
+    static boolean legacyNaechste(JSONObject stand) {
+        return stand != null && stand.optBoolean("connected") && stand.optBoolean("identityConfirmed")
+            && !stand.optBoolean("fillerVerfuegbar");
+    }
+
+    static boolean raumNaechsteNutzen(JSONObject stand) {
+        return stand != null && !stand.optString("room").isEmpty() && !stand.optBoolean("legacyNaechste");
+    }
+
+    public boolean naechsteAnfordern() {
+        JSONObject stand = fillerStand();
+        if (!raumNaechsteNutzen(stand)) return false;
+        if (kern == null || !stand.optBoolean("fillerVerfuegbar")) {
+            umgebung.hinweisZeigen("Gemeinsame nächste Folge ist gerade nicht verfügbar");
+            return true;
+        }
+        kern.rufe("watchparty-bruecke.naechsteAnfordern", Kern.args(stand.optString("key"),
+            stand.optString("fromEpisodeId"), stand.optString("room")), (wert, fehler) -> {
+                if (fehler != null || !"true".equals(textAus(wert)))
+                    umgebung.hinweisZeigen("Nächste Folge konnte nicht angefordert werden");
+            });
+        return true;
+    }
+
+    public void naechsteMelden(JSONObject kontext, JSONObject plan) {
+        if (kern == null || !kontext.optBoolean("host")
+            || !fillerMarke(kontext).equals(fillerMarke(fillerStand()))) return;
+        JSONObject ziel = plan == null ? null : plan.optJSONObject("ziel");
+        try {
+            JSONObject meldung = new JSONObject().put("fromEpisodeId", kontext.optString("fromEpisodeId"))
+                .put("url", ziel == null ? "" : ziel.optString("url"))
+                .put("beschriftung", plan == null ? "" : plan.optString("beschriftung"))
+                .put("uebersprungen", plan == null ? 0 : plan.optInt("uebersprungen"))
+                .put("fillerVersion", kontext.optInt("fillerVersion"));
+            if (plan == null) meldung.put("fehler", "source-unavailable");
+            kern.rufe("watchparty-bruecke.naechsteMelden", Kern.args(kontext.optString("key"),
+                meldung, kontext.optString("room")), (wert, fehler) -> { });
+        } catch (Exception ignoriert) { }
     }
 
     /**

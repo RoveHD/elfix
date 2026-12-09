@@ -54,6 +54,26 @@ function naechsteStaffel(stand, adresse) {
   return (stand.staffeln || []).filter(s => Number(s.staffel) > jetzt.season && s.url)
     .sort((a, b) => a.staffel - b.staffel)[0] || null;
 }
+// A missing season must be read before a known later candidate is used.
+// This also walks across seasons containing only confirmed pure filler.
+function naechstePlan(stand, adresse, auslassen, gelesen) {
+  const jetzt = fortschritt.episodeIdentity(adresse);
+  if (!jetzt || !stand || !(stand.folgen || []).some(f => folgen.istLaufende(f, jetzt))) {
+    return { ziel: null, fehler: "source-unavailable" };
+  }
+  const ziel = folgen.naechste(stand, jetzt, auslassen ? { auslassen: folgen.istFiller } : {});
+  const gelesenSet = new Set((gelesen || []).map(Number));
+  gelesenSet.add(Number(jetzt.season));
+  const fehlt = (stand.staffeln || []).filter(s => Number(s.staffel) > Number(jetzt.season)
+    && (!ziel || Number(s.staffel) <= Number(ziel.staffel)) && s.url
+    && !gelesenSet.has(Number(s.staffel))).sort((a, b) => Number(a.staffel) - Number(b.staffel))[0];
+  if (fehlt) return { lesen: fehlt };
+  if (ziel && !fortschritt.darfNaechsteFolgeSein(ziel.url, adresse)) {
+    return { ziel: null, fehler: "source-unavailable" };
+  }
+  return { ziel, beschriftung: folgen.beschriftung(ziel),
+    uebersprungen: auslassen ? folgen.fillerDazwischen(stand, jetzt, ziel) : 0 };
+}
 async function pruefen(adresse, seite, kennung) {
   abbrechen();
   const controller = new AbortController();
@@ -80,4 +100,4 @@ function befehlJetzt(urteil) {
   const plan = sync.startPlan(e, Date.now() + (e.versatz || 0), vorlauf);
   return { ...urteil, position: plan.stelle, wartenMs: plan.wartenMs };
 }
-module.exports = { aufloesen, abbrechen, ordnen, naechste, naechsteStaffel, pruefen, befehlJetzt };
+module.exports = { aufloesen, abbrechen, ordnen, naechste, naechsteStaffel, naechstePlan, pruefen, befehlJetzt };

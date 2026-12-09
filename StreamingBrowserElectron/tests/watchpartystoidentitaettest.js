@@ -95,6 +95,7 @@ async function pruefen() {
   const native = vm.createContext({
     auftrag: { id: 7 }, inRunde: true, rundenKontext: "A|avatar", binHost: false, startAuftrag: 10,
     startAusstehend: true, startNotbremse: 0, rundeWarten: true, rundeQuellenWarten: true,
+    raumWeiterAnfrage: null,
     rundenVorbereitung: { id: "pending" }, clearTimeout,
     rundeWartenZeigen() {}, spielenZeichnen() {}, tempoSetzen() {}, tempoRechteSetzen() {}
   });

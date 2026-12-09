@@ -421,6 +421,8 @@ pruefe("Spaete Fortschrittsmeldungen einer alten Quelle werden nicht der neuen F
 pruefe("Am Staffelende wird die erste spielbare Folge der naechsten Staffel geladen", async () => {
   const lauf = { url: folge(12) }; const gelesen = [];
   const c = kontext({ spielerLauf: lauf, spielerView: null, direktfolgen, settings: { playback: {} },
+    spielerFillerEinstellung: () => ({ fillerUeberspringen: false, signatur: "privat" }),
+    spielerFillerSignatur: () => "privat",
     episodeIdentity: fortschritt.episodeIdentity,
     folgenlisteLesen: async (_p, url) => {
       gelesen.push(url);
@@ -428,7 +430,7 @@ pruefe("Am Staffelende wird die erste spielbare Folge der naechsten Staffel gela
         ? { folgen: [{ staffel: 1, folge: 12, url: folge(12) }], staffeln: [{ staffel: 2, url: "staffel2" }] }
         : { folgen: [{ staffel: 2, folge: 1, url: folge(1, 2), gesperrt: true }, { staffel: 2, folge: 2, url: folge(2, 2) }] };
     }
-  }, ["spielerNaechsteNachtragen"]);
+  }, ["spielerNaechsteNachtragen", "naechsteFolgeErmitteln"]);
   await c.spielerNaechsteNachtragen(provider, lauf.url);
   assert.equal(lauf.naechste.url, folge(2, 2));
   assert.deepEqual(gelesen, [lauf.url, "staffel2"]);

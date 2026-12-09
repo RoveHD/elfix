@@ -168,6 +168,12 @@ app.whenReady().then(async () => {
     bild.currentTime = 10;
     regler.focus();
   })()`);
+  // Erst wenn der Regler die neue Stelle zeigt. Sonst rueckte die Pfeiltaste ihn
+  // noch von 50 % aus um einen Schritt - der Player sprang auf ~23 s, und der
+  // Test schlug fehl, ohne dass ein globaler Zehnsekundensprung im Spiel war
+  // (9.12.2026: 2 von 4 Laeufen, je nachdem, wie schnell der Seek fertig war).
+  // Ein echter globaler Sprung landet weiterhin bei 20 s und faellt auf.
+  await warten(() => lesen("!bild.seeking && Number(regler.value) === Math.round((bild.currentTime / bild.duration) * 1000)"));
   fenster.webContents.focus();
   fenster.webContents.sendInputEvent({ type: "keyDown", keyCode: "RIGHT" });
   fenster.webContents.sendInputEvent({ type: "keyUp", keyCode: "RIGHT" });

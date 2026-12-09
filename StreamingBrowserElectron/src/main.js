@@ -1090,6 +1090,10 @@ function setupAutoUpdater() {
   autoUpdater.autoInstallOnAppQuit = true;
   autoUpdater.allowPrerelease = false;
   autoUpdater.allowDowngrade = false;
+  // ELFIX baut einen gewoehnlichen NSIS-Installer (package.json: target nsis),
+  // keinen Web-Installer. Ohne das schrieb electron-updater bei jedem Start
+  // eine Warnung ins Protokoll (14-mal zwischen 7. und 9.12.2026).
+  autoUpdater.disableWebInstaller = true;
 
   autoUpdater.on("checking-for-update", () => {
     startMelden("pruefung");
@@ -4893,6 +4897,7 @@ function tastenkuerzel(input) {
 // als keine.
 async function naechsteFolgePerTaste(provider, view) {
   const url = view.webContents.getURL();
+  if (watchpartyNaechsteAusSeiteAnfordern(url)) return;
   const identity = episodeIdentity(url);
   if (!identity) return;
   const eintrag = favorites.find((favorite) => favorite.providerId === provider.id
@@ -4927,6 +4932,7 @@ async function playNextEpisode(provider, view, url) {
     sendToast("Das war nicht die nächste Folge");
     return;
   }
+  if (watchpartyNaechsteAusSeiteAnfordern(laufende)) return;
   logNextEpisode(provider, `Wechsel angefordert -> ${kurzeUrl(url)}`);
   nextEpisodePromptState.delete(provider.id);
   // Vorhang wie beim Weiterschauen, damit man das Laden der Folge nicht sieht.
@@ -8066,6 +8072,7 @@ const watchparty = new WatchpartyRaeume({
   },
   onState: (eintraege, raum) => {
     watchpartyShared = eintraege;
+    spielerFillerRaumAktualisieren();
     pushWatchpartyLiveState();
     const wiederherstellung = restoreWatchparty(eintraege, raum);
     bestaetigeWatchpartyZustand(raum, wiederherstellung);
@@ -8092,6 +8099,11 @@ const watchparty = new WatchpartyRaeume({
   onVoice: (nachricht) => sprachchatFenster?.nachricht(nachricht),
   onWrapped: (nachricht) => wrappedPartyNachricht(nachricht),
   onConnection: (raum, offen) => {
+    if (!offen && spielerLauf?.naechsteWartend?.raum === raum) {
+      spielerLauf.naechsteWartend = null;
+      spielerBefehl({ tun: "weiter-fehler", auftragId: spielerLauf.id,
+        grund: "Keine Verbindung zur Watchparty. Bitte erneut versuchen." });
+    }
     youtubeParty.verbindung(raum, offen);
     sprachchatFenster?.aktualisieren();
   },
@@ -8781,11 +8793,18 @@ function uebernimmGeraeteWatchparty(satz, at) {
     console.log(`[ELFIX GERAETE] Raeume vom anderen Geraet uebernommen: ${vereinigt.rooms.join(", ") || "(keine)"}`);
   }
 
-  const operationenVorher = JSON.stringify({
-    left: watchpartyOperationenLesen(watchpartyLokal.left, "left"),
-    roomOps: watchpartyOperationenLesen(watchpartyLokal.roomOps, "room")
-  });
-  const operationenNeu = JSON.stringify({ left: vereinigt.left, roomOps: vereinigt.roomOps });
+  // Den Inhalt vergleichen, nicht die Schreibweise. Bisher stand hier
+  // JSON.stringify beider Seiten - aber watchpartyOperationenLesen baut
+  // {room, key, at} und die Vereinigung {key, room, at}. Gleiche Operationen
+  // galten damit nie als gleich: jeder Geraeteabgleich speicherte neu, trat
+  // allen Raeumen neu bei und startete deren Barriere neu (9.12.2026: 629-mal,
+  // nachgewiesen an der echten watchparty.json, mit sich selbst vereinigt).
+  const operationenZeile = (left, roomOps) => [
+    ...watchpartyOperationenLesen(left, "left").map((op) => `L|${op.room}|${op.key}|${op.at}`),
+    ...watchpartyOperationenLesen(roomOps, "room").map((op) => `R|${op.room}|${op.present}|${op.at}`)
+  ].sort().join(";");
+  const operationenVorher = operationenZeile(watchpartyLokal.left, watchpartyLokal.roomOps);
+  const operationenNeu = operationenZeile(vereinigt.left, vereinigt.roomOps);
   if (zeile(bisherBeitritte) !== zeile(vereinigt.joined) || operationenVorher !== operationenNeu) {
     watchpartyLokal = {
       ...watchpartyLokal,
@@ -9483,6 +9502,11 @@ function watchpartyRaumUebersicht() {
   }));
 }
 
+// Die Uebersicht nur, wenn sie sich geaendert hat. Sie stand bis 2.1.4 bei
+// jeder Sendung im Protokoll - ueber 4300-mal in zwei Tagen, fast immer
+// gleich, mehr als die Haelfte der 3,3 MB. Das rollende Protokoll reichte
+// damit kaum zwei Tage zurueck.
+let watchpartyUebersichtZuletzt = "";
 function sendWatchpartyItems() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   const items = watchpartyItems();
@@ -9490,7 +9514,9 @@ function sendWatchpartyItems() {
     const uebersicht = items
       .map((item) => `${item.title} [${(item.members || []).length} dabei${item.joined ? ", ich auch" : ""}]`)
       .join(" | ");
-    console.log(`[ELFIX WATCHPARTY] ${items.length} Titel im Raum: ${uebersicht}`);
+    const zeile = `[ELFIX WATCHPARTY] ${items.length} Titel im Raum: ${uebersicht}`;
+    if (zeile !== watchpartyUebersichtZuletzt) console.log(zeile);
+    watchpartyUebersichtZuletzt = zeile;
   }
   mainWindow.webContents.send("watchparty:items", items);
 }
@@ -10204,6 +10230,10 @@ function syncFern() {
 // vorhin einmal offen hatte.
 async function fernBefehl(befehl) {
   if (spielerLauf) {
+    if (befehl === "naechste") {
+      await spielerNaechsteAnfordern(spielerLauf.id);
+      return;
+    }
     if (befehl === "naechste" || befehl === "vorherige") {
       const lauf = spielerLauf;
       const anbieter = spielerAnbieter();
@@ -12387,6 +12417,8 @@ function spielerAuftrag() {
     // stellen darf es nur der Host.
     rundeTempo: spielerRundenEinstellung().tempo,
     rundeHost: spielerRundenEinstellung().binHost,
+    fillerUeberspringen: spielerFillerEinstellung().fillerUeberspringen,
+    rundeFillerVerfuegbar: spielerFillerEinstellung().rundeFillerVerfuegbar,
     auswahl: Boolean(spielerLauf.auswahl),
     laden: Boolean(spielerLauf.laden),
     vorladen: Boolean(spielerLauf.vorladen),
@@ -12404,44 +12436,14 @@ function spielerAuftrag() {
 async function spielerNaechsteNachtragen(provider, url) {
   const lauf = spielerLauf;
   if (!lauf || lauf.url !== url) return;
-  const gueltig = () => spielerLauf === lauf;
-  const roh = await folgenlisteLesen(provider, url, { gueltig }).catch(() => null);
-  if (!gueltig()) return;
+  const anfrage = lauf.naechsteAnfrage = (lauf.naechsteAnfrage || 0) + 1;
+  const fillerStand = spielerFillerEinstellung();
+  const gueltig = () => spielerLauf === lauf && lauf.naechsteAnfrage === anfrage
+    && spielerFillerSignatur() === fillerStand.signatur;
+  const ergebnis = await naechsteFolgeErmitteln(provider, url, fillerStand.fillerUeberspringen, gueltig);
+  if (!ergebnis || !gueltig()) return;
+  const { naechste, uebersprungen, stand } = ergebnis;
   const kennung = episodeIdentity(url);
-  /*
-   * Filler ueberspringen. Gemessen am 2.12.2026: in Bleach und Black Clover
-   * hat die Runde jede reine Filler-Folge von Hand ausgelassen - 50 bei
-   * Bleach, 14 bei Black Clover, keine einzige Kanon-Folge dabei. Die
-   * Einordnung kommt von AnimeFillerList; ist die nicht da, bleibt alles wie
-   * immer (anreichern gibt den Stand dann unveraendert zurueck).
-   */
-  const fillerWeg = settings.playback?.fillerUeberspringen === true;
-  const auslassen = fillerWeg ? direktfolgen.istFiller : null;
-  const mitFiller = async (liste, adresse) => (fillerWeg && liste
-    ? animeFillerClientHolen().anreichern(liste, { url: adresse }).catch(() => liste)
-    : liste);
-  const stand = await mitFiller(roh, url);
-  if (!gueltig()) return;
-  let naechste = direktfolgen.naechste(stand, kennung, { auslassen });
-  let uebersprungen = fillerWeg ? direktfolgen.fillerDazwischen(stand, kennung, naechste) : 0;
-  if (!naechste && kennung) {
-    const staffeln = (stand?.staffeln || []).filter((staffel) => staffel.staffel > kennung.season)
-      .sort((links, rechts) => links.staffel - rechts.staffel);
-    for (const staffel of staffeln) {
-      const weitere = await mitFiller(await folgenlisteLesen(provider, staffel.url, { gueltig }).catch(() => null), staffel.url);
-      if (!gueltig()) return;
-      const spielbare = direktfolgen.geordnet(weitere?.folgen).filter(direktfolgen.spielbar);
-      naechste = spielbare.find((eintrag) => !auslassen || !auslassen(eintrag)) || null;
-      if (auslassen) {
-        const bis = naechste ? spielbare.indexOf(naechste) : spielbare.length;
-        uebersprungen += spielbare.slice(0, bis).filter(auslassen).length;
-      }
-      if (naechste) break;
-    }
-  }
-  if (naechste && uebersprungen > 0) {
-    console.log(`[ELFIX DIREKT] ${uebersprungen} Filler-Folge(n) uebersprungen, weiter mit ${direktfolgen.beschriftung(naechste)}`);
-  }
   spielerLauf.naechste = naechste
     ? { url: naechste.url, beschriftung: direktfolgen.beschriftung(naechste), uebersprungen }
     : null;
@@ -12457,9 +12459,67 @@ async function spielerNaechsteNachtragen(provider, url) {
     .find((eintrag) => direktfolgen.istLaufende(eintrag, kennung));
   spielerLauf.folgentitel = String(laufend?.titel || "");
 
+  if (fillerStand.runde && fillerStand.rundeFillerVerfuegbar) {
+    const runde = spielerRunde();
+    const eintrag = watchpartyEintrag(runde.key, runde.raum);
+    if (eintrag?.hostId && eintrag.hostId === eintrag.myId) {
+      watchparty.naechsteMelden(runde.key, {
+        fromEpisodeId: kennung ? `s${kennung.season}e${kennung.episode}` : "",
+        url: naechste?.url || "", beschriftung: naechste ? direktfolgen.beschriftung(naechste) : "",
+        uebersprungen, fillerVersion: fillerStand.fillerVersion, fehler: ergebnis.fehler || ""
+      }, runde.raum);
+    } else {
+      // Gast-Cache und private Einstellungen entscheiden niemals das Raumziel.
+      spielerLauf.naechste = spielerNaechsteAusRaum(eintrag);
+    }
+  }
+
   if (spielerView && !spielerView.webContents.isDestroyed()) {
     spielerView.webContents.send("spieler:naechste", spielerSpoilerNaechste(), spielerSpoilerTitel());
   }
+}
+
+/** Dieselbe Folgen- und Fillerregel fuer eigenen Player und Anbieter-Fallback. */
+async function naechsteFolgeErmitteln(provider, url, fillerWeg, gueltig) {
+  const roh = await folgenlisteLesen(provider, url, { gueltig }).catch(() => null);
+  if (!gueltig()) return;
+  if (!roh) return { fehler: "source-unavailable" };
+  const kennung = episodeIdentity(url);
+  /*
+   * Filler ueberspringen. Gemessen am 2.12.2026: in Bleach und Black Clover
+   * hat die Runde jede reine Filler-Folge von Hand ausgelassen - 50 bei
+   * Bleach, 14 bei Black Clover, keine einzige Kanon-Folge dabei. Die
+   * Einordnung kommt von AnimeFillerList; ist die nicht da, bleibt alles wie
+   * immer (anreichern gibt den Stand dann unveraendert zurueck).
+   */
+  const auslassen = fillerWeg ? direktfolgen.istFiller : null;
+  const mitFiller = async (liste, adresse) => (fillerWeg && liste
+    ? animeFillerClientHolen().anreichern(liste, { url: adresse }).catch(() => liste)
+    : liste);
+  const stand = await mitFiller(roh, url);
+  if (!gueltig()) return;
+  let naechste = direktfolgen.naechste(stand, kennung, { auslassen });
+  let uebersprungen = fillerWeg ? direktfolgen.fillerDazwischen(stand, kennung, naechste) : 0;
+  if (!naechste && kennung) {
+    const staffeln = (stand?.staffeln || []).filter((staffel) => staffel.staffel > kennung.season)
+      .sort((links, rechts) => links.staffel - rechts.staffel);
+    for (const staffel of staffeln) {
+      const weitere = await mitFiller(await folgenlisteLesen(provider, staffel.url, { gueltig }).catch(() => null), staffel.url);
+      if (!gueltig()) return;
+      if (!weitere) return { fehler: "source-unavailable" };
+      const spielbare = direktfolgen.geordnet(weitere?.folgen).filter(direktfolgen.spielbar);
+      naechste = spielbare.find((eintrag) => !auslassen || !auslassen(eintrag)) || null;
+      if (auslassen) {
+        const bis = naechste ? spielbare.indexOf(naechste) : spielbare.length;
+        uebersprungen += spielbare.slice(0, bis).filter(auslassen).length;
+      }
+      if (naechste) break;
+    }
+  }
+  if (naechste && uebersprungen > 0) {
+    console.log(`[ELFIX DIREKT] ${uebersprungen} Filler-Folge(n) uebersprungen, weiter mit ${direktfolgen.beschriftung(naechste)}`);
+  }
+  return { naechste, uebersprungen, stand };
 }
 
 /**
@@ -13516,8 +13576,50 @@ function spielerZaehler() {
 }
 
 /** Eine andere Folge - dieselbe Kette wie beim ersten Start. */
+ipcMain.handle("spieler:filler-ueberspringen", async (ereignis, id, an) => {
+  if (!vomSpieler(ereignis) || spielerLauf?.id !== id) return { ok: false, grund: "Player nicht mehr aktuell" };
+  const runde = spielerRunde();
+  if (!runde || !spielerFillerEinstellung().rundeFillerVerfuegbar) {
+    return { ok: false, grund: "Das Relay unterstützt den gemeinsamen Filler-Schalter noch nicht." };
+  }
+  const gesendet = watchparty.fillerSetzen(runde.raum, an === true);
+  return gesendet ? { ok: true } : { ok: false, grund: "Keine Verbindung zur Watchparty." };
+});
+
+ipcMain.handle("spieler:naechste", async (ereignis, id) => {
+  if (!vomSpieler(ereignis)) return { ok: false, grund: "Kein Player" };
+  return spielerNaechsteAnfordern(id);
+});
+
+async function spielerNaechsteAnfordern(id) {
+  const lauf = spielerLauf;
+  if (!lauf || lauf.id !== id) return { ok: false, grund: "Player nicht mehr aktuell" };
+  const runde = spielerRunde();
+  if (runde && spielerFillerEinstellung().rundeFillerVerfuegbar) {
+    const folge = episodeIdentity(lauf.url);
+    const gesendet = watchparty.naechsteAnfordern(runde.key,
+      folge ? `s${folge.season}e${folge.episode}` : "", runde.raum);
+    if (gesendet) lauf.naechsteWartend = { raum: runde.raum, key: runde.key,
+      fromEpisodeId: folge ? `s${folge.season}e${folge.episode}` : "" };
+    return gesendet ? { ok: true, wartetAufRunde: true } : { ok: false, grund: "Keine Verbindung zur Watchparty." };
+  }
+  const provider = spielerAnbieter();
+  if (!provider) return { ok: false, grund: "Anbieter fort" };
+  const signatur = spielerFillerSignatur();
+  await spielerNaechsteNachtragen(provider, lauf.url);
+  if (spielerLauf !== lauf || spielerFillerSignatur() !== signatur) {
+    return { ok: false, grund: "Die Runde oder Filler-Einstellung hat sich geändert. Bitte erneut versuchen." };
+  }
+  if (!lauf.naechste?.url) return { ok: false, grund: "Keine nächste Folge vorhanden" };
+  return spielerFolgeWechseln(lauf.naechste.url);
+}
+
 ipcMain.handle("spieler:wechseln", async (ereignis, zielUrl) => {
   if (!vomSpieler(ereignis)) return { ok: false, grund: "Kein Player" };
+  return spielerFolgeWechseln(zielUrl);
+});
+
+async function spielerFolgeWechseln(zielUrl) {
   const provider = spielerAnbieter();
   if (!provider) return { ok: false, grund: "Anbieter fort" };
   const ziel = absoluteHttpUrl(String(zielUrl || ""), spielerLauf.url);
@@ -13548,7 +13650,7 @@ ipcMain.handle("spieler:wechseln", async (ereignis, zielUrl) => {
   meldeWatchpartyFolgenwechsel(ziel);
   return ohneWatchpartyFolgenwechselEcho(provider, ziel,
     () => direktFolgeSpielen(provider, ziel, { startzeit: 0 }));
-});
+}
 
 /**
  * Ein anderer Hoster fuer dieselbe Folge.
@@ -13904,6 +14006,92 @@ function spielerRunde() {
   const key = watchpartyLiveKeyForUrl(adresse);
   const raum = watchpartyRaumForUrl(adresse);
   return key && raum ? { key, raum, adresse } : null;
+}
+
+function spielerFillerEinstellung() {
+  const runde = spielerRunde();
+  const raum = runde ? watchparty.status().rooms?.find((item) => item.room === runde.raum) : null;
+  const eintrag = runde ? watchpartyEintrag(runde.key, runde.raum) : null;
+  const fillerUeberspringen = runde ? raum?.fillerUeberspringen === true
+    : settings.playback?.fillerUeberspringen === true;
+  return {
+    runde: Boolean(runde), fillerUeberspringen,
+    rundeFillerVerfuegbar: Boolean(runde && raum?.fillerVerfuegbar),
+    fillerVersion: raum?.fillerVersion || 0,
+    signatur: JSON.stringify([runde?.raum || "", runde?.key || "", raum?.fillerVersion || 0,
+      Boolean(raum?.fillerVerfuegbar), fillerUeberspringen, eintrag?.hostId || ""])
+  };
+}
+
+function spielerFillerSignatur() { return spielerFillerEinstellung().signatur; }
+
+function watchpartyNaechsteAusSeiteAnfordern(url) {
+  const key = watchpartyLiveKeyForUrl(url), room = watchpartyRaumForUrl(url);
+  const raum = room ? watchparty.status().rooms?.find((item) => item.room === room) : null;
+  const kennung = episodeIdentity(url);
+  if (!key || !raum?.fillerVerfuegbar || !kennung) return false;
+  if (!watchparty.naechsteAnfordern(key, `s${kennung.season}e${kennung.episode}`, room)) {
+    sendToast("Keine Verbindung zur Watchparty.");
+  }
+  return true;
+}
+
+async function watchpartyNaechsteAusSeiteMelden(eintrag, nachricht) {
+  const provider = activeProvider(), view = activeView;
+  if (!provider || !isLiveView(view)) return;
+  const url = view.webContents.getURL();
+  const kennung = episodeIdentity(url);
+  if (!kennung || nachricht.fromEpisodeId !== `s${kennung.season}e${kennung.episode}`
+    || watchpartyLiveKeyForUrl(url) !== eintrag.key || watchpartyRaumForUrl(url) !== eintrag.room) return;
+  const signatur = `${eintrag.room}|${eintrag.key}|${eintrag.hostId}|${eintrag.fillerVersion}`;
+  const gueltig = () => {
+    const jetzt = watchpartyEintrag(eintrag.key, eintrag.room);
+    return activeView === view && isLiveView(view) && view.webContents.getURL() === url
+      && !spielerLauf && Boolean(jetzt?.joined && jetzt.hostId && jetzt.hostId === jetzt.myId)
+      && watchpartyLiveKeyForUrl(url) === eintrag.key && watchpartyRaumForUrl(url) === eintrag.room
+      && `${jetzt.room}|${jetzt.key}|${jetzt.hostId}|${jetzt.fillerVersion}` === signatur;
+  };
+  const ergebnis = await naechsteFolgeErmitteln(provider, url, eintrag.fillerUeberspringen === true, gueltig);
+  if (!ergebnis || !gueltig()) return;
+  const { naechste, uebersprungen } = ergebnis;
+  watchparty.naechsteMelden(eintrag.key, {
+    fromEpisodeId: nachricht.fromEpisodeId, fillerVersion: eintrag.fillerVersion,
+    url: naechste?.url || "", beschriftung: naechste ? direktfolgen.beschriftung(naechste) : "", uebersprungen,
+    fehler: ergebnis.fehler || ""
+  }, eintrag.room);
+}
+
+function spielerNaechsteAusRaum(eintrag) {
+  const kennung = episodeIdentity(spielerLauf?.url || "");
+  if (!eintrag?.nextUrl || !kennung
+    || eintrag.nextFromEpisodeId !== `s${kennung.season}e${kennung.episode}`) return null;
+  return { url: eintrag.nextUrl, beschriftung: eintrag.nextBeschriftung || "Nächste Folge",
+    uebersprungen: Number(eintrag.nextUebersprungen) || 0 };
+}
+
+function spielerFillerRaumAktualisieren() {
+  const lauf = spielerLauf;
+  if (!lauf) return;
+  const stand = spielerFillerEinstellung();
+  const geaendert = lauf.fillerSignatur !== stand.signatur;
+  lauf.fillerSignatur = stand.signatur;
+  if (spielerView && !spielerView.webContents.isDestroyed()) {
+    spielerView.webContents.send("spieler:filler-einstellung", stand);
+  }
+  const runde = spielerRunde();
+  const eintrag = runde ? watchpartyEintrag(runde.key, runde.raum) : null;
+  const host = eintrag?.hostId && eintrag.hostId === eintrag.myId;
+  if (stand.runde && stand.rundeFillerVerfuegbar && !host) {
+    lauf.naechste = spielerNaechsteAusRaum(eintrag);
+    if (spielerView && !spielerView.webContents.isDestroyed()) {
+      spielerView.webContents.send("spieler:naechste", spielerSpoilerNaechste(), spielerSpoilerTitel());
+    }
+  }
+  if (geaendert && (!stand.runde || !stand.rundeFillerVerfuegbar || host)
+    && !lauf.laden && !lauf.auswahl) {
+    const provider = spielerAnbieter();
+    if (provider) spielerNaechsteNachtragen(provider, lauf.url).catch(() => {});
+  }
 }
 
 /**
@@ -14448,6 +14636,35 @@ async function applyWatchpartyControl(nachricht) {
   if (!aktiv || (nachricht.room && nachricht.room !== aktiv)) return;
   const eintrag = watchpartyEintrag(nachricht.key, nachricht.room || aktiv);
   if (!eintrag) return;
+
+  if (nachricht.action === "nextfailed") {
+    const wartend = spielerLauf?.naechsteWartend;
+    if (wartend && wartend.raum === (nachricht.room || aktiv) && wartend.key === nachricht.key
+      && wartend.fromEpisodeId === nachricht.fromEpisodeId) {
+      spielerLauf.naechsteWartend = null;
+      spielerBefehl({ tun: "weiter-fehler", auftragId: spielerLauf.id,
+        grund: String(nachricht.grund || "Die nächste Folge konnte nicht ermittelt werden.") });
+    } else if (!spielerLauf) sendToast(String(nachricht.grund || "Die nächste Folge konnte nicht ermittelt werden."));
+    return;
+  }
+
+  if (nachricht.action === "nextrequest") {
+    if (eintrag.hostId && eintrag.hostId === eintrag.myId) {
+      if (spielerLauf) {
+        const kennung = episodeIdentity(spielerLauf.url);
+        const stand = spielerFillerEinstellung();
+        if (kennung && nachricht.fromEpisodeId === `s${kennung.season}e${kennung.episode}`
+          && nachricht.fillerVersion === stand.fillerVersion) {
+          const provider = spielerAnbieter();
+          if (provider) await spielerNaechsteNachtragen(provider, spielerLauf.url);
+        }
+      } else {
+        await watchpartyNaechsteAusSeiteMelden(eintrag, nachricht);
+      }
+    }
+    return;
+  }
+  if (nachricht.action === "syncprepare" && spielerLauf) spielerLauf.naechsteWartend = null;
 
   if (nachricht.action === "syncrecover") {
     spielerWiederherstellungBeginnen(eintrag, nachricht);
