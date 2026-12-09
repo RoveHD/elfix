@@ -3906,7 +3906,13 @@ function hlsStarten(adresse, optionen) {
     testBandwidth: false,
     // Grosszuegig puffern: die Auslieferung der Hoster ist unstet, und ein
     // Nachladen mitten im Satz faellt mehr auf als ein paar Megabyte mehr.
-    maxBufferLength: 60,
+    // Drei Minuten statt einer (9.12.2026: "am PC mehr preloaden"). Die
+    // Groessenbremse von hls.js (Vorgabe 60 MB) war die eigentliche Grenze:
+    // der AnimeJaNai-Strom hat 15 Mbit/s, da war nach gut 30 s Schluss. 400 MB
+    // tragen drei Minuten davon; Chromium darf dafuer mehr halten (main.js,
+    // mse-video-buffer-size-limit-mb).
+    maxBufferLength: 180,
+    maxBufferSize: 400 * 1000 * 1000,
     backBufferLength: 30,
     startLevel: -1
   });
@@ -4294,6 +4300,52 @@ function zeichneRunde(leute) {
 }
 
 bruecke.aufLeiste(zeichneRunde);
+
+/*
+ * Was am Bild ankommt (9.12.2026: "laesst AnimeJaNai jetzt keine Frames mehr
+ * aus?" - bis dahin mass ELFIX das gar nicht). Alle 10 s: gezeigte und
+ * verworfene Bilder des Videos seit der letzten Zeile (getVideoPlaybackQuality),
+ * der Vorrat voraus und das Verfahren. Ins Protokoll, sobald Bilder fehlen,
+ * sonst einmal je Minute. Was danach auf einer Leinwand (Anime4K, Linien)
+ * gezeichnet wird, zaehlt das Video nicht mit.
+ */
+const BILDMESSUNG_TAKT_MS = 10000;
+const bildMessung = { gezeigt: 0, verworfen: 0, seit: 0, quelle: "" };
+
+function vorratVoraus() {
+  const stelle = Number(bild.currentTime) || 0;
+  for (let i = 0; i < (bild.buffered?.length || 0); i++) {
+    if (bild.buffered.start(i) <= stelle + 0.5 && bild.buffered.end(i) > stelle) return bild.buffered.end(i) - stelle;
+  }
+  return 0;
+}
+
+function bildMessen(jetzt = Date.now()) {
+  if (!auftrag || bild.paused || bild.ended || typeof bild.getVideoPlaybackQuality !== "function") return null;
+  const q = bild.getVideoPlaybackQuality();
+  const gezeigt = Number(q.totalVideoFrames) || 0;
+  const verworfen = Number(q.droppedVideoFrames) || 0;
+  const quelle = String(bild.currentSrc || "");
+  // Neue Quelle (oder Zaehler zurueckgesetzt): ab hier neu zaehlen.
+  if (quelle !== bildMessung.quelle || gezeigt < bildMessung.gezeigt) {
+    Object.assign(bildMessung, { gezeigt, verworfen, seit: jetzt, quelle });
+    return null;
+  }
+  const neuGezeigt = gezeigt - bildMessung.gezeigt;
+  const neuVerworfen = verworfen - bildMessung.verworfen;
+  if (neuVerworfen <= 0 && jetzt - bildMessung.seit < 60000) return null;
+  const sekunden = Math.max(1, Math.round((jetzt - bildMessung.seit) / 1000));
+  Object.assign(bildMessung, { gezeigt, verworfen, seit: jetzt });
+  const verfahren = (upscalingHinweis && !upscalingHinweis.hidden && upscalingHinweis.textContent)
+    || (hochrechnerStrom ? "AnimeJaNai" : "Originalbild");
+  return `Bilder ${neuGezeigt} gezeigt, ${neuVerworfen} verworfen in ${sekunden} s`
+    + ` | Vorrat ${Math.round(vorratVoraus())} s | ${verfahren}${inRunde ? " | Runde" : ""}`;
+}
+
+setInterval(() => {
+  const zeile = bildMessen();
+  if (zeile) bruecke.messung?.(zeile);
+}, BILDMESSUNG_TAKT_MS);
 
 setInterval(() => {
   // Der Live-Puls schreibt keinen Verlauf; auch private Pausen bleiben sichtbar.

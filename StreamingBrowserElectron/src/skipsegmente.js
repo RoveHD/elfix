@@ -9,7 +9,9 @@
 })(function bauen() {
   // 3: Opening vor Rueckblick bei Widerspruechen innerhalb einer Quelle (s. u.).
   // Alte Ergebnisse tragen noch den verdraengten Rueckblick und werden neu geholt.
-  const CACHE_VERSION = 3;
+  // 4: Bei Widerspruch zwischen zwei Quellen gewinnt die besser belegte (s. u.,
+  // Bleach Folge 160). Gespeichert ist dort noch das falsche Opening.
+  const CACHE_VERSION = 4;
   const CACHE_MAX = 512;
   const GUT_MS = 7 * 24 * 60 * 60 * 1000;
   const LEER_MS = 6 * 60 * 60 * 1000;
@@ -455,6 +457,9 @@
         if (!roh || !echteZahl(roh.start_ms) || !echteZahl(roh.end_ms)) continue;
         const segment = basisSegment(type, roh.start_ms / 1000, roh.end_ms / 1000,
           "IntroDB", roh.confidence, dauer);
+        // Wie viele Menschen diese Stelle eingetragen haben. Entscheidet, wenn
+        // sich zwei Quellen widersprechen (siehe wirklichLesen).
+        if (segment && positiveGanzzahl(roh.submission_count)) segment.belege = roh.submission_count;
         if (segment) segmente.push(segment);
       }
       return innerhalbQuelle(segmente);
@@ -557,7 +562,26 @@
         // Opening ist der am haeufigsten bestaetigte Typ und geht deshalb vor.
         segmente = segmente.slice().sort((a, b) => TYPEN.indexOf(a.type) - TYPEN.indexOf(b.type));
         for (const segment of segmente) {
-          if (!offen.includes(segment.type)) continue;
+          if (!offen.includes(segment.type)) {
+            // Schon von einer frueheren Quelle belegt. Widersprechen sich beide
+            // (kein gemeinsames Stueck), gewinnt die besser belegte - nicht
+            // einfach die erste. Gemessen an Bleach Folge 160 (S8E9): AniSkip
+            // hatte genau einen Eintrag, Opening 244-334 s; IntroDB 0-100 s von
+            // zwei Leuten, dazu den Rueckblick 107-307 s. ELFIX nahm AniSkip,
+            // der Knopf stand vier Minuten zu spaet, und der Rueckblick fiel
+            // weg, weil er das falsche Opening ueberlappte. AniSkip nennt keine
+            // Zahl an Einsendungen und zaehlt hier als eine.
+            const alt = gefunden.find((vorher) => vorher.type === segment.type);
+            if (alt && !alt.absent && !segment.absent && (segment.belege || 0) >= 2
+              && (segment.belege || 0) > (alt.belege || 1)
+              && !wesentlichUeberlappt(alt, segment)
+              && Math.min(alt.end, segment.end) - Math.max(alt.start, segment.start) <= 2
+              && !gefunden.some((anderer) => anderer !== alt && anderer.type !== segment.type
+                && wesentlichUeberlappt(anderer, segment))) {
+              gefunden.splice(gefunden.indexOf(alt), 1, segment);
+            }
+            continue;
+          }
           if (gefunden.some((alt) => alt.type !== segment.type && wesentlichUeberlappt(alt, segment))) continue;
           gefunden.push(segment);
           erledigt.add(segment.type);

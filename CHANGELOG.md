@@ -3,6 +3,26 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.1.4 — 9. Dezember 2026
+
+- **Intro-Knopf an der richtigen Stelle.**
+  - Widersprechen sich zwei Quellen für Skip-Zeiten, gewinnt jetzt die besser
+    belegte, nicht einfach die erste. Bei Bleach Staffel 8 Folge 9 stand das
+    Intro vier Minuten zu spät: AniSkip hatte genau einen falschen Eintrag,
+    IntroDB die richtige Stelle von zwei Leuten. Jetzt gewinnt IntroDB, und
+    der vorher verdrängte Rückblick ist wieder da.
+  - Bereits gespeicherte Skip-Zeiten werden einmal neu geholt.
+  - Gilt auch auf Handy und Fernseher.
+- **Mehr Vorrat im PC-Player.**
+  - Der Player lädt bis zu drei Minuten voraus statt einer. Bei AnimeJaNai
+    war bisher schon nach gut 30 Sekunden Schluss, weil der Puffer nach
+    Größe begrenzt war.
+- **Messung im Protokoll.**
+  - Der Player schreibt mit, wie viele Bilder er gezeigt und verworfen hat
+    und wie weit er vorausgeladen hat – sofort, wenn Bilder fehlen, sonst
+    einmal pro Minute. Damit lässt sich Ruckeln mit AnimeJaNai belegen statt
+    raten.
+
 ## 2.1.3 — 9. Dezember 2026
 
 (2.1.2 ist nie erschienen: der Windows-Build scheiterte an einem Watchparty-Test,

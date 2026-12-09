@@ -516,6 +516,11 @@ if (process.platform === "win32") app.setAppUserModelId("com.rovehd.elfix");
 // Weiches Scrollen mit dem Mausrad statt Sprung je Raste (7.12.2026: "das
 // scrollen auf der startseite ist echt nervig").
 app.commandLine.appendSwitch("enable-smooth-scrolling");
+// Mehr Vorrat im eigenen Player (9.12.2026: "am PC mehr preloaden"). Chromium
+// haelt je Videoquelle sonst nur rund 150 MB - bei AnimeJaNai (15 Mbit/s) gut
+// eine Minute. 500 MB tragen die drei Minuten, die der Player jetzt anfordert.
+app.commandLine.appendSwitch("mse-video-buffer-size-limit-mb", "500");
+app.commandLine.appendSwitch("mse-audio-buffer-size-limit-mb", "40");
 
 /*
  * Der Hintergrund: ELFIX als Hochrechner fuer den Fernseher, ohne Fenster.
@@ -8455,6 +8460,11 @@ ipcMain.handle("spieler:hochrechner-vorrechnen", async (ereignis, id, bild = {})
 ipcMain.on("spieler:hinweis", (ereignis, text) => {
   if (!vomSpieler(ereignis)) return;
   console.log(`[ELFIX HOCHRECHNER] Player: ${String(text || "").slice(0, 200)}`);
+});
+/** Gezeigte und verworfene Bilder, Vorrat (spieler.js, bildMessen) - nur fuers Protokoll. */
+ipcMain.on("spieler:messung", (ereignis, text) => {
+  if (!vomSpieler(ereignis)) return;
+  console.log(`[ELFIX PLAYER] ${String(text || "").slice(0, 200)}`);
 });
 /** Steht fuer genau diese Folge ein Vorrat ab dem Anfang? */
 ipcMain.handle("spieler:hochrechner-vorrat", async (ereignis, id) => {

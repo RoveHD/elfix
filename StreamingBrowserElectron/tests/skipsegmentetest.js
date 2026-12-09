@@ -215,9 +215,46 @@ const serie = {
     const kontext = { art: "anime", ids: { mal: 34572 }, season: 2, episode: 20, malEpisode: 71, duration: 1430.1 };
     assert.equal((await client.lesen(kontext))[0]?.end, 157);
     assert.equal(abrufe, 1);
-    assert.equal(client.cache().version, 3);
+    assert.equal(client.cache().version, skipsegmente.CACHE_VERSION);
     await client.lesen(kontext);
     assert.equal(abrufe, 1, "Die neue Fassung verwendet weiterhin den Cache");
+  });
+
+  // Bleach S8E9 = Folge 160, echte Antworten vom 9.12.2026: AniSkip hatte genau
+  // einen Eintrag, Opening 244-334 s; IntroDB 0-100 s von zwei Leuten. Bisher
+  // gewann die erste Quelle - der Knopf stand vier Minuten zu spaet, und der
+  // Rueckblick fiel weg, weil er das falsche Opening ueberlappte.
+  function bleach160({ introBelege = 2, introDbStart = 0 } = {}) {
+    return skipsegmente.erstellen({ holen: async (url) => {
+      if (url.includes("aniskip")) return antwort({ found: true, results: [
+        { interval: { startTime: 244.179, endTime: 334.179 }, skipType: "op", skipId: "a", episodeLength: 1472.1 }
+      ] });
+      if (url.includes("api.introdb.app")) return antwort({
+        imdb_id: "tt0434665", season: 8, episode: 9,
+        intro: { start_ms: introDbStart * 1000, end_ms: introDbStart * 1000 + 100050, confidence: 1, submission_count: introBelege },
+        recap: { start_ms: 107000, end_ms: 307000, confidence: 1, submission_count: 1 },
+        outro: { start_ms: 1320000, end_ms: 1448000, confidence: 1, submission_count: 1 }
+      });
+      return antwort({}, { status: 404 });
+    } });
+  }
+  const bleachKontext = { art: "anime", ids: { mal: 269, imdb: "tt0434665" }, season: 8, episode: 9,
+    malEpisode: 160, duration: 1466.7 };
+
+  await pruefe("Widersprechen sich zwei Quellen, gewinnt die besser belegte (Bleach Folge 160)", async () => {
+    const segmente = await bleach160().lesen(bleachKontext);
+    const kurz = segmente.map((s) => `${s.type}:${s.source}:${Math.round(s.start)}-${Math.round(s.end)}`);
+    assert.deepStrictEqual(kurz, ["intro:IntroDB:0-100", "recap:IntroDB:107-307", "outro:IntroDB:1320-1448"]);
+  });
+
+  await pruefe("Gegenprobe: eine einzelne Einsendung verdraengt AniSkip nicht", async () => {
+    const segmente = await bleach160({ introBelege: 1 }).lesen(bleachKontext);
+    assert.strictEqual(segmente.find((s) => s.type === "intro")?.source, "AniSkip");
+  });
+
+  await pruefe("Gegenprobe: stimmen beide Quellen ueberein, bleibt es bei der ersten", async () => {
+    const segmente = await bleach160({ introDbStart: 246 }).lesen(bleachKontext);
+    assert.strictEqual(segmente.find((s) => s.type === "intro")?.source, "AniSkip");
   });
 
   await pruefe("TheIntroDB behandelt dokumentierte Nullgrenzen und mehrere Abschnitte", async () => {

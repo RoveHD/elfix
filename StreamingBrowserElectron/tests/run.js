@@ -28,6 +28,7 @@ OHNE_RELAY.push("relayrecoverytest", "relayrecoverysockettest", "watchpartyrecov
 OHNE_RELAY.push("relayrecoverypersistenztest");
 OHNE_RELAY.push("ladepulstest");
 OHNE_RELAY.push("hochrechnerstarttest");
+OHNE_RELAY.push("bildmessungtest");
 OHNE_RELAY.push("anbieteransichttest");
 OHNE_RELAY.push("anbieterquellentest");
 OHNE_RELAY.push("stofortschritttest");
