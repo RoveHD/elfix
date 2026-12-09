@@ -197,11 +197,21 @@ public final class Statistik {
         File ziel = new File(context.getFilesDir(), DATEI);
         File zwischen = new File(context.getFilesDir(), DATEI + ".neu");
         try {
-            JSONObject inhalt = new JSONObject();
-            inhalt.put("version", SCHEMA);
-            inhalt.put("sitzungen", alle());
-            try (FileOutputStream strom = new FileOutputStream(zwischen)) {
-                strom.write(inhalt.toString().getBytes(StandardCharsets.UTF_8));
+            JSONArray liste = alle();
+            // Gestreamt statt als ein Text (9.12.2026): toString() baute die
+            // ganze Datei (~800.000 Zeichen) dreifach im Speicher - am Fire TV
+            // Stick der Tropfen, der ELFIX abstuerzen liess.
+            try (FileOutputStream strom = new FileOutputStream(zwischen);
+                 java.io.Writer schreiber = new java.io.BufferedWriter(
+                     new java.io.OutputStreamWriter(strom, StandardCharsets.UTF_8), 64 * 1024)) {
+                schreiber.write("{\"version\":" + SCHEMA + ",\"sitzungen\":[");
+                for (int i = 0; liste != null && i < liste.length(); i++) {
+                    if (i > 0) schreiber.write(',');
+                    Object eintrag = liste.opt(i);
+                    schreiber.write(eintrag == null ? "null" : eintrag.toString());
+                }
+                schreiber.write("]}");
+                schreiber.flush();
                 strom.getFD().sync();
             }
             if (!zwischen.renameTo(ziel) && !(ziel.delete() && zwischen.renameTo(ziel))) {
@@ -218,6 +228,10 @@ public final class Statistik {
             if (beobachter != null) beobachter.sitzungenGespeichert();
         } catch (Exception fehler) {
             Log.e(TAG, DATEI + " nicht gespeichert", fehler);
+        } catch (OutOfMemoryError fehler) {
+            // Lieber einmal nicht sichern als die App verlieren: schmutzig
+            // bleibt gesetzt, der naechste Versuch kommt von selbst.
+            Log.e(TAG, DATEI + " nicht gespeichert: kein Speicher", fehler);
         } finally {
             if (zwischen.exists()) zwischen.delete();
         }

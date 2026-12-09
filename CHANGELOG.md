@@ -3,6 +3,43 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.1.0 — 9. Dezember 2026
+
+- **AnimeJaNai ohne Warten im PC-Player.**
+  - Die Folge startet sofort mit Anime4K (gemessen 4,4 s bis zum Bild).
+    Sobald AnimeJaNai bereitsteht, wechselt das Bild an derselben Stelle,
+    ohne Standbild, Sprung oder Ladekreis. Vorher stand das Bild 10 bis 15
+    Sekunden.
+  - Ausschalten genauso: Das AnimeJaNai-Bild läuft weiter, bis das Original
+    steht. Auch schnelles Hin- und Herschalten mitten im Wechsel bleibt
+    nahtlos.
+- **Nächste Folge vorgerechnet:** Zwei Minuten vor Schluss rechnet der PC
+  schon die nächste Folge. Sie beginnt nach rund einer Sekunde, direkt in
+  AnimeJaNai. Das gilt auch in einer Watchparty, wo beim Folgenwechsel sonst
+  die ganze Runde auf den Hochrechner wartete.
+- **Fernseher ohne Anime4K vom PC** (eine Grafikkarte ohne Resizable BAR):
+  Ist AnimeJaNai schon installiert, bekommt er AnimeJaNai Performance mit
+  dunklen Linien statt nichts.
+- **Zielauflösung nie über dem Monitor:** 4K gilt nur auf einem 4K-Monitor.
+  Auf 1440p rechnet ELFIX auch bei der Wahl „4K“ nur 1440p und spart so
+  Rechenzeit.
+- **Fernseher:**
+  - Absturz behoben: Beim 4K-Strom vom PC durfte der Player rund 170 MB
+    puffern, auf dem Fire TV Stick fast der ganze Speicher. Jetzt höchstens
+    gut ein Drittel. Die Statistik schreibt ihre Datei stückweise, und ein
+    fehlgeschlagenes Sichern beendet die App nicht mehr.
+  - „Intro überspringen · OK“ bleibt nicht mehr stehen. Auf dem langsamen
+    Stick kamen die Antworten, ob der Knopf bleiben soll, zu spät und wurden
+    verworfen.
+  - Die Player-Leiste blendet sich auch aus, wenn der Moment dafür gerade in
+    ein Nachladen fiel.
+- **Fortschritt:**
+  - Vor dem Anspringen der gemerkten Stelle wurde kurz „0 %“ gespeichert.
+    Wer den Player genau dann schloss, fand Weiterschauen bei 0.
+  - Die geschaute Zeit bleibt beim Umschalten von AnimeJaNai erhalten.
+  - „Nächste Folge“, Folgentitel und Intro-Marke gehen bei einem
+    Quellwechsel in derselben Folge nicht mehr verloren.
+
 ## 2.0.99 — 8. Dezember 2026
 
 - **AnimeJaNai nur, wo die Grafikkarte es schafft.**

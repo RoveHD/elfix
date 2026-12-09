@@ -377,6 +377,17 @@ pruefe("Die Marke haengt am Titel, nicht an der Adresse",
   /const titel = taste\.titelSchluessel\(eintrag\?\.title \|\| cleanBaseMediaTitle\("", url\)\);/.test(MAIN),
   "ein Anbieterumzug soll die gelernten Marken nicht mitnehmen muessen");
 
+// Fernseher (9.12.2026, Foto vom Nutzer): "Intro ueberspringen · OK" blieb
+// stehen, die Leiste manchmal auch.
+const DIREKTSPIELER = fs.readFileSync(path.join(__dirname, "../../android/app/src/main/java/local/elflix/android/DirektSpieler.java"), "utf8");
+pruefe("Fernseher: hoechstens eine Kern-Frage zum Intro-Knopf, Verbergen gilt auch verspaetet",
+  /if \(introFrageLaeuft && SystemClock\.uptimeMillis\(\) - introFrageSeit < 3000\) return;/.test(DIREKTSPIELER)
+  && /if \(!stand\.optBoolean\("sichtbar"\)\) \{ introVerbergen\(\); return; \}\s*if \(Math\.abs\(position\(\) - markenStelle\) > 1\) return;/.test(DIREKTSPIELER),
+  "viermal je Sekunde gefragt stauten sich die Antworten, jede kam zu spaet und wurde verworfen");
+pruefe("Fernseher: die Leiste versucht das Ausblenden spaeter erneut statt aufzugeben",
+  /if \(schichtenAn\) \{\s*handler\.removeCallbacks\(verbergen\);\s*handler\.postDelayed\(verbergen, RUHE_MS\);\s*\}/.test(DIREKTSPIELER),
+  "fiel der Zeitpunkt in einen Puffer, blieb die Leiste bis zum naechsten Tastendruck");
+
 const fehler = pruefungen.filter((ok) => !ok).length;
 console.log(`\n${pruefungen.length - fehler}/${pruefungen.length} bestanden`);
 process.exit(fehler ? 1 : 0);

@@ -118,6 +118,13 @@ async function paketLaden(abruf, paket, datei, fortschritt, name) {
  * beiden HD-V3.1-Modelle, dann ein kurzer Probelauf auf der Karte. Geht der
  * nicht (keine NVIDIA ab RTX 30, Treiber zu alt), bleibt es bei Anime4K.
  */
+/** Liegen Rechenprogramm und Modelle schon auf der Platte (ohne zu laden)? */
+function animejanaiVorhanden(ordner) {
+  const { laufzeit, stufen } = regeln.ANIMEJANAI;
+  return laufzeit.dateien.every((n) => fs.existsSync(path.join(ordner, "bin", n)))
+    && Object.values(stufen).every((s) => fs.existsSync(path.join(ordner, "onnx", `${s.modell}.onnx`)));
+}
+
 async function animejanaiBereitstellen(ordner, { abruf = fetch, fortschritt = () => {}, ffmpegExe } = {}) {
   const bin = path.join(ordner, "bin");
   const onnx = path.join(ordner, "onnx");
@@ -599,7 +606,7 @@ class Hochrechner {
    * {@code wahl} legt das Verfahren fuer diese eine Sitzung fest (der Player am
    * Rechner hat seine eigene Einstellung); ohne gilt die des Fernsehers.
    */
-  async sitzungAnlegen({ url, start = 0, bild = {}, fassung = "", titel = "", wahl = null }) {
+  async sitzungAnlegen({ url, start = 0, bild = {}, fassung = "", titel = "", wahl = null, vorrat = false }) {
     if (this.zustand !== "bereit") throw new Error("Hochrechner nicht bereit");
     if (!/^https?:\/\//.test(String(url || ""))) throw new Error("Folgenadresse fehlt");
     const w = wahl ? { verfahren: regeln.verfahrenNormalisieren(wahl.verfahren), stufe: regeln.ajiStufe(wahl.stufe),
@@ -609,8 +616,20 @@ class Hochrechner {
     const bildBreite = Number(bild.breite) || 3840;
     const bildHoehe = Number(bild.hoehe) || 2160;
     let ziel, namen, shaderDatei = "", verfahren;
+    /*
+     * Ohne libplacebo (eine Karte am Bildschirm, ohne Resizable BAR) gibt es
+     * kein Anime4K vom PC. Ist AnimeJaNai schon da und schnell genug, bekommt
+     * der Fernseher es als Ersatz - Performance mit dunklen Linien, die dem
+     * Anime4K-Bild am naechsten kommen. Geladen wird dafuer nichts (9.12.2026).
+     */
+    let ersatz = false;
+    if (w.verfahren !== "animejanai" && this.gpu.placebo === false) {
+      if (!this.aji && animejanaiVorhanden(path.join(this.ordner, "animejanai"))) await this.ajiVorbereiten();
+      ersatz = Boolean(this.aji && this.ajiStufeWaehlen("performance"));
+    }
     // Nur eine Stufe, die diese Karte sicher in Echtzeit schafft (ajiTempo).
-    const ajiStufe = w.verfahren === "animejanai" && this.aji ? this.ajiStufeWaehlen(w.stufe) : null;
+    const ajiStufe = w.verfahren === "animejanai" && this.aji ? this.ajiStufeWaehlen(w.stufe)
+      : ersatz ? this.ajiStufeWaehlen("performance") : null;
     if (ajiStufe) {
       const stufe = regeln.ANIMEJANAI.stufen[ajiStufe];
       const linien = w.linien;
@@ -622,7 +641,9 @@ class Hochrechner {
       verfahren = { art: "animejanai", stufe: ajiStufe, fps, zurueck: ziel.zurueck || 0, titel: namen[0], linien };
       ziel = { breite: ziel.breite, hoehe: ziel.hoehe };
     } else {
-      if (this.gpu.placebo === false) throw new Error(`Anime4K braucht Vulkan-Speicher, den ${this.gpu.name} gerade nicht hergibt`);
+      if (this.gpu.placebo === false) {
+        throw new Error(`Anime4K braucht Vulkan-Speicher, den ${this.gpu.name} gerade nicht hergibt - AnimeJaNai als Verfahren waehlen hilft`);
+      }
       ziel = regeln.zielGroesse(quelle.breite || 1920, quelle.hoehe || 1080, bildBreite, bildHoehe);
       namen = regeln.stufen(ziel.breite, ziel.hoehe, quelle.breite || ziel.breite, quelle.hoehe || ziel.hoehe);
       shaderDatei = path.join(this.shaderOrdner, `${namen.join("-")}.glsl`);
@@ -635,11 +656,12 @@ class Hochrechner {
     const ordner = path.join(this.ordner, "sitzungen", id);
     fs.mkdirSync(ordner, { recursive: true });
     const sitzung = { id, ordner, quelle, ziel, shaderDatei, verfahren, titel: String(titel || url).slice(0, 120),
-      lauf: null, zuletzt: Date.now() };
+      lauf: null, zuletzt: Date.now(), vorrat: vorrat === true };
     this.sitzungen.set(id, sitzung);
     this.laufStarten(sitzung, Math.max(0, Math.floor((Number(start) || 0) / regeln.STUECK_S)));
     sitzung.leerlauf = setInterval(() => {
-      if (Date.now() - sitzung.zuletzt > LEERLAUF_MS) this.sitzungBeenden(id);
+      // Vorgerechnete naechste Folge: bis zu fuenf Minuten ohne Abruf (Abspann, Countdown).
+      if (Date.now() - sitzung.zuletzt > (sitzung.vorrat ? 5 * 60 * 1000 : LEERLAUF_MS)) this.sitzungBeenden(id);
     }, 15000);
     this.log(`[ELFIX HOCHRECHNER] ${sitzung.titel}: ${quelle.hoster} ${quelle.breite}x${quelle.hoehe} -> ${ziel.breite}x${ziel.hoehe} (${namen.join(" + ")})`);
     return { id, playlist: `/s/${id}/index.m3u8`, dauer: quelle.dauer, ziel, quelle: { breite: quelle.breite, hoehe: quelle.hoehe },

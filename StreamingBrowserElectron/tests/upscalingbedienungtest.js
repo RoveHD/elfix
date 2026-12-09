@@ -37,7 +37,9 @@ const context = vm.createContext({
   spielerView: { webContents: { send: (...args) => sent.push(args), isDestroyed: () => false } },
   vomSpieler: event => event === sender,
   saveSettings: () => { saved++; }, meldeEinstellungen: () => { changes++; },
-  spielerRtxStop: () => { stops++; }, videoUpscalingStandSenden() {}
+  spielerRtxStop: () => { stops++; }, videoUpscalingStandSenden() {},
+  // AnimeJaNai im Player: hier aus, keine Sitzung (9.12.2026).
+  desktopAnimeJaNai: () => false, spielerHochrechner: null, spielerHochrechnerBeenden() {}
 });
 vm.runInContext(source.slice(helperStart, helperEnd) + "\n" + source.slice(start, end), context);
 for (const name of ["saveTasteCacheSoon", "metadatenSpeichernSoon"]) {

@@ -3257,7 +3257,11 @@ ipcMain.handle("settings:save", (_event, nextSettings) => {
     if (altesUpscaling !== `${settings.playback?.videoUpscaling}:${settings.playback?.videoUpscalingMethod}:${settings.playback?.videoUpscalingResolution}:${settings.playback?.rtxVideoLicense}`) {
       spielerRtxStop();
     }
-    if (!desktopAnimeJaNai()) spielerHochrechnerBeenden();
+    // Nicht sofort: der Player wechselt nahtlos und haelt den Strom noch kurz.
+    if (!desktopAnimeJaNai() && spielerHochrechner) {
+      const sitzung = spielerHochrechner;
+      setTimeout(() => { if (spielerHochrechner === sitzung && !desktopAnimeJaNai()) spielerHochrechnerBeenden(); }, 20000);
+    }
     spielerView.webContents.send("spieler:upscaling", spielerUpscalingAktiv(), spielerUpscalingVerfahren(), settings.playback?.videoUpscalingResolution);
     // Die naechste Folge steht schon fest - mit dem Filler-Schalter aendert
     // sie sich, und zwar fuer genau die Folge, die gerade laeuft.
@@ -8444,11 +8448,64 @@ function spielerHochrechnerBeenden() {
   if (vorher?.id) hochrechner?.sitzungBeenden(vorher.id);
 }
 
+/*
+ * Die naechste Folge vorrechnen (9.12.2026). Kurz vor Folgenende legt der
+ * Player sie beim Hochrechner an; startet sie, spielt AnimeJaNai ab der ersten
+ * Sekunde - ohne Anime4K-Zwischenstueck.
+ */
+let spielerVorrat = null;
+function spielerVorratBeenden() {
+  const vorher = spielerVorrat;
+  spielerVorrat = null;
+  vorher?.auftrag.then((a) => a?.id && hochrechner?.sitzungBeenden(a.id)).catch(() => {});
+}
+ipcMain.handle("spieler:hochrechner-vorrechnen", async (ereignis, id, bild = {}) => {
+  if (!vomSpieler(ereignis) || !spielerLauf || id !== spielerLauf.id) return { ok: false };
+  const url = spielerLauf.naechste?.url;
+  if (!url || !desktopAnimeJaNai() || spielerUpscalingVerfahren() !== "animejanai") return { ok: false };
+  if (spielerVorrat?.url === url) return { ok: true };
+  if (!hochrechner || hochrechner.status().zustand !== "bereit" || !hochrechner.aji
+    || !hochrechner.ajiStufeWaehlen(settings.hochrechner?.stufe)) return { ok: false };
+  spielerVorratBeenden();
+  const eintrag = (spielerLauf.hosterliste || []).find((h) => h.adresse === spielerLauf.link) || {};
+  const auftrag = hochrechner.sitzungAnlegen({ url, start: 0, vorrat: true,
+    bild: { breite: Number(bild.breite) || 3840, hoehe: Number(bild.hoehe) || 2160 },
+    fassung: String(eintrag.sprache || eintrag.spracheRoh || ""), titel: `${spielerLauf.titel || url} (naechste Folge)`,
+    wahl: { verfahren: "animejanai", stufe: settings.hochrechner?.stufe, linien: false } }).catch(() => null);
+  spielerVorrat = { url, auftrag };
+  return { ok: true };
+});
+/** Steht fuer genau diese Folge ein Vorrat ab dem Anfang? */
+ipcMain.handle("spieler:hochrechner-vorrat", async (ereignis, id) => {
+  if (!vomSpieler(ereignis) || !spielerLauf || id !== spielerLauf.id) return { bereit: false };
+  const vorrat = spielerVorrat;
+  if (!vorrat || vorrat.url !== spielerLauf.url || (Number(spielerLauf.startzeit) || 0) > 20) return { bereit: false };
+  const a = await vorrat.auftrag;
+  return { bereit: Boolean(a?.id && String(a.verfahren || "").startsWith("AnimeJaNai")) };
+});
+
 ipcMain.handle("spieler:hochrechner-quelle", async (ereignis, id, bild = {}) => {
   if (!vomSpieler(ereignis) || !spielerLauf || id !== spielerLauf.id) return { ok: false, grund: "alt" };
   if (!desktopAnimeJaNai() || spielerUpscalingVerfahren() !== "animejanai") return { ok: false, grund: "aus" };
   const lauf = spielerLauf;
   spielerHochrechnerBeenden();
+  // Vorgerechnet: dieselbe Sitzung weiterverwenden (der Hochrechner springt
+  // selbst, falls der Player woanders einsteigt).
+  if (spielerVorrat?.url === lauf.url) {
+    const vorrat = spielerVorrat;
+    spielerVorrat = null;
+    const a = await vorrat.auftrag;
+    if (a?.id && String(a.verfahren || "").startsWith("AnimeJaNai") && spielerLauf === lauf) {
+      spielerHochrechner = { id: a.id, lauf };
+      const linienVorrat = settings.hochrechner?.linien !== false;
+      return { ok: true, adresse: `http://127.0.0.1:${hochrechnerRegeln.PORT}${a.playlist}`, quelle: a.quelle, ziel: a.ziel,
+        linien: linienVorrat, stueck: hochrechnerRegeln.STUECK_S, vorgerechnet: true,
+        verfahren: linienVorrat ? `${a.verfahren} + dunkle Linien` : a.verfahren };
+    }
+    if (a?.id) hochrechner?.sitzungBeenden(a.id);
+  } else if (spielerVorrat) {
+    spielerVorratBeenden();
+  }
   await syncHochrechner();
   if (!hochrechner || hochrechner.status().zustand !== "bereit") {
     return { ok: false, grund: hochrechner?.status().grund || "Hochrechner nicht bereit" };
@@ -11968,6 +12025,12 @@ ipcMain.handle("spieler:upscaling-setzen", (ereignis, id, an, aufloesung) => {
   settings.playback = { ...(settings.playback || {}), videoUpscaling: an, videoUpscalingGewaehlt: true, videoUpscalingResolution: aufloesung };
   saveSettings();
   if (!an || zielGeaendert) spielerRtxStop();
+  // AnimeJaNai aus: das Ueberbild des Players haelt den Strom noch ein paar
+  // Sekunden (nahtloser Wechsel), danach soll der Hochrechner nicht weiterrechnen.
+  if (!desktopAnimeJaNai() && spielerHochrechner) {
+    const sitzung = spielerHochrechner;
+    setTimeout(() => { if (spielerHochrechner === sitzung && !desktopAnimeJaNai()) spielerHochrechnerBeenden(); }, 20000);
+  }
   spielerUpscalingStatus = null;
   meldeEinstellungen();
   spielerView.webContents.send("spieler:upscaling", spielerUpscalingAktiv(), spielerUpscalingVerfahren(), aufloesung);
@@ -12679,6 +12742,7 @@ function direktSpielerSchliessen(grund = "") {
   videoUpscalingStandSenden();
   spielerRtxStop();
   spielerHochrechnerBeenden();
+  spielerVorratBeenden();
   // Auch der Takt: sonst traegt die naechste Runde noch die Stelle der letzten
   // Folge, bis der erste neue Takt kommt.
   spielerTakt = { stelle: 0, laeuft: false, puffert: false, at: 0 };

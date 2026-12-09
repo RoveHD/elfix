@@ -365,6 +365,9 @@ final class DirektSpieler {
     private boolean challengeSollSpielen;
     private JSONObject introMarke;
     private double introZiel;
+    /** Laeuft gerade eine Frage an den Kern, ob der Intro-Knopf stehen soll? */
+    private boolean introFrageLaeuft;
+    private long introFrageSeit;
     /** Das gerade sichtbare Ziel kam aus der externen Segmentquelle. */
     private boolean introExtern;
     /** Der naechste seek ist ein externer Knopf und wird nie gelernt. */
@@ -1575,9 +1578,18 @@ final class DirektSpieler {
         // Nicht wegnehmen, solange jemand etwas davon braucht: ein gefasster
         // Regler, eine offene Blende, ein stehender Kasten - und nichts
         // wegnehmen, solange das Bild ohnehin steht.
-        if (geschlossen || reglerGefasst || blende.getVisibility() == View.VISIBLE) return;
-        if (kasten.getVisibility() == View.VISIBLE) return;
-        if (player == null || !player.isPlaying()) return;
+        if (geschlossen) return;
+        // Spaeter noch einmal versuchen statt aufzugeben (9.12.2026): fiel der
+        // Zeitpunkt in einen Puffer (etwa beim Start des Stroms vom PC), blieb
+        // die Leiste bisher bis zum naechsten Tastendruck stehen.
+        if (reglerGefasst || blende.getVisibility() == View.VISIBLE
+            || kasten.getVisibility() == View.VISIBLE || player == null || !player.isPlaying()) {
+            if (schichtenAn) {
+                handler.removeCallbacks(verbergen);
+                handler.postDelayed(verbergen, RUHE_MS);
+            }
+            return;
+        }
         schichtenSetzen(false);
     }
 
@@ -2353,8 +2365,24 @@ final class DirektSpieler {
         return new DefaultLoadControl.Builder()
             .setBufferDurationsMs(30_000, 60_000, 1_500, 3_000)
             .setBackBuffer(30_000, true)
-            .setPrioritizeTimeOverSizeThresholds(true)
+            .setTargetBufferBytes(pufferBytes(Runtime.getRuntime().maxMemory()))
+            .setPrioritizeTimeOverSizeThresholds(false)
             .build();
+    }
+
+    /**
+     * Hoechstens gut ein Drittel des Speichers fuer den Puffer (9.12.2026).
+     *
+     * <p>ExoPlayer haelt den Puffer im Java-Speicher. Mit Vorrang der Zeit
+     * waren das beim 4K-Strom vom PC (15 MBit/s) 90 Sekunden mal 15 MBit, rund
+     * 170 MB - auf dem Fire TV Stick bei 192 MB Grenze. Schon 1,6 MB fuer die
+     * Statistik liessen ELFIX dann abstuerzen (OutOfMemoryError, Logcat).
+     * Gewoehnliche Quellen (2-5 MBit/s) erreichen die Grenze nicht: fuer sie
+     * bleibt es bei 60 s voraus und 30 s zurueck.
+     */
+    static int pufferBytes(long maxSpeicher) {
+        long anteil = (long) (Math.max(64L * 1024 * 1024, maxSpeicher) * 0.35);
+        return (int) Math.max(16L * 1024 * 1024, Math.min(anteil, 160L * 1024 * 1024));
     }
 
     void quelle(String url, String typ, Map<String, String> kopfzeilen, double start) {
@@ -3225,18 +3253,27 @@ final class DirektSpieler {
             });
         }
         if (introMarke == null) { introVerbergen(); return; }
+        // Hoechstens eine Frage zugleich (9.12.2026). Viermal je Sekunde gefragt,
+        // stauten sich die Antworten auf dem Stick; jede kam mehr als eine
+        // Sekunde spaet, wurde verworfen - und "Intro ueberspringen" blieb stehen.
+        // Eine verlorene Antwort (Kern neu gestartet) sperrt nicht fuer immer.
+        if (introFrageLaeuft && SystemClock.uptimeMillis() - introFrageSeit < 3000) return;
+        introFrageLaeuft = true;
+        introFrageSeit = SystemClock.uptimeMillis();
         ExoPlayer lauf = player;
         final long quelle = skipQuellenFolge;
         final double markenStelle = position();
         kern.rufe("direkt-android.intro", Kern.args(introMarke, markenStelle), (wert, fehler) -> {
+            introFrageLaeuft = false;
             if (geschlossen || player != lauf || quelle != skipQuellenFolge || introExtern
-                || (skipSegmenteEingeschaltet() && skipHatIntroBeleg)
-                || Math.abs(position() - markenStelle) > 1) return;
+                || (skipSegmenteEingeschaltet() && skipHatIntroBeleg)) return;
             try {
                 JSONObject stand = new JSONObject(wert);
+                // Verbergen gilt immer, auch verspaetet; Zeigen nur zur Stelle von eben.
+                if (!stand.optBoolean("sichtbar")) { introVerbergen(); return; }
+                if (Math.abs(position() - markenStelle) > 1) return;
                 introZiel = stand.optDouble("ziel");
-                if (stand.optBoolean("sichtbar")) introZeigen("Intro überspringen");
-                else introVerbergen();
+                introZeigen("Intro überspringen");
             } catch (Exception ignoriert) { }
         });
     }

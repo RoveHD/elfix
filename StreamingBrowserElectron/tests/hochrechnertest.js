@@ -210,7 +210,7 @@ pruefe("Dienst: AnimeJaNai mit Pruefsumme, Probelauf und Rueckfall auf Anime4K",
 }
 pruefe("Ohne Vulkan-Speicher startet der Hochrechner trotzdem (nur ohne Anime4K)",
   dienst.includes("placebo: false") && dienst.includes("return ohnePlacebo;")
-  && dienst.includes("if (this.gpu.placebo === false) throw new Error"));
+  && /if \(this\.gpu\.placebo === false\) \{\s*throw new Error/.test(dienst));
 // AnimeJaNai im eigenen Player: lokaler Ausweis nur ueber die Schleife,
 // Firewall nur fuer den Fernseher, Sitzung endet mit der Folge.
 pruefe("Lokaler Ausweis gilt nur von 127.0.0.1/::1",
@@ -228,9 +228,47 @@ pruefe("Player: Hochrechner-Strom ohne Anker ab der Stelle, sonst Anime4K",
   && /function hochrechnerRueckfall\(grund\) \{\s*hochrechnerSoll = false;\s*linienFilter\?\.setzeAktiv\(false\);\s*auftrag\.videoUpscalingMethod = "anime4k";/.test(spielerSkript));
 // Aus/An mitten in der Folge (8.12.2026 gemessen: zwei Sitzungen, 25 s bis zum Bild).
 pruefe("Player: ein Hochrechner-Start je Umschalten, ab der aktuellen Stelle, Linien auf der eigenen Karte",
-  spielerSkript.includes("willStrom !== hochrechnerSoll") && spielerSkript.includes("hoehe, ab: Number(auftrag.startzeit) || 0")
+  spielerSkript.includes("willStrom !== hochrechnerSoll") && spielerSkript.includes("{ breite: Math.round(hoehe * 16 / 9), hoehe, ab }")
+  && spielerSkript.includes("hochrechnerFragen(Number(auftrag.startzeit) || 0)")
   && spielerSkript.includes("linienFilter?.setzeAktiv(antwort.linien === true)")
   && main.includes("const ab = Number.isFinite(Number(bild.ab))") && main.includes("stufe: settings.hochrechner?.stufe, linien: false }"));
+// Nahtlos (9.12.2026): vorher 10-15 s Standbild beim Start, 5 s Ladekreis beim Aus.
+// Gemessen danach: erstes Bild 4,4 s, Wechsel ohne Stand, Sprung oder Ladekreis.
+pruefe("Player: AnimeJaNai startet hinter dem Original mit Anime4K und uebernimmt per Ueberbild",
+  /originalMitAnime4k\(\);\s*hochrechnerNachziehen\(\);/.test(spielerSkript)
+  && spielerSkript.includes("function ueberVorbereiten(adresse, ab)") && spielerSkript.includes("function ueberEinblendenBei(ziel)")
+  && spielerSkript.includes("starten({ ...neuerAuftrag, startzeit: ziel, vorladen: true, uebergang: true, gelaufenBisher: gelaufen })")
+  && spielerSkript.includes("if (!vorrat?.bereit && !inRunde && bruecke.hochrechnerQuelle) {"));
+pruefe("Player: Uebergangsdaten gelten nur fuer einen Start, Ton durch die Ton-Kette, kein Ladekreis ueber dem Ueberbild",
+  spielerSkript.includes("delete auftrag.hochrechnerFertig;") && spielerSkript.includes("startUebergang = { fertig: neuerAuftrag?.hochrechnerFertig || null")
+  && spielerSkript.includes("tonKette.kontext.createMediaElementSource(video)") && spielerSkript.includes("|| Boolean(ueber?.sichtbar);")
+  && main.includes("haelt den Strom noch kurz") && main.includes("danach soll der Hochrechner nicht weiterrechnen"));
+// Fortschritt (9.12.2026): "0 s von 1430 s" vor dem Anspringen der Startstelle
+// wurde fuer dieselbe Folge gespeichert (28-mal im Protokoll).
+pruefe("Player: keine Standmeldung vor der Startstelle, geschaute Zeit uebersteht den Quellwechsel",
+  spielerSkript.includes("if (!standBereit && !bild.ended && (Number(bild.currentTime) || 0) < 1 && Number(auftrag?.startzeit) > 5) return;")
+  && /if \(meineQuellenGeneration !== quellenGeneration\) return;\s*standBereit = true;/.test(spielerSkript)
+  && spielerSkript.includes("gelaufen = Number(neuerAuftrag?.gelaufenBisher) || 0;"));
+// Naechste Folge vorrechnen (9.12.2026): gemessen erstes Bild nach 1,0 s, gleich AnimeJaNai.
+pruefe("Vorrat: zwei Minuten vor Schluss angelegt, beim Start uebernommen, lebt 5 min ohne Abruf",
+  spielerSkript.includes("dauer - (Number(bild.currentTime) || 0) > 120) return;")
+  && spielerSkript.includes("bruecke.hochrechnerVorrat(id)") && main.includes('ipcMain.handle("spieler:hochrechner-vorrechnen"')
+  && main.includes("if (spielerVorrat?.url === lauf.url) {") && /spielerHochrechnerBeenden\(\);\s*spielerVorratBeenden\(\);/.test(main)
+  && dienst.includes("sitzung.vorrat ? 5 * 60 * 1000 : LEERLAUF_MS"));
+pruefe("Player: Nachgereichtes (naechste Folge, Titel, Marke) steht auch im Auftrag",
+  spielerSkript.includes("if (auftrag) { auftrag.naechste = wert || null; auftrag.folgentitel = folgentitel || \"\"; }")
+  && spielerSkript.includes("if (auftrag) auftrag.marke = marke;"));
+// Watchparty: beim Folgenwechsel wartet das Relay bis zu 90 s auf alle - der Vorrat
+// macht den AnimeJaNai-Teilnehmer so schnell bereit wie die anderen.
+pruefe("Runde: der Vorrat gilt auch dort, ein Quellwechsel mitten in der Runde nicht",
+  spielerSkript.includes("const vorrat = bruecke.hochrechnerVorrat ? await bruecke.hochrechnerVorrat(id)")
+  && spielerSkript.includes("if (!vorrat?.bereit && !inRunde && bruecke.hochrechnerQuelle) {")
+  && spielerSkript.includes("return !inRunde && (!Number.isFinite(dauer)"));
+// Eine Karte ohne Resizable BAR: kein Anime4K vom PC -> AnimeJaNai Performance, ohne Download.
+pruefe("Fernseher ohne libplacebo: AnimeJaNai Performance als Ersatz, nur wenn schon geladen",
+  dienst.includes('if (w.verfahren !== "animejanai" && this.gpu.placebo === false) {')
+  && dienst.includes('if (!this.aji && animejanaiVorhanden(path.join(this.ordner, "animejanai"))) await this.ajiVorbereiten();')
+  && dienst.includes(': ersatz ? this.ajiStufeWaehlen("performance") : null;'));
 pruefe("Einstellung: Verfahren und Stufe ueberstehen das Speichern",
   /verfahren: quelle\.verfahren === "animejanai" \? "animejanai" : "anime4k"/.test(main)
   && /ipcMain\.handle\("hochrechner:verfahren"/.test(main));

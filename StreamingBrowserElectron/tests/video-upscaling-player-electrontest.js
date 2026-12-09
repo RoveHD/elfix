@@ -111,9 +111,13 @@ app.whenReady().then(async () => {
   await until(() => statuses.at(-1)?.zustand === "aktiv");
   await js("document.querySelector('#upscalingZiel .wahlKnopf').click()");
   await js("document.querySelector('#upscalingZiel .wahlMenue button:last-child').click()");
-  await until(() => statuses.at(-1)?.ausgang?.breite === 3840);
-  assert.equal(await js("document.querySelector('#upscalingHinweis').textContent"), "FSR 1 · 160 × 90 → 3840 × 2160");
-  assert.deepEqual(await js("[document.querySelector('#fsrBild').width,document.querySelector('#fsrBild').height]"), [3840, 2160]);
+  // 4K gewaehlt, der Testbildschirm hat aber weniger: es bleibt bei 1440p (9.12.2026,
+  // "bei 4K soll nur 1440p genutzt werden, wenn der Monitor nur 1440p hat").
+  await until(() => toggles.length === 4);
+  await js("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
+  assert.equal(statuses.at(-1)?.ausgang?.breite, 2560);
+  assert.equal(await js("document.querySelector('#upscalingHinweis').textContent"), "FSR 1 · 160 × 90 → 2560 × 1440");
+  assert.deepEqual(await js("[document.querySelector('#fsrBild').width,document.querySelector('#fsrBild').height]"), [2560, 1440]);
   assert.deepEqual(toggles, [[true,"auto"], [false,"auto"], [true,"auto"], [true,2160]]);
   assert.deepEqual(await js("({source:bild.currentSrc,paused:bild.paused,events:window.unwanted})"),
     { source: before.source, paused: false, events: [] }, "Toggling preserves decoder, source, position and playback");
@@ -121,7 +125,7 @@ app.whenReady().then(async () => {
   await js("bild.pause()");
   window.setContentSize(960, 600);
   await js("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
-  assert.equal(await js("document.querySelector('#upscalingHinweis').textContent"), "FSR 1 · 160 × 90 → 3840 × 2160");
+  assert.equal(await js("document.querySelector('#upscalingHinweis').textContent"), "FSR 1 · 160 × 90 → 2560 × 1440");
   assert.equal(await js("getComputedStyle(document.querySelector('#fsrBild')).objectFit"), "contain");
   assert.equal(await js("bild.paused"), true);
   if (process.env.ELFIX_TEST_SCREENSHOT) {
