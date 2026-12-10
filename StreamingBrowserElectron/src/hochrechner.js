@@ -117,9 +117,10 @@ function attribute(zeile) {
 }
 
 /** Die beste Variante einer Master-Liste: groesste Hoehe, dann Bitrate. */
-function besteVariante(text, basis) {
+function besteVariante(text, basis, fassung = "") {
   const zeilen = String(text).split(/\r?\n/);
   let beste = null;
+  let audiogruppe = "";
   for (let i = 0; i < zeilen.length; i++) {
     if (!zeilen[i].startsWith("#EXT-X-STREAM-INF:")) continue;
     const werte = attribute(zeilen[i].slice(18));
@@ -129,9 +130,36 @@ function besteVariante(text, basis) {
     const kandidat = { adresse: new URL(adresse, basis).href, breite: breite || 0, hoehe: hoehe || 0,
       bandbreite: Number(werte.BANDWIDTH) || 0 };
     if (!beste || kandidat.hoehe > beste.hoehe
-      || (kandidat.hoehe === beste.hoehe && kandidat.bandbreite > beste.bandbreite)) beste = kandidat;
+      || (kandidat.hoehe === beste.hoehe && kandidat.bandbreite > beste.bandbreite)) {
+      beste = kandidat;
+      audiogruppe = werte.AUDIO || "";
+    }
   }
+  if (!audiogruppe) return beste;
+  const spuren = zeilen.filter((z) => z.startsWith("#EXT-X-MEDIA:"))
+    .map((z) => attribute(z.slice(13)))
+    .filter((spur) => spur.TYPE === "AUDIO" && spur["GROUP-ID"] === audiogruppe);
+  const sprache = String(fassung).split(",")[0].trim();
+  const kuerzel = /^de(?:$|[-\s])|deutsch|german/i.test(sprache) ? /^(de|deu|ger)$/i
+    : /^ja(?:$|[-\s])|japan/i.test(sprache) ? /^(ja|jpn)$/i
+    : /^en(?:$|[-\s])|engl/i.test(sprache) ? /^(en|eng)$/i : null;
+  const ton = (kuerzel && spuren.find((spur) => kuerzel.test(String(spur.LANGUAGE || "").split("-")[0])))
+    || spuren.find((spur) => spur.DEFAULT === "YES") || spuren[0];
+  if (ton?.URI) beste.tonAdresse = new URL(ton.URI, basis).href;
   return beste;
+}
+
+/** Die gewaehlte Bildvariante und ihre Tonspur als ein FFmpeg-Eingang. */
+function masterMitTon(variante) {
+  const adresse = (wert) => {
+    const url = new URL(wert);
+    if (!/^https?:$/.test(url.protocol)) throw new Error("Ungültige Adresse in der HLS-Quelle");
+    return url.href.replace(/"/g, "%22");
+  };
+  return ["#EXTM3U",
+    `#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="ton",NAME="Ton",DEFAULT=YES,AUTOSELECT=YES,URI="${adresse(variante.tonAdresse)}"`,
+    `#EXT-X-STREAM-INF:BANDWIDTH=${Math.max(1, Math.floor(variante.bandbreite || 1))},AUDIO="ton"`,
+    adresse(variante.adresse), ""].join("\n");
 }
 
 /** Laufzeit einer Medienliste: die Summe ihrer #EXTINF. */
@@ -580,7 +608,7 @@ function hosterWaehlen(liste, fassung = "") {
 module.exports = {
   STUECK_S, PORT, SUCH_PORT, SUCH_FRAGE, NEUSTART_AB,
   shaderStufen, stufen, glsl, zielGroesse,
-  besteVariante, laufzeit, playlist, ffmpegArgumente, encoderArgumente, hersteller, ENCODER_JE_HERSTELLER,
+  besteVariante, masterMitTon, laufzeit, playlist, ffmpegArgumente, encoderArgumente, hersteller, ENCODER_JE_HERSTELLER,
   zugangPruefen, istHeimnetz, suchAntwort,
   hosterAusSeite, hosterWaehlen,
   ANIMEJANAI, REALESRGAN, VERFAHREN, verfahrenNormalisieren, ajiStufe, esrganModell, ajiSlot, esrganZiel, ajiKonfiguration, bildrate, ajiZiel, ajiArgumente, abdunkelnGlsl, linienFilter

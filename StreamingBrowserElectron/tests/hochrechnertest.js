@@ -42,6 +42,21 @@ const master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=640x480\n
   + "#EXT-X-STREAM-INF:BANDWIDTH=4000000,RESOLUTION=1440x1080\nh.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=960x720\nn.m3u8\n";
 const v = r.besteVariante(master, "https://cdn.example/x/master.m3u8?t=1");
 pruefe("Beste Variante ist die groesste", v.adresse === "https://cdn.example/x/h.m3u8" && v.hoehe === 1080);
+const split = `#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="ton",NAME="English",LANGUAGE="en",DEFAULT=YES,URI="en/playlist.m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="ton",NAME="Deutsch",LANGUAGE="de-DE",URI="de/playlist.m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="anderes",NAME="Andere Gruppe",LANGUAGE="de",URI="falsch.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=4000000,RESOLUTION=1920x1080,AUDIO="ton"
+video/playlist.m3u8`;
+const splitBasis = "https://cdn.example/x/master.m3u8";
+const splitDeutsch = r.besteVariante(split, splitBasis, "Deutsch");
+const masterFFmpeg = r.masterMitTon(splitDeutsch);
+pruefe("Separater HLS-Ton: passende Gruppe und Fassung bleiben mit der Bildvariante verbunden",
+  splitDeutsch.tonAdresse === "https://cdn.example/x/de/playlist.m3u8"
+  && masterFFmpeg.includes('URI="https://cdn.example/x/de/playlist.m3u8"')
+  && masterFFmpeg.includes("https://cdn.example/x/video/playlist.m3u8\n")
+  && r.besteVariante(split, splitBasis).tonAdresse === "https://cdn.example/x/en/playlist.m3u8"
+  && !v.tonAdresse);
 pruefe("Laufzeit aus #EXTINF", r.laufzeit("#EXTINF:6.0,\na\n#EXTINF:5.5,\nb\n") === 11.5);
 const liste = r.playlist(10);
 pruefe("VOD-Liste mit festen 4-s-Stuecken und Rest",
@@ -232,7 +247,8 @@ pruefe("Player-Strom: eigene Wahl je Sitzung, Ausweis nur fuer 127.0.0.1, Ende m
 const spielerSkript = fs.readFileSync(path.join(__dirname, "../src/renderer/spieler.js"), "utf8");
 pruefe("Player: Hochrechner-Strom ohne Anker ab der Stelle, sonst Anime4K",
   /if \(absolut\) \{\s*tonspurWaehlen\(instanz, fassungWahl\.value\);\s*anker\.beenden\(true\);/.test(spielerSkript)
-  && /function hochrechnerRueckfall\(grund\) \{\s*hochrechnerSoll = false;\s*linienFilter\?\.setzeAktiv\(false\);[^}]*auftrag\.videoUpscalingMethod = ersatz;/.test(spielerSkript)
+  && spielerSkript.includes("const ersatz = hochrechnerErsatz(auftrag.videoUpscalingMethod);")
+  && spielerSkript.includes("auftrag.videoUpscalingMethod = ersatz;")
   // AnimeJaNai faellt auf Anime4K zurueck, Real-ESRGAN auf die Automatik des Hauptprozesses.
   && spielerSkript.includes('? upscalingVerfahren(auftrag?.videoUpscalingErsatz) : "anime4k");'));
 // Aus/An mitten in der Folge (8.12.2026 gemessen: zwei Sitzungen, 25 s bis zum Bild).
@@ -256,7 +272,7 @@ pruefe("Player: Start wartet auf AnimeJaNai, Umschalten mitten in der Folge per 
 pruefe("Uebergang: ueberblendet, Linien schon auf dem Ueberbild, rueckt in derselben Sitzung nach",
   spielerSkript.includes("huelle.style.transition = `opacity ${UEBERGANG_BLENDE_MS}ms ease`;")
   && spielerSkript.includes('window.ElfixSpielerFsr.erstellen({ video, canvas: leinwand, verfahren: "linien" })')
-  && spielerSkript.includes("const neu = Math.ceil((t + 3) / 4) * 4 + 0.3;")
+  && spielerSkript.includes("const neu = gepuffert ? nah : Math.ceil((t + 3) / 4) * 4 + 0.3;")
   && spielerSkript.includes("const warten = letzterNachzug + UEBERGANG_NEU_FRIST_MS - Date.now();")
   && main.includes('ipcMain.on("spieler:hinweis"'));
 pruefe("Zielaufloesung: Automatisch folgt dem Monitor, ausdruecklich 4K bleibt 4K (SSAA)",
@@ -326,10 +342,10 @@ pruefe("Einstellung: Verfahren und Stufe ueberstehen das Speichern",
   pruefe("Real-ESRGAN im Dienst: laedt nur Fehlendes, prueft vor jeder Sitzung, ohne Modell keine Sitzung",
     dienst.includes("async function realesrganBereitstellen(aji,") && dienst.includes("if (fs.existsSync(ziel)) continue;")
     && dienst.includes("if (this.esrgan && this.aji && realesrganVorhanden(this.aji.ordner)) return Promise.resolve(this.esrgan);")
-    && dienst.includes('if (!esrganWahl) throw new Error(this.esrganGrund || this.esrganTempoGrund(w.stufe) || "Real-ESRGAN nicht bereit");')
+    && dienst.includes('if (!esrganWahl) throw new Error(this.esrganGrund || this.esrganTempoGrund(w.stufe, w.ohneModellwechsel) || "Real-ESRGAN nicht bereit");')
     && dienst.includes('if (!kurz.ok || !lang.ok || /no chain active/.test(lang.text)) { tempo[name] = 0; continue; }'));
   pruefe("Real-ESRGAN im Player: Anime-Modell bei Anime, sonst Allgemein; Linien nur bei AnimeJaNai",
-    main.includes('return { verfahren: "realesrgan", stufe: spielerUpscalingAnimation() ? "anime" : "allgemein", linien: false };')
+    main.includes('return { verfahren: "realesrgan", stufe: spielerUpscalingAnimation() ? "anime" : "allgemein", linien: false,')
     && main.includes('const linienErlaubt = wahl.verfahren === "animejanai" && settings.hochrechner?.linien !== false;')
     && main.includes('if (methode === "realesrgan") return "realesrgan";')
     && main.includes('const SPIELER_UPSCALING_METHODEN = ["auto", "animejanai", "realesrgan", "anime4k", "fsr1", "rtx"];')

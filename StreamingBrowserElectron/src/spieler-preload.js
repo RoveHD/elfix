@@ -104,6 +104,7 @@ contextBridge.exposeInMainWorld("elfixSpieler", {
   hochrechnerQuelle: (id, bild) => ipcRenderer.invoke("spieler:hochrechner-quelle", id, bild),
   hochrechnerVorrechnen: (id, bild) => ipcRenderer.invoke("spieler:hochrechner-vorrechnen", id, bild),
   hochrechnerVorrat: (id) => ipcRenderer.invoke("spieler:hochrechner-vorrat", id),
+  hochrechnerFortschritt: (id) => ipcRenderer.invoke("spieler:hochrechner-fortschritt", id),
   hinweis: (text) => ipcRenderer.send("spieler:hinweis", String(text || "")),
   /** Gezeigte und verworfene Bilder, Vorrat - nur fuers Protokoll. */
   messung: (text) => ipcRenderer.send("spieler:messung", String(text || "")),

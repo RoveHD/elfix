@@ -8348,7 +8348,7 @@ function hochrechnerMelden(text = "") {
 // 10.12.2026 auch Real-ESRGAN). Der Name bleibt der alte.
 const SPIELER_HOCHRECHNER_METHODEN = ["animejanai", "realesrgan"];
 function desktopAnimeJaNai() {
-  return settings.playback?.videoUpscaling === true && SPIELER_HOCHRECHNER_METHODEN.includes(settings.playback?.videoUpscalingMethod);
+  return settings.playback?.videoUpscaling === true && SPIELER_HOCHRECHNER_METHODEN.includes(spielerUpscalingVerfahren());
 }
 
 /*
@@ -8357,7 +8357,8 @@ function desktopAnimeJaNai() {
  */
 function spielerHochrechnerWahl() {
   if (spielerUpscalingVerfahren() === "realesrgan") {
-    return { verfahren: "realesrgan", stufe: spielerUpscalingAnimation() ? "anime" : "allgemein", linien: false };
+    return { verfahren: "realesrgan", stufe: spielerUpscalingAnimation() ? "anime" : "allgemein", linien: false,
+      ohneModellwechsel: settings.playback?.videoUpscalingMethod === "auto" };
   }
   return { verfahren: "animejanai", stufe: settings.hochrechner?.stufe, linien: false };
 }
@@ -8369,15 +8370,14 @@ function spielerHochrechnerName(wahl = spielerHochrechnerWahl()) {
 function spielerHochrechnerZuLangsam(wahl = spielerHochrechnerWahl()) {
   if (!hochrechner) return "";
   if (wahl.verfahren === "realesrgan") {
-    return hochrechner.esrgan && !hochrechner.esrganModellWaehlen(wahl.stufe)
-      ? (hochrechner.esrganTempoGrund(wahl.stufe) || "Real-ESRGAN zu langsam") : "";
+    return hochrechner.esrgan && !hochrechner.esrganModellWaehlen(wahl.stufe, wahl.ohneModellwechsel)
+      ? (hochrechner.esrganTempoGrund(wahl.stufe, wahl.ohneModellwechsel) || "Real-ESRGAN zu langsam") : "";
   }
   return hochrechner.aji && !hochrechner.ajiStufeWaehlen(wahl.stufe)
     ? (hochrechner.ajiTempoGrund(wahl.stufe) || "AnimeJaNai zu langsam") : "";
 }
 /*
- * Womit der Player selbst rechnet, wenn der Hochrechner absagt: dasselbe wie
- * "Automatisch" - Anime4K bei Anime, sonst RTX Video oder FSR 1.
+ * Womit der Player selbst rechnet, wenn der Hochrechner absagt.
  */
 function spielerUpscalingErsatz() {
   if (spielerUpscalingAnimation()) return "anime4k";
@@ -8402,7 +8402,7 @@ function syncHochrechner() {
     hochrechner.programm = fernseher && app.isPackaged ? process.execPath : "";
     if (desktopAnimeJaNai()) {
       // Im Hintergrund vorbereiten, damit die erste Folge nicht auf den Download wartet.
-      const esrgan = settings.playback?.videoUpscalingMethod === "realesrgan";
+      const esrgan = spielerUpscalingVerfahren() === "realesrgan";
       hochrechnerLauf.then(() => hochrechner?.status().zustand === "bereit"
         && (esrgan ? hochrechner.esrganVorbereiten((text) => hochrechnerMelden(text))
           : hochrechner.ajiVorbereiten((text) => hochrechnerMelden(text))).then(() => hochrechnerMelden())).catch(() => {});
@@ -8526,10 +8526,17 @@ ipcMain.handle("spieler:hochrechner-vorrat", async (ereignis, id) => {
   return { bereit: Boolean(a?.id && String(a.verfahren || "").startsWith(spielerHochrechnerName())) };
 });
 
+ipcMain.handle("spieler:hochrechner-fortschritt", (ereignis, id) => {
+  if (!vomSpieler(ereignis) || !spielerLauf || spielerLauf.id !== id || spielerHochrechner?.lauf !== spielerLauf) return null;
+  return hochrechner?.rechenFortschritt(spielerHochrechner.id) || null;
+});
+
 ipcMain.handle("spieler:hochrechner-quelle", async (ereignis, id, bild = {}) => {
   if (!vomSpieler(ereignis) || !spielerLauf || id !== spielerLauf.id) return { ok: false, grund: "alt" };
   if (!desktopAnimeJaNai() || !SPIELER_HOCHRECHNER_METHODEN.includes(spielerUpscalingVerfahren())) return { ok: false, grund: "aus" };
   const lauf = spielerLauf;
+  const anfrage = lauf.hochrechnerAnfrage = {};
+  const aktuell = () => spielerLauf === lauf && lauf.hochrechnerAnfrage === anfrage;
   const wahl = spielerHochrechnerWahl();
   const name = spielerHochrechnerName(wahl);
   // Die dunklen Linien gehoeren zu AnimeJaNai (Anime), nicht zu Real-ESRGAN.
@@ -8541,7 +8548,7 @@ ipcMain.handle("spieler:hochrechner-quelle", async (ereignis, id, bild = {}) => 
     const vorrat = spielerVorrat;
     spielerVorrat = null;
     const a = await vorrat.auftrag;
-    if (a?.id && String(a.verfahren || "").startsWith(name) && spielerLauf === lauf) {
+    if (a?.id && String(a.verfahren || "").startsWith(name) && aktuell()) {
       spielerHochrechner = { id: a.id, lauf };
       const linienVorrat = linienErlaubt;
       return { ok: true, adresse: `http://127.0.0.1:${hochrechnerRegeln.PORT}${a.playlist}`, quelle: a.quelle, ziel: a.ziel,
@@ -8553,6 +8560,7 @@ ipcMain.handle("spieler:hochrechner-quelle", async (ereignis, id, bild = {}) => 
     spielerVorratBeenden();
   }
   await syncHochrechner();
+  if (!aktuell()) return { ok: false, grund: "alt" };
   if (!hochrechner || hochrechner.status().zustand !== "bereit") {
     return { ok: false, grund: hochrechner?.status().grund || "Hochrechner nicht bereit" };
   }
@@ -8580,9 +8588,9 @@ ipcMain.handle("spieler:hochrechner-quelle", async (ereignis, id, bild = {}) => 
   }
   if (antwort.fehler) return { ok: false, grund: antwort.fehler };
   // Ohne das bestellte Verfahren (Karte, Download) rechnet der Player selbst.
-  if (!String(antwort.verfahren || "").startsWith(name) || spielerLauf !== lauf) {
+  if (!String(antwort.verfahren || "").startsWith(name) || !aktuell()) {
     hochrechner.sitzungBeenden(antwort.id);
-    return { ok: false, grund: spielerLauf !== lauf ? "alt"
+    return { ok: false, grund: !aktuell() ? "alt"
       : (hochrechner.status().verfahrenGrund || (wahl.verfahren === "realesrgan" ? hochrechner.esrganGrund : hochrechner.ajiGrund) || `${name} nicht bereit`) };
   }
   spielerHochrechner = { id: antwort.id, lauf };
@@ -11886,8 +11894,7 @@ function spielerUpscalingVerfahren() {
   // Real-ESRGAN rechnet alles, Anime wie Serien und Filme (statt RTX Video).
   if (methode === "realesrgan") return "realesrgan";
   if (methode !== "auto") return methode === "rtx" || methode === "anime4k" ? methode : "fsr1";
-  if (spielerUpscalingAnimation()) return "anime4k";
-  return settings.playback?.rtxVideoLicense === "2024-02-23" ? "rtx" : "fsr1";
+  return spielerUpscalingAnimation() ? "animejanai" : "realesrgan";
 }
 function spielerUpscalingAktiv() {
   return settings.playback?.videoUpscaling === true && (spielerUpscalingVerfahren() !== "rtx"
@@ -11931,8 +11938,10 @@ ipcMain.on("spieler:rtx-stop", (ereignis, id) => {
   if (vomSpieler(ereignis) && spielerLauf && id === spielerLauf.id) spielerRtxStop();
 });
 ipcMain.handle("spieler:rtx-bild", async (ereignis, id, bild) => {
+  const methode = spielerUpscalingVerfahren();
+  const rtxErsatz = methode === "realesrgan" && spielerUpscalingErsatz() === "rtx";
   if (!vomSpieler(ereignis) || !spielerLauf || id !== spielerLauf.id || !spielerUpscalingAktiv()
-    || spielerUpscalingVerfahren() !== "rtx" || !spielerView) return { ok: false, grund: "rtx-inaktiv" };
+    || (methode !== "rtx" && !rtxErsatz) || !spielerView) return { ok: false, grund: "rtx-inaktiv" };
   if (!bild || !(bild.pixel instanceof ArrayBuffer) || bild.pixel.byteLength > 33554432) return { ok: false, grund: "rtx-ungueltiges-bild" };
   if (!spielerRtx) {
     const { sharedTexture } = require("electron");
@@ -11979,6 +11988,7 @@ ipcMain.handle("spieler:upscaling-setzen", (ereignis, id, an, aufloesung, method
   if (an && spielerUpscalingVerfahren() === "rtx"
     && settings.playback?.rtxVideoLicense !== "2024-02-23") return { ok: false, grund: "rtx-lizenz" };
   const zielGeaendert = settings.playback?.videoUpscalingResolution !== aufloesung;
+  if (!an) spielerLauf.hochrechnerAnfrage = null;
   settings.playback = { ...(settings.playback || {}), videoUpscaling: an, videoUpscalingGewaehlt: true, videoUpscalingResolution: aufloesung };
   saveSettings();
   if (!an || zielGeaendert) spielerRtxStop();
@@ -12008,7 +12018,7 @@ ipcMain.on("spieler:upscaling-status", (_event, id, stand) => {
   if (!spielerLauf || id !== spielerLauf.id || !stand || typeof stand !== "object") return;
   if (!["aus", "aktiv", "bereit", "nicht-noetig", "nicht-verfuegbar"].includes(stand.zustand)) return;
   spielerUpscalingStatus = { zustand: stand.zustand, grund: String(stand.grund || "").slice(0, 220),
-    verfahren: ["rtx", "anime4k"].includes(stand.verfahren) ? stand.verfahren : "fsr1" };
+    verfahren: ["rtx", "anime4k", "animejanai", "realesrgan"].includes(stand.verfahren) ? stand.verfahren : "fsr1" };
   videoUpscalingStandSenden();
 });
 let spielerAuftragId = 0;

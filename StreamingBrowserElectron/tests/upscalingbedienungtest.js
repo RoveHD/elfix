@@ -78,74 +78,74 @@ assert.equal(changes, 4);
 assert.equal(handler(sender, 41, true, "auto").aufloesung, "auto", "Auto-Ziel nach Monitor wird gespeichert");
 assert.equal(settings.playback.videoUpscalingResolution, "auto");
 assert.deepEqual(sent.at(-1), ["spieler:upscaling", true, "rtx", "auto", "rtx"]);
-// Automatisch: Anime4K fuer Anime-Adressen, RTX Video fuer Serien und Filme.
+// Automatisch: AnimeJaNai fuer Anime-Adressen, Real-ESRGAN fuer Serien und Filme.
 settings.playback.videoUpscalingMethod = "auto";
 setLauf("https://aniworld.to/anime/stream/frieren/staffel-1/episode-3");
-assert.equal(handler(sender, 41, true, 1440).verfahren, "anime4k");
-assert.deepEqual(sent.at(-1), ["spieler:upscaling", true, "anime4k", 1440, "auto"]);
+assert.equal(handler(sender, 41, true, 1440).verfahren, "animejanai");
+assert.deepEqual(sent.at(-1), ["spieler:upscaling", true, "animejanai", 1440, "auto"]);
 setLauf("https://s.to/serie/stream/dark/staffel-1/episode-1");
-assert.equal(handler(sender, 41, true, 1440).verfahren, "rtx");
+assert.equal(handler(sender, 41, true, 1440).verfahren, "realesrgan");
 setLauf("https://example.org/filme/inception");
-assert.equal(handler(sender, 41, true, 1440).verfahren, "rtx");
+assert.equal(handler(sender, 41, true, 1440).verfahren, "realesrgan");
 settings.playback.rtxVideoLicense = "";
 const ohneLizenz = handler(sender, 41, true, 1440);
-assert.equal(ohneLizenz.verfahren, "fsr1", "Ohne NVIDIA-Lizenz laufen Serien und Filme mit FSR 1");
-assert.equal(ohneLizenz.an, true, "Automatisch verlangt fuer Anime und FSR keine Lizenz");
+assert.equal(ohneLizenz.verfahren, "realesrgan", "Real-ESRGAN braucht keine RTX-Video-Lizenz");
+assert.equal(ohneLizenz.an, true, "Automatisch verlangt keine RTX-Video-Lizenz");
 
 // Anbieterunabhaengig: Serienseite statt Episode; exakte URL statt Titelteil.
 const avatar = "https://s.to/serie/avatar-die-sieben-hafen";
 cache.pages[avatar] = { genres: [{ key: "animation", label: "Animation" }] };
 setLauf(avatar + "/staffel-1/episode-2", "Avatar - Die sieben Häfen · Staffel 1 Folge 2");
-assert.equal(handler(sender, 41, true, 2160).verfahren, "anime4k");
+assert.equal(handler(sender, 41, true, 2160).verfahren, "animejanai");
 assert.equal(network, 0);
 const previousLookups = lookups;
-for (let i = 0; i < 200; i++) assert.equal(context.spielerUpscalingVerfahren(), "anime4k");
+for (let i = 0; i < 200; i++) assert.equal(context.spielerUpscalingVerfahren(), "animejanai");
 assert.equal(lookups, previousLookups, "No cache traversal for each video frame");
 settings.playback.rtxVideoLicense = "2024-02-23";
 setLauf("https://filmo.to/filme/avatar", "Avatar");
-assert.equal(context.spielerUpscalingVerfahren(), "rtx", "A similarly named live-action film is not the animated series");
+assert.equal(context.spielerUpscalingVerfahren(), "realesrgan", "A similarly named live-action film is not the animated series");
 setLauf("https://different-provider.test/serie/avatar-die-sieben-hafen/staffel-1/episode-2");
-assert.equal(context.spielerUpscalingVerfahren(), "rtx", "Unrelated provider pages do not share genre evidence");
+assert.equal(context.spielerUpscalingVerfahren(), "realesrgan", "Unrelated provider pages do not share genre evidence");
 const animatedFilm = "https://filmo.to/filme/animated-fixture";
 cache.pages[animatedFilm] = { genres: [{ key: "animation", label: "Animation" }] };
 setLauf(animatedFilm);
-assert.equal(context.spielerUpscalingVerfahren(), "anime4k", "Animated films use Anime4K too");
+assert.equal(context.spielerUpscalingVerfahren(), "animejanai", "Animated films use AnimeJaNai too");
 
 // Externer Cache: dieselbe hohe Zuordnungsschwelle wie auf der Titelkarte.
 for (const confidence of ["EXACT", "HIGH", "MEDIUM", "LOW"]) {
   external.set("Externes Werk", { konfidenz: confidence, genres: ["Animation"] });
   setLauf("https://s.to/serie/externes-werk/staffel-1/episode-1", "Externes Werk · Staffel 1 Folge 1");
-  assert.equal(context.spielerUpscalingVerfahren(), ["EXACT", "HIGH"].includes(confidence) ? "anime4k" : "rtx");
+  assert.equal(context.spielerUpscalingVerfahren(), ["EXACT", "HIGH"].includes(confidence) ? "animejanai" : "realesrgan");
 }
 external.clear();
 setLauf("https://s.to/serie/anime-dokumentation/staffel-1/episode-1", "Anime in Japan");
-assert.equal(context.spielerUpscalingVerfahren(), "rtx", "Title words alone do not classify animation");
+assert.equal(context.spielerUpscalingVerfahren(), "realesrgan", "Title words alone do not classify animation");
 brokenCache = true;
 setLauf("https://s.to/serie/bad-cache/staffel-1/episode-1");
-assert.equal(context.spielerUpscalingVerfahren(), "rtx", "Optional metadata failure cannot prevent playback");
+assert.equal(context.spielerUpscalingVerfahren(), "realesrgan", "Optional metadata failure cannot prevent playback");
 brokenCache = false;
 
 // Beide echten Schreib-Hooks wechseln nur die Bildverarbeitung, dedupliziert.
 const late = "https://s.to/serie/spaete-daten";
 setLauf(late + "/staffel-1/episode-1", "Spaete Daten");
-assert.equal(context.spielerUpscalingVerfahren(), "rtx");
+assert.equal(context.spielerUpscalingVerfahren(), "realesrgan");
 cache.pages[late] = { genres: [{ key: "anime", label: "Anime" }] };
 let beforeSent = sent.length, beforeStops = stops;
 context.saveTasteCacheSoon(); context.saveTasteCacheSoon();
 assert.equal(jobs.length, 1, "Multiple cache writes schedule one recheck");
 flush();
-assert.equal(stops, beforeStops + 1, "Late Anime data stops the RTX helper");
-assert.deepEqual(sent.slice(beforeSent), [["spieler:upscaling", true, "anime4k", 2160]]);
+assert.equal(stops, beforeStops + 1, "Late Anime data resets the previous video upscaler");
+assert.deepEqual(sent.slice(beforeSent), [["spieler:upscaling", true, "animejanai", 2160]]);
 beforeSent = sent.length;
 context.saveTasteCacheSoon(); flush();
 assert.equal(sent.length, beforeSent, "Unchanged genres do not restart processing");
 
 delete cache.pages[late];
 setLauf(late + "/staffel-1/episode-1", "Spaete Daten");
-assert.equal(context.spielerUpscalingVerfahren(), "rtx");
+assert.equal(context.spielerUpscalingVerfahren(), "realesrgan");
 external.set("Spaete Daten", { konfidenz: "HIGH", genres: ["Zeichentrick"] });
 context.metadatenSpeichernSoon(); flush();
-assert.deepEqual(sent.at(-1), ["spieler:upscaling", true, "anime4k", 2160]);
+assert.deepEqual(sent.at(-1), ["spieler:upscaling", true, "animejanai", 2160]);
 
 for (const method of ["rtx", "fsr1", "anime4k"]) {
   settings.playback.videoUpscalingMethod = method;
@@ -157,17 +157,17 @@ for (const method of ["rtx", "fsr1", "anime4k"]) {
 }
 settings.playback.videoUpscalingMethod = "auto";
 setLauf("https://s.to/serie/old/staffel-1/episode-1");
-assert.equal(context.spielerUpscalingVerfahren(), "rtx");
+assert.equal(context.spielerUpscalingVerfahren(), "realesrgan");
 context.saveTasteCacheSoon();
 setLauf(avatar + "/staffel-1/episode-2");
 beforeSent = sent.length;
 flush();
 assert.equal(sent.length, beforeSent, "Queued metadata for an old stream cannot alter the new one");
-assert.equal(context.spielerUpscalingVerfahren(), "anime4k");
+assert.equal(context.spielerUpscalingVerfahren(), "animejanai");
 settings.playback.videoUpscaling = false;
 beforeSent = sent.length;
 context.saveTasteCacheSoon(); flush();
 assert.equal(sent.length, beforeSent, "Metadata cannot enable disabled upscaling");
 assert.equal(network, 0, "Recognition uses only existing caches");
-console.log("OK Player-Upscaling: persisted on/off and 1440p/4K, settings synchronization, current episode, sender, RTX license guard and automatic Anime4K/RTX choice");
-console.log("OK Auto: provider genres, safe metadata, title identity, manual overrides, cached frame path and late genre updates without stream reload");
+console.log("OK Player-Upscaling: persisted on/off and 1440p/4K, settings synchronization, current episode, sender, RTX license guard and automatic AnimeJaNai/Real-ESRGAN choice");
+console.log("OK Auto: provider genres, safe metadata, title identity, manual overrides, cached frame path and late genre updates");

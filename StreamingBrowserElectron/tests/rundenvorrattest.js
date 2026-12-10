@@ -90,7 +90,7 @@ function spielerKontext(bild) {
     const attribute = new Map();
     const el = {
       hidden: true, value: "", children: [], disabled: false, title: "",
-      style: { setProperty() {} },
+      style: { setProperty() {}, removeProperty() {} },
       classList: { add() {}, remove() {}, toggle() {} },
       addEventListener() {}, removeEventListener() {}, dispatchEvent() {},
       appendChild(kind) { this.children.push(kind); return kind; },
@@ -168,6 +168,27 @@ const ajnAuftrag = `{ id: 3, adresse: "https://example.invalid/v.mp4", typ: "dat
     offeneAntworten[0]({ ok: false, grund: "test" });
     await start;
     pruefe(`${name}: scheitert der Hochrechner, kommt das Original`, bild.src === "https://example.invalid/v.mp4", String(bild.src));
+  }
+  {
+    const bild = videoBauen();
+    const { c, offeneAntworten } = spielerKontext(bild);
+    vm.runInContext(`inRunde = false; auftrag = ${ajnAuftrag};`, c);
+    const start = vm.runInContext("quelleStarten()", c);
+    await schlaf(0);
+    pruefe("Der Start zeigt den Namen des ladenden Verfahrens",
+      vm.runInContext('upscalingHinweis.textContent === "AnimeJaNai lädt …" && !upscalingHinweis.hidden', c));
+    vm.runInContext('upscalingAnwenden(false, "animejanai", "auto")', c);
+    pruefe("Aus waehrend AnimeJaNai laedt: das Original startet sofort",
+      bild.src === "https://example.invalid/v.mp4");
+    offeneAntworten[0]({ ok: true, adresse: "https://example.invalid/alt.m3u8" });
+    await start;
+    pruefe("Eine spaete Upscaling-Antwort macht Aus nicht rueckgaengig",
+      vm.runInContext("!hochrechnerStrom && !auftrag.videoUpscaling", c));
+    pruefe("Die Zeitleiste zeigt nur den tatsaechlich fertig gerechneten Abschnitt",
+      vm.runInContext(`hochrechnerFortschrittZeigen({von: 400, bis: 420});
+        hochrechnerFortschrittFeld.textContent === "Hochgerechnet 6:40–7:00" && !hochrechnerFortschrittFeld.hidden`, c));
+    pruefe("Ohne Hochrechner-Sitzung verschwindet der Fortschritt",
+      vm.runInContext("hochrechnerFortschrittZeigen(null); hochrechnerFortschrittFeld.hidden", c));
   }
   {
     const bild = videoBauen();

@@ -11,8 +11,8 @@
  *   GET  /s/<id>/index.m3u8                   -> VOD-Liste
  *   GET  /s/<id>/stueckNNNNN.ts               -> Stueck (wartet, startet neu)
  *   DELETE /s/<id>
- * Jede HTTP-Anfrage braucht den Kopf X-Elfix-Zugang und kommt aus dem
- * eigenen Netz.
+ * Der Heimnetz-Zugriff braucht X-Elfix-Zugang. Das interne FFmpeg-Manifest
+ * ist nur ueber Loopback und ein eigenes zufaelliges Token erreichbar.
  */
 
 const crypto = require("node:crypto");
@@ -444,9 +444,9 @@ async function quelleAufloesen(abruf, folge, fassung) {
   if (!master) throw new Error(`${hoster.hoster}: keine Quelle gefunden`);
   const referer = `${new URL(station.url).origin}/`;
   const masterText = await textHolen(abruf, master, referer);
-  const variante = regeln.besteVariante(masterText.text, masterText.url)
-    || { adresse: master, breite: 0, hoehe: 0 };
-  const medien = variante.adresse === master ? masterText : await textHolen(abruf, variante.adresse, referer);
+  const variante = regeln.besteVariante(masterText.text, masterText.url, fassung || hoster.sprache)
+    || { adresse: masterText.url, breite: 0, hoehe: 0 };
+  const medien = variante.adresse === masterText.url ? masterText : await textHolen(abruf, variante.adresse, referer);
   const dauer = regeln.laufzeit(medien.text);
   if (!(dauer > 0)) throw new Error("Laufzeit der Quelle unbekannt");
   return { ...variante, referer, dauer, hoster: hoster.hoster, sprache: hoster.sprache };
@@ -513,19 +513,19 @@ class Hochrechner {
    * Das gewuenschte Real-ESRGAN-Modell, wenn diese Karte es sicher in
    * Echtzeit schafft; sonst das schnellere Anime-Modell; sonst keins.
    */
-  esrganModellWaehlen(wunsch) {
+  esrganModellWaehlen(wunsch, ohneModellwechsel = false) {
     const modell = regeln.esrganModell(wunsch);
     const tempo = this.esrgan?.tempo;
     if (!tempo) return modell;
     if ((tempo[modell] || 0) >= AJI_MIN_FPS) return modell;
-    return (tempo.anime || 0) >= AJI_MIN_FPS ? "anime" : null;
+    return !ohneModellwechsel && (tempo.anime || 0) >= AJI_MIN_FPS ? "anime" : null;
   }
 
-  esrganTempoGrund(wunsch) {
+  esrganTempoGrund(wunsch, ohneModellwechsel = false) {
     const tempo = this.esrgan?.tempo;
     if (!tempo) return "";
     const modell = regeln.esrganModell(wunsch);
-    const gewaehlt = this.esrganModellWaehlen(modell);
+    const gewaehlt = this.esrganModellWaehlen(modell, ohneModellwechsel);
     const karte = this.esrgan.karte || "dieser Karte";
     const titel = regeln.REALESRGAN.modelle[modell].titel;
     if (!gewaehlt) return `Real-ESRGAN ist auf ${karte} zu langsam (${titel} ${tempo[modell] || 0} Bilder/s, braucht ${AJI_MIN_FPS})`;
@@ -707,11 +707,17 @@ class Hochrechner {
   async bedienen(anfrage, antwort) {
     if (!regeln.istHeimnetz(anfrage.socket.remoteAddress)) return this.senden(antwort, 403, { fehler: "nur Heimnetz" });
     const schleife = /^(?:::1|(?:::ffff:)?127\.0\.0\.1)$/.test(String(anfrage.socket.remoteAddress || ""));
+    const url = new URL(anfrage.url, "http://hochrechner");
+    const intern = /^\/quelle\/([0-9a-f]{32})\.m3u8$/.exec(url.pathname);
+    if (intern && anfrage.method === "GET" && schleife) {
+      const sitzung = [...this.sitzungen.values()].find((s) => s.manifestToken === intern[1]);
+      return sitzung ? this.senden(antwort, 200, sitzung.manifest)
+        : this.senden(antwort, 404, { fehler: "Quelle unbekannt" });
+    }
     const lokal = schleife && regeln.zugangPruefen(this.lokalZugang, anfrage.headers["x-elfix-zugang"]);
     if (!lokal && !regeln.zugangPruefen(this.zugang(), anfrage.headers["x-elfix-zugang"])) {
       return this.senden(antwort, 401, { fehler: "kein Zugang" });
     }
-    const url = new URL(anfrage.url, "http://hochrechner");
     if (anfrage.method === "GET" && url.pathname === "/status") return this.senden(antwort, 200, { ok: true, ...this.status() });
     if (anfrage.method === "POST" && url.pathname === "/sitzung") {
       const auftrag = JSON.parse(await this.lesen(anfrage) || "{}");
@@ -751,15 +757,15 @@ class Hochrechner {
     if (!/^https?:\/\//.test(String(url || ""))) throw new Error("Folgenadresse fehlt");
     const art = wahl ? regeln.verfahrenNormalisieren(wahl.verfahren) : this.wunsch.verfahren;
     const w = wahl ? { verfahren: art, stufe: art === "realesrgan" ? regeln.esrganModell(wahl.stufe) : regeln.ajiStufe(wahl.stufe),
-      linien: wahl.linien !== false } : this.wunsch;
+      linien: wahl.linien !== false, ohneModellwechsel: wahl.ohneModellwechsel === true } : this.wunsch;
     if (w.verfahren === "animejanai" && !this.aji) await this.ajiVorbereiten();
     // Real-ESRGAN: ohne Modell, Laufzeit oder Tempo gibt es kein Ersatzverfahren
     // hier - der Player rechnet dann selbst (FSR/RTX/Anime4K).
     let esrganWahl = null;
     if (w.verfahren === "realesrgan") {
       await this.esrganVorbereiten();
-      esrganWahl = this.esrgan ? this.esrganModellWaehlen(w.stufe) : null;
-      if (!esrganWahl) throw new Error(this.esrganGrund || this.esrganTempoGrund(w.stufe) || "Real-ESRGAN nicht bereit");
+      esrganWahl = this.esrgan ? this.esrganModellWaehlen(w.stufe, w.ohneModellwechsel) : null;
+      if (!esrganWahl) throw new Error(this.esrganGrund || this.esrganTempoGrund(w.stufe, w.ohneModellwechsel) || "Real-ESRGAN nicht bereit");
     }
     const quelle = await quelleAufloesen(this.abruf, url, fassung);
     const bildBreite = Number(bild.breite) || 3840;
@@ -809,9 +815,12 @@ class Hochrechner {
     // Hoechstens zwei Sitzungen: eine neue Folge beendet die aelteste.
     while (this.sitzungen.size >= 2) this.sitzungBeenden([...this.sitzungen.keys()][0]);
     const id = crypto.randomBytes(8).toString("hex");
+    const manifest = quelle.tonAdresse ? regeln.masterMitTon(quelle) : "";
+    const manifestToken = manifest ? crypto.randomBytes(16).toString("hex") : "";
+    const ffmpegQuelle = manifest ? `http://127.0.0.1:${this.server.address().port}/quelle/${manifestToken}.m3u8` : quelle.adresse;
     const ordner = path.join(this.ordner, "sitzungen", id);
     fs.mkdirSync(ordner, { recursive: true });
-    const sitzung = { id, ordner, quelle, ziel, shaderDatei, verfahren, titel: String(titel || url).slice(0, 120),
+    const sitzung = { id, ordner, quelle, ffmpegQuelle, manifest, manifestToken, ziel, shaderDatei, verfahren, titel: String(titel || url).slice(0, 120),
       lauf: null, zuletzt: Date.now(), vorrat: vorrat === true };
     this.sitzungen.set(id, sitzung);
     this.laufStarten(sitzung, Math.max(0, Math.floor((Number(start) || 0) / regeln.STUECK_S)));
@@ -841,7 +850,7 @@ class Hochrechner {
   laufStarten(sitzung, ab) {
     if (sitzung.lauf?.prozess) sitzung.lauf.prozess.kill("SIGKILL");
     if (sitzung.verfahren?.art === "animejanai") return this.ajiLaufStarten(sitzung, ab);
-    const argumente = regeln.ffmpegArgumente({ quelle: sitzung.quelle.adresse, referer: sitzung.quelle.referer,
+    const argumente = regeln.ffmpegArgumente({ quelle: sitzung.ffmpegQuelle, referer: sitzung.quelle.referer,
       agent: AGENT, ab, ziel: sitzung.ziel, shaderDatei: sitzung.shaderDatei, ordner: sitzung.ordner,
       gpu: this.gpu.nvenc, vulkan: this.gpu.vulkan, encoder: this.gpu.encoder, vergleich: this.vergleich === true });
     const prozess = spawn(this.exe, argumente, { windowsHide: true });
@@ -878,7 +887,7 @@ class Hochrechner {
   ajiLaufStarten(sitzung, ab) {
     const v = sitzung.verfahren;
     const rohr = path.join("\\\\.\\pipe\\", `elfix-aji-${sitzung.id}-${ab}-${Date.now()}.mkv`);
-    const argumente = regeln.ajiArgumente({ quelle: sitzung.quelle.adresse, referer: sitzung.quelle.referer, agent: AGENT,
+    const argumente = regeln.ajiArgumente({ quelle: sitzung.ffmpegQuelle, referer: sitzung.quelle.referer, agent: AGENT,
       ab, rohr, ordner: sitzung.ordner, ajiOrdner: this.aji.ordner, stufe: v.stufe, fps: v.fps, zurueck: v.zurueck,
       linien: v.linien ? { ziel: sitzung.ziel } : null });
     const glieder = [];
@@ -942,9 +951,18 @@ class Hochrechner {
   fertigBis(sitzung) {
     const lauf = sitzung.lauf;
     if (!lauf) return -1;
-    let n = lauf.ab;
+    let n = (lauf.fertigBis ?? lauf.ab - 1) + 1;
     while (fs.existsSync(this.stueckDatei(sitzung, n))) n++;
-    return n - 1;
+    return lauf.fertigBis = n - 1;
+  }
+
+  rechenFortschritt(id) {
+    const sitzung = this.sitzungen.get(id);
+    if (!sitzung?.lauf) return null;
+    const bis = this.fertigBis(sitzung);
+    if (bis < sitzung.lauf.ab) return null;
+    return { von: sitzung.lauf.ab * regeln.STUECK_S,
+      bis: Math.min(sitzung.quelle.dauer, (bis + 1) * regeln.STUECK_S) };
   }
 
   async stueckSenden(sitzung, nummer, antwort) {

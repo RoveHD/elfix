@@ -144,11 +144,13 @@
   #regler {
     flex: 1;
     background:
+      linear-gradient(to right, transparent var(--gerechnet-von, 0%), #63e4ba var(--gerechnet-von, 0%) var(--gerechnet-bis, 0%), transparent var(--gerechnet-bis, 0%)) left bottom / 100% 2px no-repeat,
       var(--skip-abschnitte, linear-gradient(transparent, transparent)),
       linear-gradient(to right, #3D92FF 0 var(--gespielt, 0%), transparent var(--gespielt, 0%)),
       linear-gradient(to right, rgba(255, 255, 255, 0.42) 0 var(--geladen, 0%), transparent var(--geladen, 0%)),
       rgba(255, 255, 255, 0.22);
   }
+  #hochrechnerFortschritt { margin: 3px 4px 0; color: #a4e8d2; text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; }
   #lautstaerke { width: 96px; }
   #spulVorschau {
     position: fixed; z-index: 20; pointer-events: none; max-width: calc(100vw - 24px);
@@ -607,9 +609,10 @@
   <div id="leiste" class="schicht">
     <div class="reihe">
       <span id="stelle" class="zeit">0:00</span>
-      <input id="regler" type="range" min="0" max="1000" value="0" step="1" aria-label="Wiedergabeposition">
+      <input id="regler" type="range" min="0" max="1000" value="0" step="1" aria-label="Wiedergabeposition" aria-describedby="hochrechnerFortschritt">
       <span id="dauer" class="zeit">0:00</span>
     </div>
+    <div id="hochrechnerFortschritt" hidden></div>
     <div class="reihe">
       <button id="spielen" type="button" title="Abspielen (Leertaste)">▶</button>
       <button id="zurueck" type="button" title="10 Sekunden zurück">−10 s</button>

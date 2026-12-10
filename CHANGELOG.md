@@ -3,6 +3,13 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.1.7 — 10. Dezember 2026
+
+- **Ton beim Hochrechnen.** AnimeJaNai und Real-ESRGAN behalten separate Tonspuren der HLS-Quelle. Zwei echte 4K-Proben liefen im ELFIX-Player mit messbarem Ton.
+- **Upscaling im Player.** Der Player zeigt das ladende Verfahren, die aktive Methode und bei Bedarf das Ersatzverfahren. Ausschalten während des Ladens verhindert, dass eine späte Antwort Upscaling wieder einschaltet.
+- **Fortschritt an der Zeitleiste.** Türkis markiert den bereits hochgerechneten Abschnitt. Der Text nennt den zugehörigen Zeitbereich.
+- **Automatische Wahl.** „Automatisch“ verwendet AnimeJaNai bei Anime und Real-ESRGAN bei Filmen und Serien. Falls nötig, springt Anime4K, RTX Video oder FSR 1 ein. Feste Einstellungen bleiben auswählbar.
+
 ## 2.1.6 — 10. Dezember 2026
 
 - **Real-ESRGAN als neue Upscaling-Methode.** Der Hochrechner am PC rechnet

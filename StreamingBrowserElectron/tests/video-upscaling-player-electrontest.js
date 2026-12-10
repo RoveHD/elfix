@@ -65,6 +65,10 @@ app.whenReady().then(async () => {
   ipcMain.on("spieler:upscaling-status", (_event, id, status) => statuses.push({ id, ...status }));
   ipcMain.on("spieler:fehler", (_event, message) => errors.push(message));
   ipcMain.handle("spieler:chat-status", () => ({ active: false, messages: [] }));
+  ipcMain.handle("spieler:hochrechner-fortschritt", (_event, id) => {
+    assert.equal(id, 41);
+    return { von: 2, bis: 6 };
+  });
   ipcMain.handle("spieler:upscaling-setzen", (event, id, an, aufloesung) => {
     assert.equal(id, 41); assert.equal(typeof an, "boolean");
     assert.ok([1440, 2160, "auto"].includes(aufloesung)); toggles.push([an, aufloesung]);
@@ -170,6 +174,15 @@ app.whenReady().then(async () => {
   window.webContents.disableDeviceEmulation();
   assert.doesNotMatch(await js("document.querySelector('#upscalingHinweis').textContent"), /960 × 600/,
     "The resolution excludes letterbox bars");
+  await js("hochrechnerSoll=true; hochrechnerFortschrittLesen()");
+  assert.deepEqual(await js(`[
+    hochrechnerFortschrittFeld.hidden, hochrechnerFortschrittFeld.textContent,
+    parseFloat(regler.style.getPropertyValue('--gerechnet-von')) > 0,
+    parseFloat(regler.style.getPropertyValue('--gerechnet-bis')) > parseFloat(regler.style.getPropertyValue('--gerechnet-von')),
+    getComputedStyle(regler).backgroundImage.includes('99, 228, 186')
+  ]`), [false, "Hochgerechnet 0:02–0:06", true, true, true], "Actual preload and CSS display the rendered interval on the timeline");
+  await js("hochrechnerSoll=false; hochrechnerFortschrittZeigen(null)");
+  assert.equal(await js("hochrechnerFortschrittFeld.hidden"), true);
   console.log("OK FSR player: real button/keyboard, auto/1440p/4K selection incl. monitor change, CORS/cookies, no pause/reload, fixed actual resolution, paused resize and narrow layout");
   finish(0);
 }).catch(error => finish(1, error));
