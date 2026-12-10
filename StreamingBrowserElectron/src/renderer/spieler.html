@@ -31,14 +31,26 @@
   #hosterSeiteKnopf { background: #1e242e; white-space: nowrap; }
   #hosterSeiteKnopf:disabled { opacity: .65; cursor: wait; }
   #hosterSeiteHinweis { font-size: 12px; color: #efb8b8; text-align: right; }
-  #upscalingBedienung { display: grid; justify-items: end; gap: 3px; min-width: 0; max-width: 320px; text-align: right; }
+  /* Filler, Upscaling, Upscaling-Wahl nebeneinander in einer Zeile (10.12.2026).
+     Vorher 320 px breit: die Wahl ("4K SSAA") brach in eine zweite Zeile um. */
+  #upscalingBedienung { display: grid; justify-items: end; gap: 3px; min-width: 0; max-width: 100%; text-align: right; }
   #upscalingKnopf, #fillerKnopf { background: #1e242e; white-space: nowrap; }
   #upscalingKnopf[aria-pressed="true"], #fillerKnopf[aria-pressed="true"] { background: rgba(61, 146, 255, .3); }
   #fillerKnopf:disabled { opacity: .65; cursor: wait; }
   #fillerHinweis { font-size: 12px; color: #efb8b8; }
   #upscalingKnopf[aria-disabled="true"] { opacity: .65; cursor: wait; }
-  #upscalingSchalter { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
-  #upscalingZiel .wahlKnopf { min-width: 90px; max-width: none; }
+  #upscalingSchalter { display: flex; flex-wrap: nowrap; justify-content: flex-end; align-items: center; gap: 6px; }
+  /* Schmal: die Knoepfe brechen innerhalb der Gruppe um, "Schliessen" bleibt
+     daneben (mit der Methodenwahl war die Gruppe sonst so breit wie das
+     Fenster und schob "Schliessen" in eine eigene Zeile). */
+  @media (max-width: 640px) {
+    #upscalingSchalter { flex-wrap: wrap; }
+    #kopfAktionen { flex-wrap: nowrap; }
+    #upscalingBedienung { flex: 0 1 auto; }
+  }
+  #upscalingZiel .wahlKnopf, #upscalingMethodeWahl .wahlKnopf { min-width: 90px; max-width: none; }
+  #upscalingMethodeWahl .wahlMenue { top: calc(100% + 8px); bottom: auto; right: 0; left: auto; min-width: 190px; text-align: left; }
+  #upscalingMethodeWahl .wahlKnopf[aria-disabled="true"] { opacity: .65; cursor: wait; }
   #upscalingZiel .wahlMenue { top: calc(100% + 8px); bottom: auto; right: 0; left: auto; min-width: 205px; text-align: left; }
   #upscalingZiel .wahlKnopf[aria-disabled="true"] { opacity: .65; cursor: wait; }
   @media (max-width: 600px) {
@@ -580,8 +592,9 @@
       </div>
       <div id="upscalingBedienung">
         <div id="upscalingSchalter">
-          <button id="upscalingKnopf" type="button" aria-pressed="false" aria-describedby="upscalingHinweis">Upscaling aus</button>
           <button id="fillerKnopf" type="button" aria-pressed="false" aria-describedby="fillerHinweis" hidden>Filler überspringen aus</button>
+          <button id="upscalingKnopf" type="button" aria-pressed="false" aria-describedby="upscalingHinweis">Upscaling aus</button>
+          <div id="upscalingMethodeWahl" class="wahl"></div>
           <div id="upscalingZiel" class="wahl"></div>
         </div>
         <div id="upscalingHinweis" role="status" aria-live="polite" hidden></div>

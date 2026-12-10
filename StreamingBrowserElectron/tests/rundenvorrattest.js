@@ -82,6 +82,7 @@ function spielerKontext(bild) {
   const aktionen = [];
   const intervalle = [];
   const quellenAnfragen = [];
+  const offeneAntworten = [];
   const vorrechnen = [];
   function element(id) {
     if (id === "bild") return bild;
@@ -115,7 +116,7 @@ function spielerKontext(bild) {
       stand: (wert) => staende.push(wert),
       aktion: (...werte) => aktionen.push(werte),
       hochrechnerVorrat: async () => ({ bereit: false }),
-      hochrechnerQuelle: async (...werte) => { quellenAnfragen.push(werte); return { ok: false, grund: "test" }; },
+      hochrechnerQuelle: (...werte) => { quellenAnfragen.push(werte); return new Promise((fertig) => offeneAntworten.push(fertig)); },
       hochrechnerVorrechnen: async (...werte) => { vorrechnen.push(werte); return { ok: true }; },
       syncBereit: () => {}, folgen: async () => null, wechseln: async () => ({ ok: true })
     },
@@ -144,7 +145,7 @@ function spielerKontext(bild) {
       try { fn(); } catch (_) { /* fremde Intervalle brauchen hier nichts */ }
     }
   };
-  return { c, takte, staende, aktionen, takt, quellenAnfragen, vorrechnen };
+  return { c, takte, staende, aktionen, takt, quellenAnfragen, vorrechnen, offeneAntworten };
 }
 
 
@@ -153,24 +154,20 @@ const ajnAuftrag = `{ id: 3, adresse: "https://example.invalid/v.mp4", typ: "dat
   videoUpscaling: true, videoUpscalingMethod: "animejanai", videoUpscalingResolution: "auto" }`;
 
 (async () => {
-  {
+  // Seit 10.12.2026: der Start wartet auf AnimeJaNai, allein wie in der Runde -
+  // kein Anime4K vorweg ("Anfang der Folge braucht kein Anime4K").
+  for (const [runde, name] of [[true, "Runde"], [false, "allein"]]) {
     const bild = videoBauen();
-    const { c, quellenAnfragen } = spielerKontext(bild);
-    vm.runInContext(`inRunde = true; auftrag = ${ajnAuftrag};`, c);
-    await vm.runInContext("quelleStarten()", c);
+    const { c, quellenAnfragen, offeneAntworten } = spielerKontext(bild);
+    vm.runInContext(`inRunde = ${runde}; auftrag = ${ajnAuftrag};`, c);
+    const start = vm.runInContext("quelleStarten()", c);
     await schlaf(20);
-    pruefe("1. Runde ohne Vorrat: der Hochrechner wird gar nicht erst gefragt", quellenAnfragen.length === 0,
-      JSON.stringify(quellenAnfragen));
-    pruefe("2. ... und die Quelle steht sofort", bild.src === "https://example.invalid/v.mp4", String(bild.src));
-  }
-  {
-    const bild = videoBauen();
-    const { c, quellenAnfragen } = spielerKontext(bild);
-    vm.runInContext(`inRunde = false; auftrag = ${ajnAuftrag};`, c);
-    await vm.runInContext("quelleStarten()", c);
-    await schlaf(20);
-    pruefe("3. Gegenprobe ohne Runde: Original sofort, AnimeJaNai wird nachgezogen",
-      bild.src === "https://example.invalid/v.mp4" && quellenAnfragen.length === 1, JSON.stringify(quellenAnfragen));
+    pruefe(`${name}: der Hochrechner wird direkt ab der Startstelle gefragt`,
+      quellenAnfragen.length === 1 && quellenAnfragen[0][1].ab === 0, JSON.stringify(quellenAnfragen));
+    pruefe(`${name}: waehrend des Wartens keine Quelle - kein Anime4K vorweg`, !bild.src, String(bild.src));
+    offeneAntworten[0]({ ok: false, grund: "test" });
+    await start;
+    pruefe(`${name}: scheitert der Hochrechner, kommt das Original`, bild.src === "https://example.invalid/v.mp4", String(bild.src));
   }
   {
     const bild = videoBauen();

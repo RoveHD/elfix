@@ -102,8 +102,11 @@ app.whenReady().then(async () => {
     await warten(() => lesen(`innerWidth === ${breite}`));
     assert(await lesen(`(() => {
       const a=upscalingKnopf.getBoundingClientRect(), b=fillerKnopf.getBoundingClientRect();
-      return b.width>0 && b.left>=0 && b.right<=innerWidth && (a.right<=b.left || a.bottom<=b.top);
-    })()`), "Schalter passt neben bzw. unter Upscaling ohne Ueberlappung");
+      // Seit 10.12.2026: Filler links, dann Upscaling, dann die Upscaling-Wahl.
+      const c=document.getElementById("upscalingZiel").getBoundingClientRect(), m=document.getElementById("upscalingMethodeWahl").getBoundingClientRect();
+      return b.width>0 && b.left>=0 && a.right<=innerWidth && c.right<=innerWidth
+        && (b.right<=a.left || b.bottom<=a.top) && (a.right<=m.left || a.bottom<=m.top) && (m.right<=c.left || m.bottom<=c.top);
+    })()`), "Filler, Upscaling, Methode und Aufloesung nebeneinander ohne Ueberlappung");
   }
   if (process.env.ELFIX_RAUMFILLER_SCREENSHOT) {
     await lesen("schichtenZeigen(); fillerHinweis.hidden=true");

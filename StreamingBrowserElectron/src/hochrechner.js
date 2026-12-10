@@ -281,7 +281,29 @@ const ANIMEJANAI = {
     balanced: { slot: 2, titel: "Balanced", modell: "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16" }
   }
 };
-const VERFAHREN = ["anime4k", "animejanai"];
+/*
+ * Real-ESRGAN (10.12.2026, "Real-ESRGAN als Alternative statt VSR"). Die
+ * beiden schlanken Video-Modelle von xinntao/Real-ESRGAN (BSD-3), einmal aus
+ * den PyTorch-Gewichten nach ONNX fp16 umgewandelt und als Anhang eines
+ * eigenen Releases abgelegt - laufen in derselben aji-Kette wie AnimeJaNai.
+ * Beide vervierfachen; die Kette verkleinert vorher auf 540 Zeilen, heraus
+ * kommen 2160. Gemessen auf der RTX 4070 (1080p rein, 4K raus, waehrend dort
+ * eine Folge lief): Anime 44, Allgemein 25 Bilder/s samt Start; AnimeJaNai
+ * Balanced daneben 32. Fehlt ein Modell, rechnet aji nicht und gibt still das
+ * Original weiter - darum wird vor jeder Sitzung geprueft, ob es da ist.
+ */
+const REALESRGAN = {
+  adresse: "https://github.com/RoveHD/elfix/releases/download/modelle-realesrgan-1/",
+  vorHoehe: 540,
+  faktor: 4,
+  modelle: {
+    anime: { slot: 3, titel: "Anime", modell: "4x_realesr-animevideov3_fp16", mb: 1.3,
+      sha256: "0a9890c5b7ac4254ac342374bbf0274618bfcd2db692ea8f2d008f2de9bf1d03" },
+    allgemein: { slot: 4, titel: "Allgemein", modell: "4x_realesr-general-x4v3_fp16", mb: 2.4,
+      sha256: "2fd1048b16c943d0f2738952960ac13087ea6c2989aa875bf05b907b622fe0a6" }
+  }
+};
+const VERFAHREN = ["anime4k", "animejanai", "realesrgan"];
 
 function verfahrenNormalisieren(wert) {
   return VERFAHREN.includes(wert) ? wert : "anime4k";
@@ -291,12 +313,31 @@ function ajiStufe(wert) {
   return ANIMEJANAI.stufen[wert] ? wert : "balanced";
 }
 
+/** Real-ESRGAN-Modell: "anime" oder "allgemein" (Unbekanntes: allgemein). */
+function esrganModell(wert) {
+  return REALESRGAN.modelle[wert] ? wert : "allgemein";
+}
+
+/*
+ * Die Stufe der aji-Kette: "performance"/"balanced" (AnimeJaNai) oder
+ * "esrgan-anime"/"esrgan-allgemein" (Real-ESRGAN) -> Steckplatz in der conf.
+ */
+function ajiSlot(stufe) {
+  const esrgan = /^esrgan-(.+)$/.exec(String(stufe || ""));
+  if (esrgan) return REALESRGAN.modelle[esrganModell(esrgan[1])].slot;
+  return ANIMEJANAI.stufen[ajiStufe(stufe)].slot;
+}
+
 /** animejanai.conf: Backend CUDA (ohne TensorRT faellt libaji auf die eigenen Kernel). */
 function ajiKonfiguration() {
   const zeilen = ["[global]", "config_version=2", "backend=cuda", "logging=no"];
   for (const stufe of Object.values(ANIMEJANAI.stufen)) {
     zeilen.push(`[slot_${stufe.slot}]`, `profile_name=ELFIX ${stufe.titel}`, "chain_1_max_fps=61",
       `chain_1_model_1_name=${stufe.modell}`);
+  }
+  for (const modell of Object.values(REALESRGAN.modelle)) {
+    zeilen.push(`[slot_${modell.slot}]`, `profile_name=ELFIX Real-ESRGAN ${modell.titel}`, "chain_1_max_fps=61",
+      `chain_1_model_1_resize_height_before_upscale=${REALESRGAN.vorHoehe}`, `chain_1_model_1_name=${modell.modell}`);
   }
   return `${zeilen.join("\n")}\n`;
 }
@@ -313,6 +354,20 @@ function bildrate(text) {
  * einem 1080p-Fernseher), rechnet aji_encode danach auf die Bildhoehe zurueck -
  * das Netz bereinigt dann nur.
  */
+/*
+ * Ziel fuer Real-ESRGAN: auf 540 Zeilen verkleinert und vervierfacht, also
+ * 2160 Zeilen; ist das Bild kleiner (1440p), rechnet aji am Ende herunter.
+ * Kleinere Quellen als 540 Zeilen hebt die Kette vorher auf 540 an.
+ */
+function esrganZiel(quelleBreite, quelleHoehe, bildBreite, bildHoehe) {
+  if (!(quelleBreite > 0) || !(quelleHoehe > 0)) return null;
+  const hoehe = REALESRGAN.vorHoehe * REALESRGAN.faktor;
+  const voll = { breite: Math.round(quelleBreite * hoehe / quelleHoehe / 2) * 2, hoehe };
+  const bild = zielGroesse(quelleBreite, quelleHoehe, bildBreite, bildHoehe);
+  if (!bild) return null;
+  return bild.hoehe < voll.hoehe ? { ...bild, zurueck: bild.hoehe } : voll;
+}
+
 function ajiZiel(quelleBreite, quelleHoehe, bildBreite, bildHoehe) {
   const doppelt = zielGroesse(quelleBreite, quelleHoehe, quelleBreite * 2, quelleHoehe * 2);
   const bild = zielGroesse(quelleBreite, quelleHoehe, bildBreite, bildHoehe);
@@ -360,7 +415,7 @@ function ajiArgumente({ quelle, referer, agent, ab = 0, rohr, ordner, ajiOrdner,
   ];
   const rechnen = [
     "--input", "pipe:0", "--output", rohr, "--overwrite",
-    "--conf", path.join(ajiOrdner, "animejanai.conf"), "--slot", String(ANIMEJANAI.stufen[ajiStufe(stufe)].slot),
+    "--conf", path.join(ajiOrdner, "animejanai.conf"), "--slot", String(ajiSlot(stufe)),
     "--model-dir", path.join(ajiOrdner, "onnx"), "--backend", "cuda",
     "--vcodec", "hevc_nvenc", "--pix-fmt", "yuv420p",
     // Mit dunklen Linien kodiert das letzte Glied neu: hier nur schnell und
@@ -528,5 +583,5 @@ module.exports = {
   besteVariante, laufzeit, playlist, ffmpegArgumente, encoderArgumente, hersteller, ENCODER_JE_HERSTELLER,
   zugangPruefen, istHeimnetz, suchAntwort,
   hosterAusSeite, hosterWaehlen,
-  ANIMEJANAI, VERFAHREN, verfahrenNormalisieren, ajiStufe, ajiKonfiguration, bildrate, ajiZiel, ajiArgumente, abdunkelnGlsl, linienFilter
+  ANIMEJANAI, REALESRGAN, VERFAHREN, verfahrenNormalisieren, ajiStufe, esrganModell, ajiSlot, esrganZiel, ajiKonfiguration, bildrate, ajiZiel, ajiArgumente, abdunkelnGlsl, linienFilter
 };

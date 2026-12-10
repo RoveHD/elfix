@@ -171,6 +171,78 @@ async function animejanaiBereitstellen(ordner, { abruf = fetch, fortschritt = ()
 }
 
 /*
+ * Real-ESRGAN bereitstellen (10.12.2026): die beiden ONNX-Modelle neben die
+ * von AnimeJaNai legen und messen. Laufzeit und conf kommen von AnimeJaNai
+ * ({@code aji} aus animejanaiBereitstellen) - die conf kennt die Steckplaetze
+ * schon. Geladen wird nur, was fehlt (zusammen 3,7 MB), mit Pruefsumme.
+ */
+function realesrganVorhanden(ordner) {
+  return Object.values(regeln.REALESRGAN.modelle).every((m) => fs.existsSync(path.join(ordner, "onnx", `${m.modell}.onnx`)));
+}
+
+async function realesrganBereitstellen(aji, { abruf = fetch, fortschritt = () => {}, ffmpegExe } = {}) {
+  const onnx = path.join(aji.ordner, "onnx");
+  fs.mkdirSync(onnx, { recursive: true });
+  const { adresse, modelle } = regeln.REALESRGAN;
+  for (const m of Object.values(modelle)) {
+    const ziel = path.join(onnx, `${m.modell}.onnx`);
+    if (fs.existsSync(ziel)) continue;
+    const teil = `${ziel}.teil`;
+    await paketLaden(abruf, { adresse: `${adresse}${m.modell}.onnx`, sha256: m.sha256, mb: m.mb }, teil, fortschritt,
+      `Real-ESRGAN ${m.titel}`);
+    fs.renameSync(teil, ziel);
+  }
+  fs.writeFileSync(path.join(aji.ordner, "animejanai.conf"), regeln.ajiKonfiguration());
+  const tempo = await esrganMessen(aji, ffmpegExe, fortschritt);
+  return { karte: aji.karte, tempo };
+}
+
+/*
+ * Wie bei AnimeJaNai (ajiProbe): je Modell zwei Laengen auf 1080p-Testbild,
+ * die Differenz zieht den Start ab. Gemerkt in tempo-realesrgan.json, solange
+ * Laufzeit, Modelle und Karte gleich sind; zu langsam gemessen wird
+ * hoechstens alle 6 Stunden nachgemessen, das Bessere bleibt.
+ */
+async function esrganMessen(aji, ffmpegExe, fortschritt = () => {}) {
+  const { ordner, umgebung, exe } = aji;
+  const modelle = regeln.REALESRGAN.modelle;
+  const schluessel = [regeln.ANIMEJANAI.laufzeit.sha256, ...Object.values(modelle).map((m) => m.sha256), aji.karte || ""].join("|");
+  const ablage = path.join(ordner, "tempo-realesrgan.json");
+  let gemerkt = null;
+  try {
+    gemerkt = JSON.parse(fs.readFileSync(ablage, "utf8"));
+    if (gemerkt.schluessel !== schluessel || !gemerkt.tempo) gemerkt = null;
+  } catch { /* noch nicht gemessen */ }
+  const frisch = gemerkt && Date.now() - Date.parse(gemerkt.am || 0) < 6 * 60 * 60 * 1000;
+  if (gemerkt && (frisch || Object.keys(modelle).every((name) => (gemerkt.tempo[name] || 0) >= AJI_MIN_FPS))) return gemerkt.tempo;
+  const eingaenge = AJI_PROBE_BILDER.map((n) => path.join(ordner, `esrgan-probe-${n}.mkv`));
+  const ausgang = path.join(ordner, "esrgan-probe-aus.mkv");
+  try {
+    for (const [i, n] of AJI_PROBE_BILDER.entries()) {
+      const bild = await ausfuehren(ffmpegExe, ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi",
+        "-i", "testsrc2=s=1920x1080:r=24", "-frames:v", String(n), "-c:v", "ffv1", eingaenge[i]], 60000);
+      if (bild.fehler) throw new Error("Real-ESRGAN-Probe: kein Testbild");
+    }
+    fortschritt(`Messe Real-ESRGAN auf ${aji.karte || "der Karte"} …`);
+    const tempo = {};
+    for (const [name, m] of Object.entries(modelle)) {
+      const kurz = await ajiAufrufen(exe, ordner, umgebung, eingaenge[0], ausgang, m.slot);
+      const lang = await ajiAufrufen(exe, ordner, umgebung, eingaenge[1], ausgang, m.slot);
+      // aji gibt ohne Modell still das Original weiter - das waere kein Tempo.
+      if (!kurz.ok || !lang.ok || /no chain active/.test(lang.text)) { tempo[name] = 0; continue; }
+      const extra = AJI_PROBE_BILDER[1] - AJI_PROBE_BILDER[0];
+      const ms = lang.ms - kurz.ms;
+      tempo[name] = Math.round(10 * (ms > 0 ? extra * 1000 / ms : AJI_PROBE_BILDER[1] * 1000 / lang.ms)) / 10;
+      tempo[name] = Math.max(tempo[name], gemerkt?.tempo?.[name] || 0);
+    }
+    fs.writeFileSync(ablage, JSON.stringify({ schluessel, karte: aji.karte, tempo, am: new Date().toISOString() }, null, 2));
+    return tempo;
+  } finally {
+    for (const datei of [...eingaenge, ausgang]) fs.rmSync(datei, { force: true });
+  }
+}
+
+/*
  * Wie schnell AnimeJaNai auf dieser Karte ist (8.12.2026). "Laeuft" reicht
  * nicht: laut den Messungen der AnimeJaNai-Gemeinde (benchmarks.animejan.ai,
  * 1080p, verdoppelt) schafft eine RTX 4070 Balanced mit 56 und Performance mit
@@ -408,6 +480,9 @@ class Hochrechner {
     this.aji = null;
     this.ajiGrund = "";
     this.ajiLaeuft = null;
+    this.esrgan = null;
+    this.esrganGrund = "";
+    this.esrganLaeuft = null;
     // Fuer den eigenen Player am selben Rechner (8.12.2026: AnimeJaNai auch am
     // Desktop): ein Ausweis, der nur in diesem Prozess lebt und nur ueber die
     // Schleife gilt. Damit geht es auch ohne Geraeteabgleich.
@@ -430,7 +505,32 @@ class Hochrechner {
   }
 
   verfahrenAktiv() {
+    if (this.wunsch.verfahren === "realesrgan" && this.esrgan && this.esrganModellWaehlen(this.wunsch.stufe)) return "realesrgan";
     return this.wunsch.verfahren === "animejanai" && this.aji && this.ajiStufeWaehlen(this.wunsch.stufe) ? "animejanai" : "anime4k";
+  }
+
+  /*
+   * Das gewuenschte Real-ESRGAN-Modell, wenn diese Karte es sicher in
+   * Echtzeit schafft; sonst das schnellere Anime-Modell; sonst keins.
+   */
+  esrganModellWaehlen(wunsch) {
+    const modell = regeln.esrganModell(wunsch);
+    const tempo = this.esrgan?.tempo;
+    if (!tempo) return modell;
+    if ((tempo[modell] || 0) >= AJI_MIN_FPS) return modell;
+    return (tempo.anime || 0) >= AJI_MIN_FPS ? "anime" : null;
+  }
+
+  esrganTempoGrund(wunsch) {
+    const tempo = this.esrgan?.tempo;
+    if (!tempo) return "";
+    const modell = regeln.esrganModell(wunsch);
+    const gewaehlt = this.esrganModellWaehlen(modell);
+    const karte = this.esrgan.karte || "dieser Karte";
+    const titel = regeln.REALESRGAN.modelle[modell].titel;
+    if (!gewaehlt) return `Real-ESRGAN ist auf ${karte} zu langsam (${titel} ${tempo[modell] || 0} Bilder/s, braucht ${AJI_MIN_FPS})`;
+    if (gewaehlt !== modell) return `Real-ESRGAN ${titel} ist auf ${karte} zu langsam (${tempo[modell] || 0} Bilder/s) – es rechnet Anime`;
+    return "";
   }
 
   /*
@@ -464,8 +564,10 @@ class Hochrechner {
   status() {
     return { zustand: this.zustand, grund: this.grund, gpu: this.gpu?.name || "", port: regeln.PORT,
       verfahren: this.verfahrenAktiv(), wunsch: this.wunsch.verfahren, stufe: this.wunsch.stufe, linien: this.wunsch.linien,
-      stufeAktiv: this.wunsch.verfahren === "animejanai" ? this.ajiStufeWaehlen(this.wunsch.stufe) : null,
-      verfahrenGrund: this.wunsch.verfahren === "animejanai" ? (this.ajiGrund || this.ajiTempoGrund(this.wunsch.stufe)) : "",
+      stufeAktiv: this.wunsch.verfahren === "animejanai" ? this.ajiStufeWaehlen(this.wunsch.stufe)
+        : this.wunsch.verfahren === "realesrgan" ? this.esrganModellWaehlen(this.wunsch.stufe) : null,
+      verfahrenGrund: this.wunsch.verfahren === "animejanai" ? (this.ajiGrund || this.ajiTempoGrund(this.wunsch.stufe))
+        : this.wunsch.verfahren === "realesrgan" ? (this.esrganGrund || this.esrganTempoGrund(this.wunsch.stufe)) : "",
       sitzungen: [...this.sitzungen.values()].map((s) => ({ titel: s.titel, ab: s.lauf?.ab ?? null })) };
   }
 
@@ -475,9 +577,36 @@ class Hochrechner {
    * Sitzungen behalten ihr Verfahren - die naechste Folge nimmt das neue.
    */
   async verfahrenSetzen({ verfahren, stufe, linien = true } = {}, fortschritt = () => {}) {
-    this.wunsch = { verfahren: regeln.verfahrenNormalisieren(verfahren), stufe: regeln.ajiStufe(stufe), linien: linien !== false };
+    const art = regeln.verfahrenNormalisieren(verfahren);
+    this.wunsch = { verfahren: art, stufe: art === "realesrgan" ? regeln.esrganModell(stufe) : regeln.ajiStufe(stufe), linien: linien !== false };
     if (this.wunsch.verfahren === "animejanai" && this.zustand === "bereit") await this.ajiVorbereiten(fortschritt);
+    if (this.wunsch.verfahren === "realesrgan" && this.zustand === "bereit") await this.esrganVorbereiten(fortschritt);
     return this.status();
+  }
+
+  /*
+   * Real-ESRGAN: erst die AnimeJaNai-Laufzeit, dann die beiden Modelle samt
+   * Messung. Gemerkt wird nur, solange die Modelle wirklich daliegen (ohne
+   * rechnet aji still nichts).
+   */
+  esrganVorbereiten(fortschritt = () => {}) {
+    if (this.esrgan && this.aji && realesrganVorhanden(this.aji.ordner)) return Promise.resolve(this.esrgan);
+    if (this.esrganLaeuft) return this.esrganLaeuft;
+    this.esrgan = null;
+    this.esrganGrund = "";
+    this.esrganLaeuft = (async () => {
+      const aji = await this.ajiVorbereiten(fortschritt);
+      if (!aji) throw new Error(`braucht die AnimeJaNai-Laufzeit: ${this.ajiGrund || "nicht bereit"}`);
+      this.esrgan = await realesrganBereitstellen(aji, { abruf: this.abruf, fortschritt, ffmpegExe: this.exe });
+      const tempo = this.esrgan.tempo || {};
+      this.log(`[ELFIX HOCHRECHNER] Real-ESRGAN bereit auf ${this.esrgan.karte || "?"}: Anime ${tempo.anime ?? "?"}, Allgemein ${tempo.allgemein ?? "?"} Bilder/s (1080p -> 4K)`);
+      return this.esrgan;
+    })().catch((fehler) => {
+      this.esrganGrund = `Real-ESRGAN nicht bereit: ${String(fehler.message || fehler)}`;
+      this.log(`[ELFIX HOCHRECHNER] ${this.esrganGrund}`);
+      return null;
+    }).finally(() => { this.esrganLaeuft = null; });
+    return this.esrganLaeuft;
   }
 
   ajiVorbereiten(fortschritt = () => {}) {
@@ -620,9 +749,18 @@ class Hochrechner {
   async sitzungAnlegen({ url, start = 0, bild = {}, fassung = "", titel = "", wahl = null, vorrat = false }) {
     if (this.zustand !== "bereit") throw new Error("Hochrechner nicht bereit");
     if (!/^https?:\/\//.test(String(url || ""))) throw new Error("Folgenadresse fehlt");
-    const w = wahl ? { verfahren: regeln.verfahrenNormalisieren(wahl.verfahren), stufe: regeln.ajiStufe(wahl.stufe),
+    const art = wahl ? regeln.verfahrenNormalisieren(wahl.verfahren) : this.wunsch.verfahren;
+    const w = wahl ? { verfahren: art, stufe: art === "realesrgan" ? regeln.esrganModell(wahl.stufe) : regeln.ajiStufe(wahl.stufe),
       linien: wahl.linien !== false } : this.wunsch;
     if (w.verfahren === "animejanai" && !this.aji) await this.ajiVorbereiten();
+    // Real-ESRGAN: ohne Modell, Laufzeit oder Tempo gibt es kein Ersatzverfahren
+    // hier - der Player rechnet dann selbst (FSR/RTX/Anime4K).
+    let esrganWahl = null;
+    if (w.verfahren === "realesrgan") {
+      await this.esrganVorbereiten();
+      esrganWahl = this.esrgan ? this.esrganModellWaehlen(w.stufe) : null;
+      if (!esrganWahl) throw new Error(this.esrganGrund || this.esrganTempoGrund(w.stufe) || "Real-ESRGAN nicht bereit");
+    }
     const quelle = await quelleAufloesen(this.abruf, url, fassung);
     const bildBreite = Number(bild.breite) || 3840;
     const bildHoehe = Number(bild.hoehe) || 2160;
@@ -634,14 +772,21 @@ class Hochrechner {
      * Anime4K-Bild am naechsten kommen. Geladen wird dafuer nichts (9.12.2026).
      */
     let ersatz = false;
-    if (w.verfahren !== "animejanai" && this.gpu.placebo === false) {
+    if (w.verfahren === "anime4k" && this.gpu.placebo === false) {
       if (!this.aji && animejanaiVorhanden(path.join(this.ordner, "animejanai"))) await this.ajiVorbereiten();
       ersatz = Boolean(this.aji && this.ajiStufeWaehlen("performance"));
     }
     // Nur eine Stufe, die diese Karte sicher in Echtzeit schafft (ajiTempo).
     const ajiStufe = w.verfahren === "animejanai" && this.aji ? this.ajiStufeWaehlen(w.stufe)
       : ersatz ? this.ajiStufeWaehlen("performance") : null;
-    if (ajiStufe) {
+    if (esrganWahl) {
+      const modell = regeln.REALESRGAN.modelle[esrganWahl];
+      const fps = await this.bildrateHolen(quelle);
+      const esrganZiel = regeln.esrganZiel(quelle.breite || 1920, quelle.hoehe || 1080, bildBreite, bildHoehe);
+      namen = [`Real-ESRGAN ${modell.titel}`];
+      verfahren = { art: "animejanai", stufe: `esrgan-${esrganWahl}`, fps, zurueck: esrganZiel.zurueck || 0, titel: namen[0], linien: false };
+      ziel = { breite: esrganZiel.breite, hoehe: esrganZiel.hoehe };
+    } else if (ajiStufe) {
       const stufe = regeln.ANIMEJANAI.stufen[ajiStufe];
       const linien = w.linien;
       // Mit dunklen Linien setzt das letzte Glied die Schluesselbilder selbst -
@@ -882,4 +1027,5 @@ class Hochrechner {
 }
 
 module.exports = { Hochrechner, ffmpegBereitstellen, ffmpegKann, gpuWaehlen, quelleAufloesen, animejanaiBereitstellen,
+  realesrganBereitstellen, realesrganVorhanden,
   firewallVorhanden, firewallFreigeben, FIREWALL_NAME };

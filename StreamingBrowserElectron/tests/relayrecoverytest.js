@@ -71,6 +71,28 @@ test('Namentlicher Quellstatus, neue Generation und strikt sequenzieller Wiederb
   h.tick(900000); assert.equal(messages(a,'syncrecover').length,1,'no automatic retry loop');
 });
 
+test('Wer das Video laedt (AnimeJaNai), bekommt einmalig 30s; Stumme bleiben bei 5s', () => {
+  const h=harness(), a=h.client('a'), b=h.client('b'), e=h.title([a,b]);
+  // Stumm: nach 5 s ist der Start vorbei, wie bisher.
+  h.prepare(e,[a,b],''); h.ready(e,a); h.tick(5000); assert.equal(e.sync,null);
+  // Meldet b "laedt das Video", wartet die Runde bis 30 s ab Beginn.
+  const id=h.prepare(e,[a,b],''); h.ready(e,a); h.tick(1000);
+  h.context.syncLadestandMelden('a',e,b,{syncId:id,state:'video-loading'});
+  h.tick(4500); assert.ok(e.sync,'nach 5,5 s laeuft der Start noch');
+  // Weitere Meldungen verlaengern nicht ueber 30 s hinaus.
+  h.context.syncLadestandMelden('a',e,b,{syncId:id,state:'video-loading',detail:'AnimeJaNai'});
+  h.tick(24000); assert.ok(e.sync,'kurz vor 30 s laeuft er noch');
+  h.tick(600); assert.equal(e.sync,null,'nach 30 s ist Schluss');
+  // Wird b rechtzeitig bereit, startet die Runde sofort.
+  const id2=h.prepare(e,[a,b],''); h.ready(e,a);
+  h.context.syncLadestandMelden('a',e,b,{syncId:id2,state:'video-loading'});
+  h.tick(12000); assert.ok(e.sync); h.ready(e,b,id2);
+  assert.ok(messages(a,'syncstart').length>=1,'bereit nach 12 s startet');
+  // Eine laengere Frist (Folgenwechsel, 90 s) wird nicht verkuerzt.
+  const id3=h.prepare(e,[a,b]); h.context.syncLadestandMelden('a',e,b,{syncId:id3,state:'video-loading'});
+  h.tick(60000); assert.ok(e.sync,'Folgenwechsel behaelt 90 s');
+});
+
 test('Regulaeres Seek behaelt 5s; belegte Quellensuche bekommt einmalig 90s', () => {
   const h=harness(), a=h.client('a'), b=h.client('b'), e=h.title([a,b]);
   h.prepare(e,[a,b],''); h.ready(e,a); h.tick(5000); assert.equal(e.sync,null); assert.equal(messages(a,'syncrecover').length,0);

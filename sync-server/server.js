@@ -1723,6 +1723,12 @@ function naechstenWunschEntfernen(eintrag, geraetId) {
 }
 
 const SYNC_BEREIT_FRIST_MS = 5000;
+// Wer meldet, dass er das Video laedt, bekommt einmalig bis 30 s ab Beginn
+// (10.12.2026). Mit AnimeJaNai laedt der Player beim Einstieg in eine laufende
+// Runde erst das erste hochgerechnete Stueck - gemessen bis 15 s unter Last -,
+// und die Runde brach nach 5 s mit "Video nicht rechtzeitig bereit" ab. Ein
+// Geraet, das gar nichts meldet, haelt die Runde weiter nur 5 s auf.
+const SYNC_LADEN_FRIST_MS = 30000;
 const FOLGENWECHSEL_BEREIT_FRIST_MS = 90000;
 
 // Eine ausdrueckliche Wahl kann auch rueckwaerts gehen. Dann ist die alte,
@@ -1797,6 +1803,7 @@ function syncAbschliessen(raumcode, eintrag, phase, reason = "") {
 function syncFrist(raumcode, eintrag, frist, callback) {
   clearTimeout(eintrag.syncTimer);
   const id = eintrag.sync.id;
+  eintrag.sync.fristBis = Date.now() + frist;
   eintrag.syncTimer = setTimeout(() => {
     if (eintrag.sync?.id === id) callback();
   }, frist);
@@ -1940,6 +1947,17 @@ function syncQuellenfristSetzen(raumcode, eintrag) {
     () => syncZeitAbgelaufen(raumcode, eintrag));
 }
 
+function syncLadefristSetzen(raumcode, eintrag) {
+  const sync = eintrag.sync;
+  if (!sync || sync.recovery || sync.quelleNoetig || sync.ladenGemeldet) return;
+  sync.ladenGemeldet = true;
+  // Nur verlaengern, nie verkuerzen (eine laengere Frist, etwa beim
+  // Folgenwechsel, bleibt), und nur einmal ab Beginn der Generation.
+  const rest = sync.begonnen + SYNC_LADEN_FRIST_MS - Date.now();
+  if (rest <= (sync.fristBis || 0) - Date.now()) return;
+  syncFrist(raumcode, eintrag, Math.max(1, rest), () => syncZeitAbgelaufen(raumcode, eintrag));
+}
+
 function syncLadestandMelden(raumcode, eintrag, socket, nachricht) {
   const sync = eintrag?.sync;
   if (!sync || text(nachricht.syncId, 80) !== sync.id
@@ -1949,6 +1967,7 @@ function syncLadestandMelden(raumcode, eintrag, socket, nachricht) {
   if (!["source-search", "confirmation-required", "video-loading", "error"].includes(state)) return;
   syncStatusSetzen(eintrag, socket.geraetId, state, nachricht.detail);
   if (["source-search", "confirmation-required", "error"].includes(state)) syncQuellenfristSetzen(raumcode, eintrag);
+  else if (state === "video-loading") syncLadefristSetzen(raumcode, eintrag);
   standSenden(raumcode, eintrag);
 }
 

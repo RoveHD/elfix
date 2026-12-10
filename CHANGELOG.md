@@ -3,6 +3,32 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.1.6 — 10. Dezember 2026
+
+- **Real-ESRGAN als neue Upscaling-Methode.** Der Hochrechner am PC rechnet
+  mit Real-ESRGAN (xinntao, BSD-3) – bei Anime mit dem Anime-Modell, bei
+  Serien und Filmen mit dem allgemeinen, als Alternative zu RTX Video. Die
+  beiden Modelle (zusammen 3,7 MB) lädt ELFIX beim ersten Mal mit Prüfsumme
+  nach und misst die Karte; dafür braucht es die AnimeJaNai-Laufzeit. Schafft
+  die Karte das allgemeine Modell nicht sicher in Echtzeit, rechnet sie das
+  schnellere Anime-Modell; geht beides nicht, rechnet der Player selbst wie
+  bei „Automatisch“. Eine echte Folge im Player ist damit noch nicht
+  abgespielt worden, nur die Kette mit einem Testvideo.
+- **Folgenstart wartet auf AnimeJaNai.** Allein wie in der Watchparty lädt
+  der Player am Folgenanfang direkt AnimeJaNai, ohne Anime4K vorweg. In 2.1.5
+  blieb eine Runde ohne vorgerechnete Folge ganz bei Anime4K.
+- **Methode oben im Player wählbar.** Die Leiste zeigt Filler, Upscaling,
+  Methode und Auflösung nebeneinander; in schmalen Fenstern brechen die
+  Knöpfe um, „Schließen“ bleibt daneben.
+- **Längere Startfrist für ladende Teilnehmer.** Meldet ein Gerät „lädt das
+  Video“, wartet ein gemeinsamer Start einmalig bis zu 30 Sekunden statt 5.
+  Wer gar nichts meldet, hält die Runde weiter nur 5 Sekunden auf. Wirkt erst
+  mit dem Relay aus dieser Version.
+- **Ton nach dem Umschalten auf AnimeJaNai.** Nach der Übernahme des
+  hochgerechneten Stroms wird die Tonausgabe ausdrücklich fortgesetzt und ihr
+  Zustand protokolliert. Die Ursache des gemeldeten fehlenden Tons ist damit
+  nicht belegt behoben.
+
 ## 2.1.5 — 10. Dezember 2026
 
 - **Gemeinsamer Filler-Schalter im Player.** Neben Upscaling kann jedes

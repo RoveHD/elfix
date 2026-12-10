@@ -226,12 +226,15 @@ pruefe("Firewall-Frage nur, wenn der Fernseher bedient wird",
   /hochrechner\.programm = fernseher && app\.isPackaged \? process\.execPath : ""/.test(main)
   && /async freigabePruefen\(fortschritt = \(\) => \{\}\) \{\s*if \(!this\.programm/.test(dienst));
 pruefe("Player-Strom: eigene Wahl je Sitzung, Ausweis nur fuer 127.0.0.1, Ende mit dem Player",
-  /ipcMain\.handle\("spieler:hochrechner-quelle"/.test(main) && /wahl: \{ verfahren: "animejanai"/.test(main)
+  /ipcMain\.handle\("spieler:hochrechner-quelle"/.test(main)
+  && main.includes('return { verfahren: "animejanai", stufe: settings.hochrechner?.stufe, linien: false };') && main.includes("    wahl });")
   && /spielerHochrechnerAdresse\(request\?\.url\)/.test(main) && /spielerRtxStop\(\);\s*spielerHochrechnerBeenden\(\);/.test(main));
 const spielerSkript = fs.readFileSync(path.join(__dirname, "../src/renderer/spieler.js"), "utf8");
 pruefe("Player: Hochrechner-Strom ohne Anker ab der Stelle, sonst Anime4K",
   /if \(absolut\) \{\s*tonspurWaehlen\(instanz, fassungWahl\.value\);\s*anker\.beenden\(true\);/.test(spielerSkript)
-  && /function hochrechnerRueckfall\(grund\) \{\s*hochrechnerSoll = false;\s*linienFilter\?\.setzeAktiv\(false\);\s*auftrag\.videoUpscalingMethod = "anime4k";/.test(spielerSkript));
+  && /function hochrechnerRueckfall\(grund\) \{\s*hochrechnerSoll = false;\s*linienFilter\?\.setzeAktiv\(false\);[^}]*auftrag\.videoUpscalingMethod = ersatz;/.test(spielerSkript)
+  // AnimeJaNai faellt auf Anime4K zurueck, Real-ESRGAN auf die Automatik des Hauptprozesses.
+  && spielerSkript.includes('? upscalingVerfahren(auftrag?.videoUpscalingErsatz) : "anime4k");'));
 // Aus/An mitten in der Folge (8.12.2026 gemessen: zwei Sitzungen, 25 s bis zum Bild).
 pruefe("Player: ein Hochrechner-Start je Umschalten, ab der aktuellen Stelle, Linien auf der eigenen Karte",
   spielerSkript.includes("willStrom !== hochrechnerSoll") && spielerSkript.includes("{ breite: Math.round(hoehe * 16 / 9), hoehe, ab }")
@@ -240,11 +243,13 @@ pruefe("Player: ein Hochrechner-Start je Umschalten, ab der aktuellen Stelle, Li
   && main.includes("const ab = Number.isFinite(Number(bild.ab))") && main.includes("stufe: settings.hochrechner?.stufe, linien: false }"));
 // Nahtlos (9.12.2026): vorher 10-15 s Standbild beim Start, 5 s Ladekreis beim Aus.
 // Gemessen danach: erstes Bild 4,4 s, Wechsel ohne Stand, Sprung oder Ladekreis.
-pruefe("Player: AnimeJaNai startet hinter dem Original mit Anime4K und uebernimmt per Ueberbild",
-  /originalMitAnime4k\(\);\s*hochrechnerNachziehen\(\);/.test(spielerSkript)
+// Seit 10.12.2026 wartet der Start auf AnimeJaNai (Wunsch des Nutzers); das
+// Ueberbild bleibt fuer das Umschalten mitten in der Folge.
+pruefe("Player: Start wartet auf AnimeJaNai, Umschalten mitten in der Folge per Ueberbild",
+  !/originalMitAnime4k\(\);\s*hochrechnerNachziehen\(\);/.test(spielerSkript)
   && spielerSkript.includes("function ueberVorbereiten(adresse, ab, linien)") && spielerSkript.includes("function ueberEinblendenBei(ziel)")
   && spielerSkript.includes("starten({ ...neuerAuftrag, startzeit: ziel, vorladen: true, uebergang: true, gelaufenBisher: gelaufen })")
-  && spielerSkript.includes("if (!vorrat?.bereit && !inRunde && bruecke.hochrechnerQuelle) {"));
+  && spielerSkript.includes("hochrechnerFragen(Number(auftrag.startzeit) || 0)"));
 // 9.12.2026 nachmittags: "ruckelt, Szenen werden geskippt" - im Protokoll vier
 // Sitzungen in zwei Sekunden; und der Wechsel zeigte erst AnimeJaNai ohne, dann
 // mit Linien. Gemessen danach: eine Sitzung, auch mit 12 s langsamerem Hochrechner.
@@ -282,16 +287,55 @@ pruefe("Player: Nachgereichtes (naechste Folge, Titel) steht auch im Auftrag",
 // macht den AnimeJaNai-Teilnehmer so schnell bereit wie die anderen.
 pruefe("Runde: der Vorrat gilt auch dort, ein Quellwechsel mitten in der Runde nicht",
   spielerSkript.includes("const vorrat = bruecke.hochrechnerVorrat ? await bruecke.hochrechnerVorrat(id)")
-  && spielerSkript.includes("if (!vorrat?.bereit && !inRunde && bruecke.hochrechnerQuelle) {")
   && spielerSkript.includes("return !inRunde && (!Number.isFinite(dauer)"));
 // Eine Karte ohne Resizable BAR: kein Anime4K vom PC -> AnimeJaNai Performance, ohne Download.
 pruefe("Fernseher ohne libplacebo: AnimeJaNai Performance als Ersatz, nur wenn schon geladen",
-  dienst.includes('if (w.verfahren !== "animejanai" && this.gpu.placebo === false) {')
+  dienst.includes('if (w.verfahren === "anime4k" && this.gpu.placebo === false) {')
   && dienst.includes('if (!this.aji && animejanaiVorhanden(path.join(this.ordner, "animejanai"))) await this.ajiVorbereiten();')
   && dienst.includes(': ersatz ? this.ajiStufeWaehlen("performance") : null;'));
 pruefe("Einstellung: Verfahren und Stufe ueberstehen das Speichern",
   /verfahren: quelle\.verfahren === "animejanai" \? "animejanai" : "anime4k"/.test(main)
   && /ipcMain\.handle\("hochrechner:verfahren"/.test(main));
+
+/* ------------------------------------------- Real-ESRGAN (10.12.2026) */
+{
+  const conf = r.ajiKonfiguration();
+  pruefe("Real-ESRGAN: eigene Steckplaetze 3/4, vorher auf 540 Zeilen, AnimeJaNai unveraendert",
+    r.ajiSlot("performance") === 1 && r.ajiSlot("balanced") === 2 && r.ajiSlot("esrgan-anime") === 3
+    && r.ajiSlot("esrgan-allgemein") === 4 && r.ajiSlot("esrgan-unsinn") === 4 && r.ajiSlot("unsinn") === 2
+    && /\[slot_3\]\nprofile_name=ELFIX Real-ESRGAN Anime\nchain_1_max_fps=61\nchain_1_model_1_resize_height_before_upscale=540\nchain_1_model_1_name=4x_realesr-animevideov3_fp16\n/.test(conf)
+    && /\[slot_4\][^[]*chain_1_model_1_name=4x_realesr-general-x4v3_fp16\n/.test(conf)
+    && /\[slot_2\]\nprofile_name=ELFIX Balanced\nchain_1_max_fps=61\nchain_1_model_1_name=2x_AnimeJaNai/.test(conf), conf);
+  pruefe("Real-ESRGAN: Verfahren und Modellwahl normalisiert",
+    r.verfahrenNormalisieren("realesrgan") === "realesrgan" && r.verfahrenNormalisieren("x") === "anime4k"
+    && r.esrganModell("anime") === "anime" && r.esrganModell("allgemein") === "allgemein" && r.esrganModell("balanced") === "allgemein");
+  const z = [r.esrganZiel(1920, 1080, 3840, 2160), r.esrganZiel(1920, 1080, 2560, 1440), r.esrganZiel(1280, 720, 3840, 2160),
+    r.esrganZiel(1920, 800, 3840, 2160), r.esrganZiel(0, 0, 3840, 2160)];
+  pruefe("Real-ESRGAN: 540 -> 2160, kleineres Bild am Ende heruntergerechnet, Breitbild passend",
+    JSON.stringify(z) === JSON.stringify([{ breite: 3840, hoehe: 2160 }, { breite: 2560, hoehe: 1440, zurueck: 1440 },
+      { breite: 3840, hoehe: 2160 }, { breite: 3840, hoehe: 1600, zurueck: 1600 }, null]), JSON.stringify(z));
+  const esrganKette = r.ajiArgumente({ quelle: "q", ab: 2, rohr: "R", ordner: "o", ajiOrdner: "a", stufe: "esrgan-allgemein",
+    fps: 25, zurueck: 1440 });
+  const slot = esrganKette.rechnen[esrganKette.rechnen.indexOf("--slot") + 1];
+  pruefe("Real-ESRGAN: die Kette rechnet auf Steckplatz 4 und rechnet auf 1440 zurueck",
+    slot === "4" && esrganKette.rechnen.includes("--final-resize-height") && esrganKette.rechnen.includes("1440"), slot);
+  const { modelle, adresse } = r.REALESRGAN;
+  pruefe("Real-ESRGAN: Modelle aus dem eigenen Release, festgenagelt per SHA-256",
+    adresse === "https://github.com/RoveHD/elfix/releases/download/modelle-realesrgan-1/"
+    && Object.values(modelle).every((m) => /^[0-9a-f]{64}$/.test(m.sha256) && /^4x_realesr-[a-z0-9-]+_fp16$/.test(m.modell)));
+  pruefe("Real-ESRGAN im Dienst: laedt nur Fehlendes, prueft vor jeder Sitzung, ohne Modell keine Sitzung",
+    dienst.includes("async function realesrganBereitstellen(aji,") && dienst.includes("if (fs.existsSync(ziel)) continue;")
+    && dienst.includes("if (this.esrgan && this.aji && realesrganVorhanden(this.aji.ordner)) return Promise.resolve(this.esrgan);")
+    && dienst.includes('if (!esrganWahl) throw new Error(this.esrganGrund || this.esrganTempoGrund(w.stufe) || "Real-ESRGAN nicht bereit");')
+    && dienst.includes('if (!kurz.ok || !lang.ok || /no chain active/.test(lang.text)) { tempo[name] = 0; continue; }'));
+  pruefe("Real-ESRGAN im Player: Anime-Modell bei Anime, sonst Allgemein; Linien nur bei AnimeJaNai",
+    main.includes('return { verfahren: "realesrgan", stufe: spielerUpscalingAnimation() ? "anime" : "allgemein", linien: false };')
+    && main.includes('const linienErlaubt = wahl.verfahren === "animejanai" && settings.hochrechner?.linien !== false;')
+    && main.includes('if (methode === "realesrgan") return "realesrgan";')
+    && main.includes('const SPIELER_UPSCALING_METHODEN = ["auto", "animejanai", "realesrgan", "anime4k", "fsr1", "rtx"];')
+    && spielerSkript.includes('["realesrgan", "Real-ESRGAN"]')
+    && spielerSkript.includes("hochrechnerStromMethode !== upscalingVerfahren(methode)"));
+}
 
 const fehler = pruefungen.filter((ok) => !ok).length;
 console.log(`\n${pruefungen.length - fehler}/${pruefungen.length} bestanden`);

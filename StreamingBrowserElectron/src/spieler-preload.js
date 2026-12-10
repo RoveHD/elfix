@@ -96,9 +96,11 @@ contextBridge.exposeInMainWorld("elfixSpieler", {
   untertitelMerken: (id, vorgabe) => ipcRenderer.send("spieler:untertitel", id, vorgabe),
   aufSkipEinstellung: (rueckruf) => ipcRenderer.on("spieler:skip-einstellung", (_ereignis, an) => rueckruf(an)),
   aufTon: (rueckruf) => ipcRenderer.on("spieler:ton", (_ereignis, ton) => rueckruf(ton)),
-  aufUpscaling: (rueckruf) => ipcRenderer.on("spieler:upscaling", (_ereignis, an, methode, aufloesung) => rueckruf(an, methode, aufloesung)),
+  aufUpscaling: (rueckruf) => ipcRenderer.on("spieler:upscaling", (_ereignis, an, methode, aufloesung, methodeWahl) =>
+    rueckruf(an, methode, aufloesung, methodeWahl)),
   upscalingStatus: (id, status) => ipcRenderer.send("spieler:upscaling-status", id, status),
-  upscalingSetzen: (id, an, aufloesung) => ipcRenderer.invoke("spieler:upscaling-setzen", id, an, aufloesung),
+  upscalingSetzen: (id, an, aufloesung, methode) => ipcRenderer.invoke("spieler:upscaling-setzen", id, an, aufloesung,
+    ...(methode === undefined ? [] : [methode])),
   hochrechnerQuelle: (id, bild) => ipcRenderer.invoke("spieler:hochrechner-quelle", id, bild),
   hochrechnerVorrechnen: (id, bild) => ipcRenderer.invoke("spieler:hochrechner-vorrechnen", id, bild),
   hochrechnerVorrat: (id) => ipcRenderer.invoke("spieler:hochrechner-vorrat", id),
