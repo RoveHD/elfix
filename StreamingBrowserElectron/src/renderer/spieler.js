@@ -31,6 +31,7 @@ const bruecke = window.elfixSpieler || {
   fillerUeberspringenSetzen() { return Promise.resolve({ ok: false }); }, naechste() { return Promise.resolve({ ok: false }); },
   hochrechnerQuelle() { return Promise.resolve({ ok: false, grund: "ohne Bruecke" }); },
   hochrechnerVorrechnen() { return Promise.resolve({ ok: false }); }, hinweis() {}, hochrechnerVorrat() { return Promise.resolve({ bereit: false }); },
+  hochrechnerFortschritt() { return Promise.resolve(null); },
   fehler() {}, schliessen() {}, vollbild() {}, miniStatus() {}, folgen() {}, wechseln() {}, hoster() {}, filler() { return Promise.resolve(null); },
   anbieterSeite() { return Promise.resolve("fehlgeschlagen"); },
   takt() {}, aktion() {}, aufLeiste() {}, tempo() {}, aufTempo() {},
