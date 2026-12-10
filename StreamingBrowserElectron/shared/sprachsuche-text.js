@@ -9,15 +9,36 @@
 // "elf ix", "helfix" ...). Damit ein Satz im Film nicht staendig die Suche
 // oeffnet, braucht es davor eine Anrede ("hey", "hallo", "okay") - oder es
 // steht ganz am Anfang des Gesagten.
+//
+// Seit es die Erkennung auch auf Englisch, Franzoesisch, Spanisch und
+// Italienisch gibt, stehen deren Anreden ("hi", "salut", "oye", "ehi") und
+// Verhoerer ("health fix", "elle fixe") mit drin. Die nicht-deutschen
+// Verhoerer sind vermutet, nicht an einer echten Aufnahme gemessen.
 (function sprachsucheTextUmd(root, factory) {
   const api = factory();
   if (typeof module === "object" && module.exports) module.exports = api;
   root.ELFIX_SPRACHSUCHE_TEXT = api;
 }(globalThis, function createSprachsucheText() {
-  const NAME = "(?:elf\\s*fix(?:e|es)?|elf\\s*ix|elf\\s*vix|elf\\s*ficks|elf\\s*fisch|elfi[sx]?|helf\\s*fix|helf\\s*ix|hell\\s*fix|el\\s*fix)";
-  const ANREDE = "(?:hey|hei|hej|hay|he|hi|ey|hallo|okay|ok|o\\s*k)";
-  const MIT_ANREDE = new RegExp(`(?:^|\\s)${ANREDE}\\s+${NAME}(?=\\s|$)`, "u");
-  const AM_ANFANG = new RegExp(`^${NAME}(?=\\s|$)`, "u");
+  const KERN = "elf\\s*fix(?:e|es)?|elf\\s*ix|elf\\s*vix|elf\\s*ficks|elf\\s*fisch|elfi[sx]?|helf\\s*fix|helf\\s*ix|hell\\s*fix|el\\s*fixe?"
+    + "|elf\\s*(?:ex|eggs|fixed)|elfics";
+  // Nur mit Anrede: "elle fixe" ist ein ganz gewoehnlicher franzoesischer
+  // Satzanfang, "health fix" ein englischer.
+  const NAME = `(?:${KERN}|health\\s*fix|elle\\s*fixe?|el\\s*fis)`;
+  // "herr"/"hier": so kommt ein "Hey" beim deutschen Modell oft an (gemessen).
+  const ANREDE = "(?:hey|hei|hej|hay|he|hé|hi|ey|eh|hallo|okay|ok|o\\s*k|herr|hier|salut|dis|oye|hola|ehi|ciao)";
+  // Zwischen Anrede und Name darf eine kurze Silbe stehen ("herr wie elf fix").
+  const MIT_ANREDE = new RegExp(`(?:^|\\s)${ANREDE}\\s+(?:\\S{1,4}\\s+)?${NAME}(?=\\s|$)`, "u");
+  const AM_ANFANG = new RegExp(`^(?:${KERN})(?=\\s|$)`, "u");
+  // Gemessen am 10.12.2026 mit dem echten deutschen Modell (vosk-model-small-
+  // de-0.15) und sechs Windows-Stimmen: "Hey Elfix" kommt meist als "herr wie
+  // l fix", "herr ihr l fix", "die l fix", "o k l fix" an - der Name wird zum
+  // Buchstaben L, die Anrede zu irgendeiner kurzen Silbe. Nach dem alten
+  // Muster weckte davon kein einziger Satz (0 von 28). "l fix" schreibt die
+  // Erkennung sonst nie, es reicht deshalb mit bis zu zwei kurzen Woertern
+  // davor. "fix" allein ist ein gewoehnliches Wort ("mach mal fix") und zaehlt
+  // nur direkt nach einer klaren Anrede ("hey fix", "okay fix").
+  const L_FIX = /(?:^|\s)(?:\S{1,6}\s+){0,2}l\s*fix(?=\s|$)/u;
+  const NUR_FIX = /(?:^|\s)(?:hey|hallo|okay|ok|o\s*k)\s+fix(?=\s|$)/u;
 
   function normal(text) {
     return String(text || "").toLocaleLowerCase("de")
@@ -31,9 +52,12 @@
    */
   function weckwort(text) {
     const satz = normal(text);
-    const treffer = MIT_ANREDE.exec(satz) || AM_ANFANG.exec(satz);
-    if (!treffer) return { erkannt: false, rest: "" };
-    return { erkannt: true, rest: bereinigen(satz.slice(treffer.index + treffer[0].length)) };
+    const treffer = MIT_ANREDE.exec(satz) || AM_ANFANG.exec(satz) || L_FIX.exec(satz) || NUR_FIX.exec(satz);
+    if (!treffer) return { erkannt: false, rest: "", roh: "" };
+    // roh: das Gesagte nach dem Weckwort, unbereinigt - daraus liest der
+    // Sprachassistent Befehle ("spiel weiter" ist kein Titel "weiter").
+    const roh = satz.slice(treffer.index + treffer[0].length).trim();
+    return { erkannt: true, rest: bereinigen(roh), roh };
   }
 
   // Was vor dem Titel steht, wenn man mit einer App spricht.
@@ -47,7 +71,7 @@
   /** Aus dem Gesagten die Anfrage: Weckwort und Befehlswoerter weg. */
   function bereinigen(text) {
     let satz = normal(text);
-    const weck = MIT_ANREDE.exec(satz) || AM_ANFANG.exec(satz);
+    const weck = MIT_ANREDE.exec(satz) || AM_ANFANG.exec(satz) || L_FIX.exec(satz) || NUR_FIX.exec(satz);
     if (weck && weck.index === 0) satz = satz.slice(weck[0].length).trim();
     for (let runde = 0; runde < 3; runde += 1) {
       const vorher = satz;

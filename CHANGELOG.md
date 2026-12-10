@@ -3,6 +3,29 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.1.8 — 11. Dezember 2026
+
+- **Hochrechner ohne Stocken.** Die AnimeJaNai- und Real-ESRGAN-Kette blieb
+  an jeder Stückgrenze der Quelle stehen und startete nach 8 Sekunden neu –
+  im Player Ruckler und Sprünge. Ursache: Verbindungen von ffmpeg wurden auf
+  dem Rechner sporadisch abgebrochen (gemessen 6 von 20, auch auf
+  127.0.0.1). Jetzt lädt ELFIX die Stücke von Bild und Ton selbst
+  vollständig vor und gibt sie ffmpeg über Windows-Pipes. An einer echten
+  Folge: keine Neustarts mehr, ein 4-Sekunden-Stück in 1–3 Sekunden. Die
+  Anime4K-Kette für den Fernseher liest wie bis 2.1.6 direkt vom Hoster.
+- **Kein „Zeitachse der Playlist konnte nicht gelesen werden“ beim Start.**
+  Eine überholte Anfrage an den Hochrechner fällt nicht mehr auf die
+  Originalquelle zurück, die dann neben dem Hochrechner hing.
+- **„Automatisch“ ohne Wartezeit.** Fehlen ffmpeg oder die Modelle noch,
+  lädt ELFIX sie erst beim ersten Folgenstart im Hintergrund, und diese
+  Folge rechnet der Player selbst; auf einen noch startenden Hochrechner
+  wartet er höchstens 15 Sekunden. Vorher blieb der Player dabei leer.
+- **„Hey ELFIX“ als Assistent.** Versteht Befehle in Deutsch, Englisch,
+  Französisch, Spanisch und Italienisch: Serie öffnen, Folge und Staffel
+  wählen, Wiedergabe steuern, Intro überspringen, Upscaling schalten; bei
+  Unklarem fragt er nach. Die Erkennung mit echtem Mikrofon und in den
+  Sprachen außer Deutsch ist noch nicht im Alltag erprobt.
+
 ## 2.1.7 — 10. Dezember 2026
 
 - **Ton beim Hochrechnen.** AnimeJaNai und Real-ESRGAN behalten separate Tonspuren der HLS-Quelle. Zwei echte 4K-Proben liefen im ELFIX-Player mit messbarem Ton.

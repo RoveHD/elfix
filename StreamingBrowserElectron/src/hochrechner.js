@@ -417,28 +417,36 @@ function ajiZiel(quelleBreite, quelleHoehe, bildBreite, bildHoehe) {
  * also eine feste GOP von 4 s in Bildern - dafuer die Bildrate der Quelle.
  */
 function ajiArgumente({ quelle, referer, agent, ab = 0, rohr, ordner, ajiOrdner, stufe = "balanced", fps = 24,
-  zurueck = 0, bitrate = "15M", praefix = "stueck", linien = null, tempo = 1.5, anlauf = 24 }) {
+  zurueck = 0, bitrate = "15M", praefix = "stueck", linien = null, tempo = 1.5, anlauf = 24, eingang = null }) {
   const start = ab * STUECK_S;
   const kopf = [referer ? `Referer: ${referer}` : "", agent ? `User-Agent: ${agent}` : ""]
     .filter(Boolean).map((zeile) => `${zeile}\r\n`).join("");
   const gop = Math.max(1, Math.round(STUECK_S * (fps || 24)));
+  // Gleichmaessig statt in Schueben (9.12.2026, "es darf niemals ein Bild
+  // fehlen"). Ungebremst rechnete die Kette, so schnell die Quelle lieferte:
+  // 3-4 s lang 95 % auf der Karte, die auch das Bild zeigt, dann Pause - in
+  // drei Minuten 55-mal ueber 90 %, selbst mit vollem Vorrat. Jetzt liest
+  // das erste Glied nach einem Anlauf von 24 s (der Start und der Uebergang
+  // brauchen das erste Bild schnell) mit 1,5-facher Echtzeit: der Vorrat
+  // waechst weiter um eine halbe Sekunde je Sekunde, die Karte bleibt frei.
+  // Faellt die Quelle zurueck (Netz), holt sie mit doppeltem Tempo auf.
+  const bremse = ["-readrate", String(tempo), "-readrate_initial_burst", String(anlauf), "-readrate_catchup", String(tempo + 0.5)];
   const holen = [
     "-hide_banner", "-nostdin", "-loglevel", "warning",
-    ...(kopf ? ["-headers", kopf] : []),
-    "-rw_timeout", "6000000", "-http_persistent", "0", "-seg_max_retry", "5",
-    "-reconnect", "1", "-reconnect_on_network_error", "1", "-reconnect_delay_max", "5",
-    ...(start > 0 ? ["-ss", String(start)] : []),
-    // Gleichmaessig statt in Schueben (9.12.2026, "es darf niemals ein Bild
-    // fehlen"). Ungebremst rechnete die Kette, so schnell die Quelle lieferte:
-    // 3-4 s lang 95 % auf der Karte, die auch das Bild zeigt, dann Pause - in
-    // drei Minuten 55-mal ueber 90 %, selbst mit vollem Vorrat. Jetzt liest
-    // das erste Glied nach einem Anlauf von 24 s (der Start und der Uebergang
-    // brauchen das erste Bild schnell) mit 1,5-facher Echtzeit: der Vorrat
-    // waechst weiter um eine halbe Sekunde je Sekunde, die Karte bleibt frei.
-    // Faellt die Quelle zurueck (Netz), holt sie mit doppeltem Tempo auf.
-    "-readrate", String(tempo), "-readrate_initial_burst", String(anlauf), "-readrate_catchup", String(tempo + 0.5),
-    "-i", quelle,
-    "-map", "0:v:0", "-map", "0:a:0?", "-c:v", "rawvideo", "-pix_fmt", "yuv420p", "-c:a", "pcm_s16le",
+    // Eingang ueber Named Pipes aus dem Quellenpuffer (10.12.2026, quellenpuffer.js):
+    // je Spur ab dem Stueck der Startstelle, -ss relativ dazu. Sonst wie bisher vom Hoster.
+    ...(eingang ? [
+      ...(eingang.versatzBild > 0 ? ["-ss", String(eingang.versatzBild)] : []), ...bremse, "-i", eingang.bild,
+      ...(eingang.ton ? [...(eingang.versatzTon > 0 ? ["-ss", String(eingang.versatzTon)] : []), ...bremse, "-i", eingang.ton] : [])
+    ] : [
+      ...(kopf ? ["-headers", kopf] : []),
+      "-rw_timeout", "6000000", "-http_persistent", "0", "-seg_max_retry", "5",
+      "-reconnect", "1", "-reconnect_on_network_error", "1", "-reconnect_delay_max", "5",
+      ...(start > 0 ? ["-ss", String(start)] : []),
+      ...bremse,
+      "-i", quelle
+    ]),
+    "-map", "0:v:0", "-map", eingang?.ton ? "1:a:0?" : "0:a:0?", "-c:v", "rawvideo", "-pix_fmt", "yuv420p", "-c:a", "pcm_s16le",
     "-f", "nut", "pipe:1"
   ];
   const rechnen = [

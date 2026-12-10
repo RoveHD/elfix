@@ -112,6 +112,34 @@ function buehne({ mikrofon = true, modellFehler = false } = {}) {
   w.zustand.befehl({ typ: "stopp" });
   pruefe("Stopp schliesst das Mikrofon", w.zustand.spurenGestoppt === 1 && w.typen().at(-1) === "zustand:aus");
 
+  // --- Befehle: der ganze Satz reist als roh mit ---
+  const b = buehne();
+  b.zustand.befehl({ typ: "start", modus: "weckwort" });
+  await ruhen();
+  b.zustand.erkenner.sagen("hey elfix spiel weiter");
+  const befehl = b.gemeldet.find((e) => e.typ === "anfrage");
+  pruefe("Ein Befehl kommt mit dem ganzen Satz (roh) an", befehl?.roh === "spiel weiter" && befehl.text === "weiter",
+    JSON.stringify(befehl));
+
+  // --- Nachfrage: der naechste Satz ist die Antwort, ohne Weckwort ---
+  b.zustand.befehl({ typ: "start", modus: "einmal", nachfrage: true });
+  await ruhen();
+  pruefe("Bei einer Nachfrage hoert sie zu", b.typen().at(-1) === "zustand:hoert", b.typen().slice(-2).join(","));
+  b.zustand.erkenner.sagen("nummer zwei");
+  const antwort = b.gemeldet.filter((e) => e.typ === "anfrage").at(-1);
+  pruefe("Die Antwort kommt als Nachfrage an", antwort?.quelle === "nachfrage" && antwort.roh === "nummer zwei", JSON.stringify(antwort));
+  pruefe("und danach wartet sie wieder auf das Weckwort", b.typen().at(-1) === "zustand:wartet" && b.zustand.spurenGestoppt === 0,
+    b.typen().slice(-2).join(","));
+  b.zustand.erkenner.sagen("hey elfix pause");
+  pruefe("Der naechste Weckwortsatz ist keine Nachfrage mehr",
+    b.gemeldet.filter((e) => e.typ === "anfrage").at(-1)?.quelle === "weckwort");
+  // Auch ein "nein" ist eine Antwort - selbst wenn die Bereinigung nichts uebrig laesst.
+  b.zustand.befehl({ typ: "start", modus: "einmal", nachfrage: true });
+  await ruhen();
+  b.zustand.erkenner.sagen("bitte");
+  const leer = b.gemeldet.filter((e) => e.typ === "anfrage").at(-1);
+  pruefe("Eine Nachfrage meldet auch kurze Antworten", leer?.quelle === "nachfrage" && leer.roh === "bitte", JSON.stringify(leer));
+
   // --- Fehler ---
   const m = buehne({ mikrofon: false });
   m.zustand.befehl({ typ: "start", modus: "einmal" });

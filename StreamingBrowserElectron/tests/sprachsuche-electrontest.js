@@ -19,6 +19,9 @@ const pruefe = (n, b, d) => { pruefungen.push(Boolean(b)); console.log(`${b ? "O
 const frist = setTimeout(() => { console.error("FAIL Zeitlimit"); app.exit(1); }, 150000);
 const ablage = fs.mkdtempSync(path.join(os.tmpdir(), "elfix-sprachsuche-"));
 app.setPath("userData", path.join(ablage, "profil"));
+// Ohne eigenes Hauptfenster wuerde Electron beim Schliessen des letzten
+// (unsichtbaren) Erkennungsfensters beenden - mitten im Test.
+app.on("window-all-closed", () => {});
 
 /** Ein ZIP wie die von Vosk: Ordner obenauf, Dateien teils gepackt. */
 function zipBauen(dateien) {
@@ -111,9 +114,21 @@ app.whenReady().then(async () => {
   fs.writeFileSync(ersatz, tarGz);
   let da = true;
   const fensterModell = { ziel: ersatz, vorhanden: () => da && fs.existsSync(ersatz), bereitstellen: async () => ersatz };
+  // Wie in main.js: das Modell kommt aus einer Funktion - je nach eingestellter Sprache.
+  let aktuellesModell = fensterModell;
   const ereignisse = [];
   let warten = null;
-  const sprachsuche = require("../src/sprachsuche-fenster").erstellen({ BrowserWindow, session, ipcMain, modell: fensterModell,
+  // Was an die Seite geschickt wird, wird mitgeschrieben - unabhaengig davon,
+  // ob das Fenster nach dem (gewollten) Modellfehler noch lebt.
+  const gesendet = [];
+  class AufzeichnendesFenster extends BrowserWindow {
+    constructor(optionen) {
+      super(optionen);
+      const senden = this.webContents.send.bind(this.webContents);
+      this.webContents.send = (kanal, ...werte) => { gesendet.push({ kanal, wert: werte[0] }); return senden(kanal, ...werte); };
+    }
+  }
+  const sprachsuche = require("../src/sprachsuche-fenster").erstellen({ BrowserWindow: AufzeichnendesFenster, session, ipcMain, modell: () => aktuellesModell,
     melden: (e) => { ereignisse.push(e); warten?.(e); } });
   const auf = (bedingung, ms = 90000) => new Promise((ok) => {
     if (ereignisse.some(bedingung)) { ok(true); return; }
@@ -145,18 +160,76 @@ app.whenReady().then(async () => {
   pruefe("Das Fenster ist danach geschlossen", !sprachsuche.fenster);
   da = false;
 
+  // --- Andere Sprache: eigenes Modell unter eigener Adresse ---
+  const ersatzEn = path.join(ablage, "ersatz-en.tar.gz");
+  fs.writeFileSync(ersatzEn, tarGz);
+  aktuellesModell = { sprache: "en", ziel: ersatzEn, vorhanden: () => fs.existsSync(ersatzEn), bereitstellen: async () => ersatzEn };
+  ereignisse.length = 0;
+  sprachsuche.neuLaden();
+  await sprachsuche.starten("weckwort");
+  const enInhalt = sprachsuche.fenster.webContents;
+  const enAdresse = await enInhalt.executeJavaScript("window.ElfixSprachsucheHost.modellUrl()");
+  pruefe("Englisch hat seine eigene Modelladresse", enAdresse === "https://sprachmodell.elfix.invalid/en.tar.gz", enAdresse);
+  const abrufe2 = await enInhalt.executeJavaScript(`Promise.all([${JSON.stringify(enAdresse)}, "https://sprachmodell.elfix.invalid/de.tar.gz"]
+    .map(u => fetch(u).then(r => r.status, () => 'fehler'))).then(a => a.join(' '))`);
+  pruefe("Ausgeliefert wird nur das Modell der eingestellten Sprache", abrufe2 === "200 404", abrufe2);
+
+  // --- Ein Satz von der Seite durch die Absicherung bis zum Assistenten ---
+  // Die Seite meldet wie nach "hey elfix next episode"; main.js reicht
+  // Anfragen an den Sprachassistenten weiter - hier mit nachgebauten Wegen.
+  const gesteuert = [];
+  const assistent = require("../src/sprachassistent").erstellen({
+    sprache: () => "de",
+    wiedergabe: () => ({ art: "spieler", url: "https://aniworld.to/anime/one-piece/staffel-1/episode-7" }),
+    steuern: async (befehl, optionen) => { gesteuert.push({ befehl, ...optionen }); return { ok: true }; }
+  });
+  const angekommen = auf((e) => e.typ === "anfrage", 5000);
+  await enInhalt.executeJavaScript(`window.ElfixSprachsucheHost.melden({ typ: "anfrage", text: "next episode",
+    roh: "next episode", quelle: "weckwort", boese: "<script>" })`);
+  const anfrageMain = await angekommen ? ereignisse.find((e) => e.typ === "anfrage") : null;
+  pruefe("Die Anfrage kommt samt ganzem Satz (roh) im Hauptprozess an", anfrageMain?.roh === "next episode", JSON.stringify(anfrageMain));
+  pruefe("Fremde Felder fallen an der Absicherung weg", anfrageMain && !("boese" in anfrageMain));
+  await assistent.verarbeiten(anfrageMain);
+  pruefe("Der Assistent macht daraus den Befehl naechste (Deutsch eingestellt, Englisch gesagt)",
+    gesteuert[0]?.befehl === "naechste", JSON.stringify(gesteuert));
+  await assistent.verarbeiten({ roh: "staffel zwei folge fünf", quelle: "weckwort" });
+  pruefe("\"staffel zwei folge fünf\" geht als Folgenwechsel mit Adresse an den Player",
+    gesteuert[1]?.befehl === "folge" && gesteuert[1].url === "https://aniworld.to/anime/one-piece/staffel-2/episode-5", JSON.stringify(gesteuert[1]));
+
+  // --- Nachfrage: der Start-Befehl an die Seite traegt sie mit ---
+  await sprachsuche.starten("einmal", { nachfrage: true });
+  const start = gesendet.filter((e) => e.kanal === "sprachsuche:befehl" && e.wert?.typ === "start").at(-1)?.wert;
+  pruefe("Eine Nachfrage startet die Seite mit nachfrage: true", start?.modus === "einmal" && start.nachfrage === true, JSON.stringify(start));
+  pruefe("Ein normaler Start traegt keine Nachfrage", gesendet.some((e) => e.wert?.typ === "start" && e.wert.modus === "weckwort" && e.wert.nachfrage === false));
+  await auf((e) => e.typ === "fehler", 90000);
+  sprachsuche.schliessen();
+
   // --- Verdrahtung ---
   const main = fs.readFileSync(path.join(__dirname, "../src/main.js"), "utf8");
   const preload = fs.readFileSync(path.join(__dirname, "../src/preload.js"), "utf8");
   const html = fs.readFileSync(path.join(__dirname, "../src/renderer/index.html"), "utf8");
-  pruefe("Hey Elfix ist standardmaessig aus", /sprachsuche: \{ weckwort: false \}/.test(main)
+  pruefe("Hey Elfix ist standardmaessig aus", /sprachsuche: \{ weckwort: false, sprache: "auto" \}/.test(main)
     && /weckwort: raw\?\.sprachsuche\?\.weckwort === true/.test(main));
-  pruefe("Speichern schaltet das Zuhoeren um", /sprachsucheWeckwortAnwenden\(altesWeckwort\)/.test(main));
+  pruefe("Speichern schaltet das Zuhoeren um", /sprachsucheWeckwortAnwenden\(altesWeckwort, alteSprachsucheSprache\)/.test(main));
   pruefe("Das Hauptfenster bekommt kein Mikrofon",
     /mainWindow\.webContents\.session\.setPermissionRequestHandler\(\(_inhalt, _recht, antwort\) => antwort\(false\)\)/.test(main));
   pruefe("Knopf und Ereignisse stehen im preload", /sprachsucheKnopf: \(\) => ipcRenderer\.invoke\("sprachsuche:knopf"\)/.test(preload)
     && /onSprachsuche:/.test(preload));
   pruefe("Mikrofonknopf und Schalter sind in der Oberflaeche", /id="sprachsucheButton"/.test(html) && /id="sprachsucheWeckwort"/.test(html));
+  const renderer = fs.readFileSync(path.join(__dirname, "../src/renderer/renderer.js"), "utf8");
+  const spieler = fs.readFileSync(path.join(__dirname, "../src/renderer/spieler.js"), "utf8");
+  pruefe("Die Sprache ist einstellbar (fuenf Sprachen plus automatisch)",
+    /id="sprachsucheSprache"/.test(html) && ["auto", "de", "en", "fr", "es", "it"].every((s) => html.includes(`<option value="${s}"`))
+    && /sprache: (?:SPRACHSUCHE_SPRACHEN|\[[^\]]*\])\.includes\(raw\?\.sprachsuche\?\.sprache\)/.test(main));
+  pruefe("Erkannte Saetze gehen durch den Assistenten, nicht direkt in die Suche",
+    /sprachassistentHolen\(\)\.verarbeiten\(ereignis\)/.test(main));
+  pruefe("Befehle laufen ueber die Fernbedienungswege", /await fernBefehl\(befehl\)/.test(main.slice(main.indexOf("async function sprachassistentSteuern"))));
+  pruefe("Die Auswahl ist klickbar (preload + Hauptprozess)", /sprachsucheWaehlen: \(nummer\) => ipcRenderer\.invoke\("sprachsuche:waehlen"/.test(preload)
+    && /ipcMain\.handle\("sprachsuche:waehlen"/.test(main));
+  pruefe("Die Oberflaeche oeffnet, zeigt Antworten und Auswahl",
+    /case "oeffnen":/.test(renderer) && /case "antwort":/.test(renderer) && /case "auswahl":/.test(renderer));
+  pruefe("Der Player kennt Intro und Upscaling als Sprachbefehle",
+    /befehl === "intro"/.test(spieler) && /befehl === "upscaling"/.test(spieler) && /function sprachHinweisZeigen/.test(spieler));
 
   clearTimeout(frist);
   sprachsuche.schliessen();

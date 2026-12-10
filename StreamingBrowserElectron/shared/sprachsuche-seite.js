@@ -25,10 +25,14 @@
   // Wer bei laufendem "Hey Elfix" den Knopf drueckt, hoert danach wieder
   // auf das Weckwort - statt das Mikrofon ganz zu schliessen.
   let danach = "aus";
+  // Der Sprachassistent hat nachgefragt ("Welche meinst du?"): der naechste
+  // Satz ist die Antwort, auch ohne Weckwort.
+  let nachfrage = false;
 
   const melden = (ereignis) => host.melden(ereignis);
 
   function einmalFertig() {
+    nachfrage = false;
     if (danach !== "weckwort") { stoppen(); return; }
     modus = "weckwort";
     danach = "aus";
@@ -81,8 +85,12 @@
     wartetAufAnfrage = false;
     weckGemeldet = false;
     const suche = text.bereinigen(gesagt);
-    if (suche) melden({ typ: "anfrage", text: suche, quelle });
+    const roh = text.normal(gesagt);
+    // text bleibt die bereinigte Suche (wie bisher), roh ist der ganze Satz:
+    // daraus liest der Hauptprozess Befehle wie "spiel weiter".
+    if (suche || (nachfrage && roh)) melden({ typ: "anfrage", text: suche || roh, roh, quelle: nachfrage ? "nachfrage" : quelle });
     else melden({ typ: "nichts" });
+    nachfrage = false;
     if (modus === "einmal") einmalFertig();
     else melden({ typ: "zustand", zustand: "wartet" });
   }
@@ -93,7 +101,7 @@
     if (modus === "einmal" || wartetAufAnfrage) { anfrage(satz, modus === "einmal" ? "knopf" : "weckwort"); return; }
     const weck = text.weckwort(satz);
     if (!weck.erkannt) { weckGemeldet = false; return; }
-    if (weck.rest) { anfrage(weck.rest, "weckwort"); return; }
+    if (weck.rest) { anfrage(weck.roh || weck.rest, "weckwort"); return; }
     wartetAufAnfrage = true;
     if (!weckGemeldet) melden({ typ: "weckwort" });
     weckGemeldet = true;
@@ -142,6 +150,7 @@
     clearTimeout(frist);
     modus = "aus";
     danach = "aus";
+    nachfrage = false;
     wartetAufAnfrage = false;
     weckGemeldet = false;
     if (audio) {
@@ -155,8 +164,9 @@
     melden({ typ: "zustand", zustand: "aus" });
   }
 
-  async function starten(neu) {
+  async function starten(neu, istNachfrage = false) {
     const vorher = modus;
+    nachfrage = istNachfrage === true && neu === "einmal";
     danach = neu === "einmal" && (vorher === "weckwort" || danach === "weckwort") ? "weckwort" : "aus";
     modus = neu;
     wartetAufAnfrage = false;
@@ -178,7 +188,7 @@
   }
 
   host.onBefehl((befehl) => {
-    if (befehl?.typ === "start" && (befehl.modus === "einmal" || befehl.modus === "weckwort")) starten(befehl.modus);
+    if (befehl?.typ === "start" && (befehl.modus === "einmal" || befehl.modus === "weckwort")) starten(befehl.modus, befehl.nachfrage === true);
     else if (befehl?.typ === "stopp") stoppen();
   });
   melden({ typ: "bereit" });

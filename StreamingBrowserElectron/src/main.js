@@ -55,7 +55,7 @@ const startfreigabe = require("./startfreigabe");
 const { Geraeteabgleich, SITZUNG_PRAEFIX } = require("./geraete");
 const geraeteSchluessel = require("./geraete-schluessel");
 const geraeteStand = require("./geraete-stand");
-const { Hochrechner } = require("./hochrechner-dienst");
+const { Hochrechner, animejanaiVorhanden, realesrganVorhanden } = require("./hochrechner-dienst");
 const hochrechnerRegeln = require("./hochrechner");
 // Die beste Bildstufe beim Hoster. Eigenes Modul, damit die Auswahl gegen
 // nachgebaute Stufenlisten pruefbar bleibt statt nur als Zeichenkette zu reisen.
@@ -315,6 +315,8 @@ const FASSUNGEN_FILE = path.join(DATA_DIR, "fassungen.json");
 // verpasst hat.
 const FERN_VOR_S = 30;
 const FERN_ZURUECK_S = 10;
+// Die Sprachen von "Hey Elfix" - Erkennung (je ein Vosk-Modell) und Befehle.
+const SPRACHSUCHE_SPRACHEN = ["de", "en", "fr", "es", "it"];
 // Das Projekt-Repository. Eine Stelle, an der die Adresse steht: die
 // Update-Anzeige verlinkt darauf, und "Hilfe & Support" oeffnet den
 // Issue-Bereich darunter.
@@ -3208,6 +3210,7 @@ ipcMain.handle("youtubeparty:open", async () => {
 ipcMain.handle("settings:save", (_event, nextSettings) => {
   const alteRaeume = Array.isArray(settings.watchparty?.rooms) ? settings.watchparty.rooms : [];
   const altesWeckwort = settings.sprachsuche?.weckwort === true;
+  const alteSprachsucheSprache = sprachsucheSprache();
   const altesUpscaling = `${settings.playback?.videoUpscaling}:${settings.playback?.videoUpscalingMethod}:${settings.playback?.videoUpscalingResolution}:${settings.playback?.rtxVideoLicense}`;
   const alterFillerWeg = settings.playback?.fillerUeberspringen === true;
   settings = normalizeSettings({ ...nextSettings, watchparty: {
@@ -3249,7 +3252,7 @@ ipcMain.handle("settings:save", (_event, nextSettings) => {
     }
   }
   videoUpscalingStandSenden();
-  sprachsucheWeckwortAnwenden(altesWeckwort);
+  sprachsucheWeckwortAnwenden(altesWeckwort, alteSprachsucheSprache);
   syncWatchparty();
   spielerSpoilerAktualisieren();
   syncGeraete();
@@ -8140,21 +8143,52 @@ const watchparty = new WatchpartyRaeume({
   }
 });
 
-// Die Sprachsuche (siehe sprachsuche-fenster.js). Was erkannt wurde, geht
-// als Ereignis an die Oberflaeche; die sucht dann wie nach getipptem Text.
+// Die Sprachsuche (siehe sprachsuche-fenster.js) und seit 10.12.2026 der
+// Sprachassistent dahinter (sprachassistent.js): "er soll verschiedene
+// Sprachen können und Befehle ausführen wie irgendeine Serie öffnen oder Folge
+// switchen". Ein erkannter Satz geht nicht mehr direkt als Suche an die
+// Oberflaeche, sondern erst durch den Assistenten - der sucht nur noch, wenn
+// der Satz kein Befehl ist.
 let sprachsuche = null;
+const sprachmodelle = new Map();
+
+// Die Sprache der Erkennung: eingestellt, sonst die des Systems, sonst Deutsch.
+function sprachsucheSprache() {
+  const wahl = settings.sprachsuche?.sprache;
+  if (SPRACHSUCHE_SPRACHEN.includes(wahl)) return wahl;
+  const system = [...(app.getPreferredSystemLanguages?.() || []), app.getLocale?.() || ""];
+  for (const eintrag of system) {
+    const kurz = String(eintrag || "").slice(0, 2).toLowerCase();
+    if (SPRACHSUCHE_SPRACHEN.includes(kurz)) return kurz;
+  }
+  return "de";
+}
+
+function sprachmodellFuer(sprache) {
+  if (!sprachmodelle.has(sprache)) {
+    const { MODELLE, erstellen } = require("./sprachmodell");
+    sprachmodelle.set(sprache, erstellen({
+      verzeichnis: path.join(app.getPath("userData"), "sprachsuche"),
+      abrufen: (url) => net.fetch(url),
+      modell: MODELLE[sprache] || MODELLE.de
+    }));
+  }
+  return sprachmodelle.get(sprache);
+}
+
 function sprachsucheHolen() {
   if (!sprachsuche) {
     sprachsuche = require("./sprachsuche-fenster").erstellen({
       BrowserWindow, session, ipcMain: nativeIpcMain,
-      modell: require("./sprachmodell").erstellen({
-        verzeichnis: path.join(app.getPath("userData"), "sprachsuche"),
-        abrufen: (url) => net.fetch(url)
-      }),
+      modell: () => sprachmodellFuer(sprachsucheSprache()),
       melden: sprachsucheMelden
     });
   }
   return sprachsuche;
+}
+
+function sprachsucheAnOberflaeche(ereignis) {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("sprachsuche:ereignis", ereignis);
 }
 
 function sprachsucheMelden(ereignis) {
@@ -8167,7 +8201,16 @@ function sprachsucheMelden(ereignis) {
       mainWindow.focus();
     }
   }
-  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("sprachsuche:ereignis", ereignis);
+  if (ereignis.typ === "anfrage") {
+    // Die Oberflaeche zeigt das Gesagte; was daraus wird, entscheidet der Assistent.
+    sprachsucheAnOberflaeche({ typ: "gesagt", text: ereignis.roh || ereignis.text || "" });
+    sprachassistentHolen().verarbeiten(ereignis).catch((fehler) => {
+      console.warn("[ELFIX SPRACHE] Befehl gescheitert:", fehler?.message || fehler);
+      sprachsucheAnOberflaeche({ typ: "anfrage", text: ereignis.text || "" });
+    });
+    return;
+  }
+  sprachsucheAnOberflaeche(ereignis);
 }
 
 ipcMain.handle("sprachsuche:knopf", () => sprachsucheHolen().starten("einmal"));
@@ -8177,12 +8220,152 @@ ipcMain.handle("sprachsuche:abbrechen", () => {
   else sprachsuche.stoppen();
   return true;
 });
+// Ein Klick in die Auswahl, die der Assistent angeboten hat.
+ipcMain.handle("sprachsuche:waehlen", async (_event, nummer) => {
+  const zahl = Number(nummer);
+  if (!Number.isInteger(zahl) || zahl < 1 || zahl > 10 || !sprachassistent) return false;
+  const ergebnis = await sprachassistent.waehlen(zahl).catch(() => null);
+  return ergebnis?.getan === "oeffnen";
+});
 
-function sprachsucheWeckwortAnwenden(vorher) {
+function sprachsucheWeckwortAnwenden(vorher, alteSprache = sprachsucheSprache()) {
   const jetzt = settings.sprachsuche?.weckwort === true;
+  // Andere Sprache: anderes Modell. Das Fenster wird neu gebaut und laedt es
+  // (beim ersten Mal aus dem Netz, mit Fortschritt am Mikrofonknopf).
+  if (sprachsuche && alteSprache !== sprachsucheSprache()) {
+    sprachsuche.neuLaden();
+    if (jetzt) sprachsuche.starten("weckwort").catch(() => {});
+    return;
+  }
   if (jetzt === vorher) return;
   if (jetzt) sprachsucheHolen().starten("weckwort").catch(() => {});
   else sprachsuche?.stoppen();
+}
+
+// --- Sprachassistent: die Wege in die App ----------------------------------
+let sprachassistent = null;
+function sprachassistentHolen() {
+  if (!sprachassistent) {
+    sprachassistent = require("./sprachassistent").erstellen({
+      sprache: sprachsucheSprache,
+      watchlist: () => favorites.filter((eintrag) => !String(eintrag?.watchpartyRoom || "")).map((eintrag) => ({
+        id: String(eintrag.id || ""),
+        titel: cleanBaseMediaTitle(eintrag.title || "", eintrag.url) || eintrag.title || "",
+        url: eintrag.url || "",
+        providerId: eintrag.providerId,
+        providerName: eintrag.providerName || "",
+        fortschritt: hasContinueProgressRecord(eintrag)
+      })),
+      suchen: sprachassistentSuchen,
+      wiedergabe: sprachassistentWiedergabe,
+      steuern: sprachassistentSteuern,
+      upscaling: sprachassistentUpscaling,
+      oeffnen: async (ziel) => sprachsucheAnOberflaeche({ typ: "oeffnen", ziel }),
+      suchenZeigen: (text) => sprachsucheAnOberflaeche({ typ: "anfrage", text }),
+      auswahlZeigen: (daten) => sprachsucheAnOberflaeche({ typ: "auswahl", frage: daten.frage, kandidaten: daten.kandidaten }),
+      antworten: (text, info = {}) => {
+        console.log(`[ELFIX SPRACHE] ${info.schluessel || ""}: ${text}`);
+        sprachsucheAnOberflaeche({ typ: "antwort", text, art: info.art || "info" });
+      },
+      nachfragen: () => { sprachsucheHolen().starten("einmal", { nachfrage: true }).catch(() => {}); }
+    });
+  }
+  return sprachassistent;
+}
+
+// Dieselbe Suche wie das Suchfeld, ueber denselben Koordinator: sagt man
+// danach "Nummer zwei" oder zeigt die Oberflaeche die Treffer, kommen sie aus
+// dem Zwischenspeicher statt ein zweites Mal von allen Anbietern.
+async function sprachassistentSuchen(text) {
+  const value = String(text || "").trim();
+  if (!value) return [];
+  const selected = enabledProviders().map((provider) => ({ ...provider }));
+  try {
+    const antwort = await searchCoordinator.request({
+      key: JSON.stringify([value, selected]), owner: "sprachassistent",
+      execute: (signal, publish) => searchAllProviders(value, signal, selected, SUCHE_JE_ANBIETER_MS, publish),
+      isCacheable: (results) => Array.isArray(results) && results.every((result) => !result?.error)
+    });
+    return require("../shared/search-grouping").groupProviderResults(antwort).map((gruppe) => ({
+      titel: gruppe.title,
+      quellen: gruppe.entries.map((eintrag) => ({
+        providerId: eintrag.provider.providerId, providerName: eintrag.provider.providerName,
+        url: eintrag.result.url, titel: eintrag.result.title
+      }))
+    }));
+  } catch {
+    return [];
+  }
+}
+
+function sprachassistentWiedergabe() {
+  if (spielerLauf && isLiveView(spielerView)) return { art: "spieler", url: spielerLauf.url || "" };
+  if (isLiveView(activeView) && overlayReasons.size === 0) {
+    const url = activeView.webContents.getURL();
+    if (istAbspielseite(url) || isKnownVideoHosterUrl(url)) return { art: "seite", url };
+  }
+  return { art: "" };
+}
+
+// Ueber die Fernbedienungswege (fernBefehl), mit zwei Ergaenzungen: eine
+// eigene Spulweite und ein Hinweis, den der Player kurz einblendet - dort
+// schaut man hin, nicht auf die Toasts der Oberflaeche.
+async function sprachassistentSteuern(befehl, optionen = {}) {
+  const hinweis = typeof optionen.hinweis === "string" ? optionen.hinweis.slice(0, 160) : "";
+  if (befehl === "folge") {
+    if (spielerLauf) {
+      spielerBefehl({ tun: "fern", befehl: "folge", url: optionen.url, hinweis });
+      return { ok: true };
+    }
+    const provider = activeProvider();
+    if (!provider || !optionen.url) return { ok: false };
+    await beginAutostart(provider.id, naechsteFolgeLabel(provider, optionen.url), { snapshot: false });
+    await navigateProvider(provider, optionen.url);
+    scheduleProviderAutoplay(provider, activeView, { fullscreen: false, expectUrl: optionen.url, durationMs: 45000 });
+    return { ok: true };
+  }
+  if (befehl === "naechste" || befehl === "vorherige") {
+    await fernBefehl(befehl);
+    return { ok: true };
+  }
+  const sekunden = Math.max(1, Math.min(3600, Math.round(Number(optionen.sekunden) || 0))) || undefined;
+  if (spielerLauf) {
+    spielerBefehl({ tun: "fern", befehl,
+      vor: befehl === "vor" ? sekunden || FERN_VOR_S : FERN_VOR_S,
+      zurueck: befehl === "zurueck" ? sekunden || FERN_ZURUECK_S : FERN_ZURUECK_S,
+      hinweis, hinweisFehlt: typeof optionen.hinweisFehlt === "string" ? optionen.hinweisFehlt.slice(0, 160) : "" });
+    return { ok: true };
+  }
+  if (befehl === "intro") return { ok: false, grund: "nur-spieler" };
+  if (befehl === "vor" || befehl === "zurueck") {
+    if (!isLiveView(activeView)) return { ok: false };
+    await executeJavaScriptInMediaFrames(activeView, fernMediaScript(befehl, sekunden)).catch(() => []);
+    await fernStandMelden().catch(() => {});
+    return { ok: true };
+  }
+  await fernBefehl(befehl);
+  return { ok: true };
+}
+
+// Upscaling an/aus. Im Player ueber dessen eigenen Schalter (dort haengen
+// Methode, Aufloesung und der nahtlose Wechsel dran), sonst als Einstellung.
+async function sprachassistentUpscaling(an, texte = {}) {
+  const ziel = typeof an === "boolean" ? an : settings.playback?.videoUpscaling !== true;
+  if (ziel && settings.playback?.videoUpscalingMethod === "rtx" && settings.playback?.rtxVideoLicense !== "2024-02-23") {
+    return { ok: false, grund: "rtx-lizenz" };
+  }
+  if (spielerLauf && spielerView && !spielerView.webContents.isDestroyed()) {
+    spielerBefehl({ tun: "fern", befehl: "upscaling", an: ziel,
+      hinweisAn: String(texte.hinweisAn || "").slice(0, 160), hinweisAus: String(texte.hinweisAus || "").slice(0, 160) });
+    return { ok: true, an: ziel };
+  }
+  const vorher = `${settings.playback?.videoUpscaling}`;
+  settings.playback = { ...(settings.playback || {}), videoUpscaling: ziel, videoUpscalingGewaehlt: true };
+  saveSettings();
+  if (vorher !== `${ziel}`) syncHochrechner();
+  meldeEinstellungen();
+  videoUpscalingStandSenden();
+  return { ok: true, an: ziel };
 }
 
 function sprachchatOeffnen(raum, settingsOnly = false) {
@@ -8384,10 +8567,31 @@ function spielerUpscalingErsatz() {
   return settings.playback?.rtxVideoLicense === "2024-02-23" ? "rtx" : "fsr1";
 }
 
-function syncHochrechner() {
+/*
+ * Liegen ffmpeg und die Modelle des Verfahrens schon auf der Platte? Seit
+ * "Automatisch" AnimeJaNai/Real-ESRGAN waehlt (10.12.2026), gilt das fuer
+ * jeden mit Upscaling ab Werk - ohne diese Pruefung luede jeder neue Nutzer
+ * (und jede Testinstanz) beim App-Start ~400 MB.
+ */
+function hochrechnerWerkzeugeDa(art = spielerUpscalingVerfahren()) {
+  const ajiOrdner = path.join(HOCHRECHNER_DIR, "animejanai");
+  return fs.existsSync(path.join(HOCHRECHNER_DIR, "ffmpeg", "bin", "ffmpeg.exe")) && animejanaiVorhanden(ajiOrdner)
+    && (art !== "realesrgan" || realesrganVorhanden(ajiOrdner));
+}
+/*
+ * Darf der Hochrechner fuer den Player am Rechner jetzt laden? Ausdruecklich
+ * gewaehlt: ja. "Automatisch": erst, wenn eine Folge laeuft (`laden`), und in
+ * der Entwicklungsfassung nie - sonst laedt jede Testinstanz.
+ */
+function hochrechnerDarfLaden(laden) {
+  if (settings.playback?.videoUpscalingMethod !== "auto") return true;
+  return laden === true && app.isPackaged;
+}
+
+function syncHochrechner({ laden = false } = {}) {
   hochrechnerLauf = hochrechnerLauf.then(async () => {
     const fernseher = settings.hochrechner?.enabled === true && Boolean(hochrechnerZugang());
-    const soll = fernseher || desktopAnimeJaNai();
+    const soll = fernseher || (desktopAnimeJaNai() && (hochrechnerWerkzeugeDa() || hochrechnerDarfLaden(laden)));
     hintergrundAutostartAbgleichen();
     if (!soll) {
       if (hochrechner) await hochrechner.ausschalten();
@@ -8462,6 +8666,7 @@ function hochrechnerNeuVersuchen() {
  */
 let spielerHochrechner = null;
 const SPIELER_HOCHRECHNER_FRIST_MS = 30 * 1000;
+const SPIELER_HOCHRECHNER_AUFBAU_MS = 15 * 1000;
 
 function spielerHochrechnerAdresse(url) {
   try {
@@ -8559,10 +8764,31 @@ ipcMain.handle("spieler:hochrechner-quelle", async (ereignis, id, bild = {}) => 
   } else if (spielerVorrat) {
     spielerVorratBeenden();
   }
-  await syncHochrechner();
+  // Noch nie geladen (ffmpeg ~200 MB, Modelle ~185 MB): im Hintergrund laden,
+  // diese Folge rechnet der Player selbst, ab der naechsten der Hochrechner.
+  if (!hochrechnerWerkzeugeDa(wahl.verfahren)) {
+    if (hochrechnerDarfLaden(true)) {
+      syncHochrechner({ laden: true }).then(() => hochrechner?.status().zustand === "bereit"
+        && hochrechner.verfahrenVorbereiten(wahl.verfahren, (text) => hochrechnerMelden(text)))
+        .then(() => hochrechnerMelden()).catch(() => {});
+    }
+    return { ok: false, grund: `${name} wird geladen – ab der nächsten Folge` };
+  }
+  // Hoechstens 15 s auf einen Hochrechner warten, der noch aufbaut. Sonst
+  // rechnet der Player diese Folge selbst, der Aufbau laeuft weiter
+  // (10.12.2026: im Drei-PC-Test blieben alle Player mit "Automatisch" leer).
+  const aufgebaut = await Promise.race([syncHochrechner().then(() => true),
+    new Promise((fertig) => setTimeout(() => fertig(false), SPIELER_HOCHRECHNER_AUFBAU_MS))]);
   if (!aktuell()) return { ok: false, grund: "alt" };
+  if (!aufgebaut) return { ok: false, grund: "Hochrechner wird noch vorbereitet" };
   if (!hochrechner || hochrechner.status().zustand !== "bereit") {
     return { ok: false, grund: hochrechner?.status().grund || "Hochrechner nicht bereit" };
+  }
+  // Laufzeit oder Modelle fehlen noch: im Hintergrund laden, nicht darauf warten.
+  if (!hochrechner.verfahrenGeladen(wahl.verfahren)) {
+    hochrechner.verfahrenVorbereiten(wahl.verfahren, (text) => hochrechnerMelden(text))
+      .then(() => hochrechnerMelden()).catch(() => {});
+    return { ok: false, grund: `${name} wird geladen – ab der nächsten Folge` };
   }
   // Zu langsame Karte (gemessen): gleich der Ersatz im Player, ohne Umweg ueber eine Sitzung.
   const zuLangsam = spielerHochrechnerZuLangsam(wahl);
@@ -10401,7 +10627,11 @@ function vollbildScript() {
 
 // Was am Video zu tun ist. Ein Skript, weil das Video im Rahmen des Hosters
 // liegt und nicht im Dokument des Anbieters.
-function fernMediaScript(befehl) {
+// `sekunden` (optional): eine eigene Weite fuer vor/zurueck - die Sprachsteuerung
+// kennt "zwei Minuten zurueck", die Fernbedienung nur ihre festen Schritte.
+function fernMediaScript(befehl, sekunden) {
+  const vorS = Number.isFinite(sekunden) && sekunden > 0 ? Math.round(sekunden) : FERN_VOR_S;
+  const zurueckS = Number.isFinite(sekunden) && sekunden > 0 ? Math.round(sekunden) : FERN_ZURUECK_S;
   return `(() => {
     const befehl = ${JSON.stringify(String(befehl))};
     const medien = Array.from(document.querySelectorAll("video, audio"))
@@ -10421,7 +10651,7 @@ function fernMediaScript(befehl) {
         // stellen waere folgenlos.
         if (befehl === "lauter") media.muted = false;
       } else if (befehl === "vor" || befehl === "zurueck") {
-        const weite = befehl === "vor" ? ${FERN_VOR_S} : -${FERN_ZURUECK_S};
+        const weite = befehl === "vor" ? ${vorS} : -${zurueckS};
         // Nicht ueber das Ende hinaus: dort beendet der Player die Folge, und
         // aus einem Vorspulen wuerde ein Folgenwechsel.
         const ziel = Math.max(0, Math.min(media.duration - 5, media.currentTime + weite));
@@ -11894,6 +12124,9 @@ function spielerUpscalingVerfahren() {
   // Real-ESRGAN rechnet alles, Anime wie Serien und Filme (statt RTX Video).
   if (methode === "realesrgan") return "realesrgan";
   if (methode !== "auto") return methode === "rtx" || methode === "anime4k" ? methode : "fsr1";
+  // "Automatisch": AnimeJaNai bei Anime, sonst Real-ESRGAN (Wunsch des Nutzers,
+  // 10.12.2026). Sagt der Hochrechner ab, rechnet der Player selbst
+  // (spielerUpscalingErsatz: Anime4K, RTX Video oder FSR 1).
   return spielerUpscalingAnimation() ? "animejanai" : "realesrgan";
 }
 function spielerUpscalingAktiv() {
@@ -18769,7 +19002,9 @@ function normalizeSettings(raw) {
     },
     // "Hey Elfix" hoert dauernd zu - deshalb nur, wer es einschaltet.
     sprachsuche: {
-      weckwort: raw?.sprachsuche?.weckwort === true
+      weckwort: raw?.sprachsuche?.weckwort === true,
+      // "auto" folgt der Systemsprache (siehe sprachsucheSprache).
+      sprache: SPRACHSUCHE_SPRACHEN.includes(raw?.sprachsuche?.sprache) ? raw.sprachsuche.sprache : "auto"
     },
     // Ton im eigenen Player (8.12.2026). Angleichen von Haus aus an; alles
     // andere aus, bis man es waehlt. "ausgabe" ist der Name des Geraets - die
@@ -19035,7 +19270,7 @@ function defaultSettings() {
     notifications: {
       newEpisodes: false
     },
-    sprachsuche: { weckwort: false },
+    sprachsuche: { weckwort: false, sprache: "auto" },
     // Dieselben Werte wie tonNormalisieren({}) - hier als Wert, weil die
     // Standards auch ohne die Funktion lesbar sein muessen.
     ton: { angleichen: true, nachtmodus: false, start: "zuletzt", boost: 100, ausgabe: "" },

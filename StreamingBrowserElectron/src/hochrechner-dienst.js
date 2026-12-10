@@ -23,6 +23,7 @@ const net = require("node:net");
 const path = require("node:path");
 const { spawn, execFile } = require("node:child_process");
 const regeln = require("./hochrechner");
+const { Quellenpuffer } = require("./quellenpuffer");
 const direktquelle = require("./direktquelle");
 
 const AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0 Safari/537.36";
@@ -585,6 +586,21 @@ class Hochrechner {
   }
 
   /*
+   * Liegt das Verfahren schon bereit (geladen oder auf der Platte)? Sonst
+   * stuende der Player beim ersten Mal minutenlang leer (AnimeJaNai ~185 MB).
+   */
+  verfahrenGeladen(art) {
+    const ajiOrdner = path.join(this.ordner, "animejanai");
+    const aji = Boolean(this.aji) || animejanaiVorhanden(ajiOrdner);
+    if (art === "realesrgan") return aji && (Boolean(this.esrgan) || realesrganVorhanden(ajiOrdner));
+    return aji;
+  }
+
+  verfahrenVorbereiten(art, fortschritt = () => {}) {
+    return art === "realesrgan" ? this.esrganVorbereiten(fortschritt) : this.ajiVorbereiten(fortschritt);
+  }
+
+  /*
    * Real-ESRGAN: erst die AnimeJaNai-Laufzeit, dann die beiden Modelle samt
    * Messung. Gemerkt wird nur, solange die Modelle wirklich daliegen (ohne
    * rechnet aji still nichts).
@@ -708,10 +724,29 @@ class Hochrechner {
     if (!regeln.istHeimnetz(anfrage.socket.remoteAddress)) return this.senden(antwort, 403, { fehler: "nur Heimnetz" });
     const schleife = /^(?:::1|(?:::ffff:)?127\.0\.0\.1)$/.test(String(anfrage.socket.remoteAddress || ""));
     const url = new URL(anfrage.url, "http://hochrechner");
-    const intern = /^\/quelle\/([0-9a-f]{32})\.m3u8$/.exec(url.pathname);
+    // Interne Quelle fuer ffmpeg: nur ueber Loopback und das zufaellige Token
+    // der Sitzung. Master-Liste, Medienlisten des Quellenpuffers und dessen Stuecke.
+    const intern = /^\/quelle\/([0-9a-f]{32})(?:\.m3u8|\/(bild|ton)\.m3u8|\/(bild|ton)\/(init|\d{1,6})\.[a-z0-9]{2,4})$/.exec(url.pathname);
     if (intern && anfrage.method === "GET" && schleife) {
       const sitzung = [...this.sitzungen.values()].find((s) => s.manifestToken === intern[1]);
-      return sitzung ? this.senden(antwort, 200, sitzung.manifest)
+      if (!sitzung) return this.senden(antwort, 404, { fehler: "Quelle unbekannt" });
+      const praefix = `/quelle/${intern[1]}`;
+      if (intern[2]) {
+        const liste = sitzung.puffer?.liste(intern[2], praefix);
+        return liste ? this.senden(antwort, 200, liste) : this.senden(antwort, 404, { fehler: "Spur unbekannt" });
+      }
+      if (intern[3]) {
+        if (!sitzung.puffer) return this.senden(antwort, 404, { fehler: "kein Puffer" });
+        try {
+          const roh = await sitzung.puffer.stueck(intern[3], intern[4]);
+          antwort.writeHead(200, { "content-type": sitzung.puffer.art(intern[3], intern[4]), "content-length": roh.length,
+            "cache-control": "no-store" });
+          return antwort.end(roh);
+        } catch (fehler) {
+          return this.senden(antwort, 502, { fehler: String(fehler?.message || fehler) });
+        }
+      }
+      return sitzung.manifest ? this.senden(antwort, 200, sitzung.manifest)
         : this.senden(antwort, 404, { fehler: "Quelle unbekannt" });
     }
     const lokal = schleife && regeln.zugangPruefen(this.lokalZugang, anfrage.headers["x-elfix-zugang"]);
@@ -815,12 +850,26 @@ class Hochrechner {
     // Hoechstens zwei Sitzungen: eine neue Folge beendet die aelteste.
     while (this.sitzungen.size >= 2) this.sitzungBeenden([...this.sitzungen.keys()][0]);
     const id = crypto.randomBytes(8).toString("hex");
-    const manifest = quelle.tonAdresse ? regeln.masterMitTon(quelle) : "";
-    const manifestToken = manifest ? crypto.randomBytes(16).toString("hex") : "";
-    const ffmpegQuelle = manifest ? `http://127.0.0.1:${this.server.address().port}/quelle/${manifestToken}.m3u8` : quelle.adresse;
+    // ffmpeg liest die Quelle ueber den Quellenpuffer von 127.0.0.1 (siehe
+    // quellenpuffer.js). Kann der Puffer sie nicht tragen, direkt wie bisher.
+    const manifestToken = crypto.randomBytes(16).toString("hex");
+    const lokal = `http://127.0.0.1:${this.server.address().port}/quelle/${manifestToken}`;
+    let puffer = new Quellenpuffer({ abruf: this.abruf, referer: quelle.referer, agent: AGENT,
+      spuren: { bild: quelle.adresse, ...(quelle.tonAdresse ? { ton: quelle.tonAdresse } : {}) } });
+    try {
+      await puffer.vorbereiten();
+    } catch (fehler) {
+      this.log(`[ELFIX HOCHRECHNER] Quellenpuffer aus (${String(fehler?.message || fehler)}) - direkt vom Hoster`);
+      puffer.beenden();
+      puffer = null;
+    }
+    const manifest = !quelle.tonAdresse ? ""
+      : puffer ? regeln.masterMitTon({ adresse: `${lokal}/bild.m3u8`, tonAdresse: `${lokal}/ton.m3u8`, bandbreite: quelle.bandbreite })
+        : regeln.masterMitTon(quelle);
+    const ffmpegQuelle = manifest ? `${lokal}.m3u8` : puffer ? `${lokal}/bild.m3u8` : quelle.adresse;
     const ordner = path.join(this.ordner, "sitzungen", id);
     fs.mkdirSync(ordner, { recursive: true });
-    const sitzung = { id, ordner, quelle, ffmpegQuelle, manifest, manifestToken, ziel, shaderDatei, verfahren, titel: String(titel || url).slice(0, 120),
+    const sitzung = { id, ordner, quelle, ffmpegQuelle, manifest, manifestToken, puffer, ziel, shaderDatei, verfahren, titel: String(titel || url).slice(0, 120),
       lauf: null, zuletzt: Date.now(), vorrat: vorrat === true };
     this.sitzungen.set(id, sitzung);
     this.laufStarten(sitzung, Math.max(0, Math.floor((Number(start) || 0) / regeln.STUECK_S)));
@@ -850,7 +899,9 @@ class Hochrechner {
   laufStarten(sitzung, ab) {
     if (sitzung.lauf?.prozess) sitzung.lauf.prozess.kill("SIGKILL");
     if (sitzung.verfahren?.art === "animejanai") return this.ajiLaufStarten(sitzung, ab);
-    const argumente = regeln.ffmpegArgumente({ quelle: sitzung.ffmpegQuelle, referer: sitzung.quelle.referer,
+    // Anime4K (Fernseher) wie in 2.1.6 direkt vom Hoster: eine Liste ueber
+    // 127.0.0.1 braeche hier ab und zu ab (siehe quellenpuffer.js).
+    const argumente = regeln.ffmpegArgumente({ quelle: sitzung.quelle.adresse, referer: sitzung.quelle.referer,
       agent: AGENT, ab, ziel: sitzung.ziel, shaderDatei: sitzung.shaderDatei, ordner: sitzung.ordner,
       gpu: this.gpu.nvenc, vulkan: this.gpu.vulkan, encoder: this.gpu.encoder, vergleich: this.vergleich === true });
     const prozess = spawn(this.exe, argumente, { windowsHide: true });
@@ -887,16 +938,17 @@ class Hochrechner {
   ajiLaufStarten(sitzung, ab) {
     const v = sitzung.verfahren;
     const rohr = path.join("\\\\.\\pipe\\", `elfix-aji-${sitzung.id}-${ab}-${Date.now()}.mkv`);
-    const argumente = regeln.ajiArgumente({ quelle: sitzung.ffmpegQuelle, referer: sitzung.quelle.referer, agent: AGENT,
+    const argumenteFuer = (eingang) => regeln.ajiArgumente({ quelle: sitzung.ffmpegQuelle, referer: sitzung.quelle.referer, agent: AGENT,
       ab, rohr, ordner: sitzung.ordner, ajiOrdner: this.aji.ordner, stufe: v.stufe, fps: v.fps, zurueck: v.zurueck,
-      linien: v.linien ? { ziel: sitzung.ziel } : null });
+      linien: v.linien ? { ziel: sitzung.ziel } : null, eingang });
     const glieder = [];
     let server = null;
-    const lauf = { ab, fehler: "", ende: false, bilder: 0, bilderAm: Date.now(), abgebrochen: false };
+    const lauf = { ab, fehler: "", ende: false, bilder: 0, bilderAm: Date.now(), abgebrochen: false, rohre: [] };
     const alleBeenden = () => {
       lauf.abgebrochen = true;
       for (const p of glieder) { try { p.kill("SIGKILL"); } catch { /* schon weg */ } }
       try { server?.close(); } catch { /* schon zu */ }
+      for (const r of lauf.rohre) { try { r.close(); } catch { /* schon zu */ } }
     };
     lauf.prozess = { kill: alleBeenden };
     const merken = (name, teil) => { lauf.fehler = `${lauf.fehler}${String(teil).replace(/^/gm, `${name}: `)}`.slice(-2000); };
@@ -910,8 +962,18 @@ class Hochrechner {
       else verbindung.destroy();
     });
     server.on("error", (f) => { merken("pipe", f.message); alleBeenden(); lauf.ende = true; lauf.code = 1; });
-    server.listen(rohr, () => {
+    server.listen(rohr, async () => {
       if (lauf.abgebrochen) return;
+      let eingang = null;
+      if (sitzung.puffer) {
+        try {
+          eingang = await this.quellRohre(sitzung, ab, lauf);
+        } catch (fehler) {
+          merken("puffer", String(fehler?.message || fehler));
+        }
+        if (lauf.abgebrochen) { alleBeenden(); return; }
+      }
+      const argumente = argumenteFuer(eingang);
       const holen = spawn(this.exe, argumente.holen, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
       const rechnen = spawn(this.aji.exe, argumente.rechnen, { windowsHide: true, env: this.aji.umgebung,
         stdio: [holen.stdout, "ignore", "pipe"] });
@@ -941,6 +1003,24 @@ class Hochrechner {
         }
       });
     });
+  }
+
+  /*
+   * Je Spur des Quellenpuffers eine Named Pipe ab dem Stueck, in dem die
+   * Startstelle liegt; der Versatz dahin geht als -ss an ffmpeg.
+   */
+  async quellRohre(sitzung, ab, lauf) {
+    const puffer = sitzung.puffer;
+    const start = ab * regeln.STUECK_S;
+    const eingang = {};
+    for (const spur of puffer.spuren()) {
+      const { n, beginn } = puffer.stelle(spur, start);
+      const rohr = path.join("\\\\.\\pipe\\", `elfix-quelle-${sitzung.id}-${spur}-${ab}-${Date.now()}`);
+      lauf.rohre.push(await puffer.rohrOeffnen(spur, n, rohr));
+      eingang[spur] = rohr;
+      eingang[spur === "bild" ? "versatzBild" : "versatzTon"] = Math.max(0, Math.round((start - beginn) * 1000) / 1000);
+    }
+    return eingang.bild ? eingang : null;
   }
 
   stueckDatei(sitzung, nummer) {
@@ -1040,10 +1120,11 @@ class Hochrechner {
     this.sitzungen.delete(id);
     clearInterval(sitzung.leerlauf);
     try { sitzung.lauf?.prozess?.kill("SIGKILL"); } catch { /* schon weg */ }
+    sitzung.puffer?.beenden();
     setTimeout(() => fs.rm(sitzung.ordner, { recursive: true, force: true }, () => {}), 2000);
   }
 }
 
 module.exports = { Hochrechner, ffmpegBereitstellen, ffmpegKann, gpuWaehlen, quelleAufloesen, animejanaiBereitstellen,
-  realesrganBereitstellen, realesrganVorhanden,
+  realesrganBereitstellen, realesrganVorhanden, animejanaiVorhanden,
   firewallVorhanden, firewallFreigeben, FIREWALL_NAME };

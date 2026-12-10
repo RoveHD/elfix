@@ -818,6 +818,14 @@ async function quelleStarten() {
     return;
   }
   if (antwort?.ok) { hochrechnerStromStarten(antwort); return; }
+  // "alt": eine neuere Anfrage fuer diese Folge laeuft schon (oder die Folge
+  // ist eine andere). Dann nicht auf das Original zurueckfallen - am
+  // 10.12.2026 lief es so neben dem Hochrechner an derselben VOE-Quelle, und
+  // nach 12 s kam "Die Zeitachse der Playlist konnte nicht gelesen werden".
+  if (antwort?.grund === "alt" && hochrechnerGewuenscht()) {
+    hochrechnerHinweis("Start: neuere Anfrage laeuft, kein Rueckfall");
+    return;
+  }
   hochrechnerRueckfall(antwort?.grund);
   quelleOriginalStarten();
 }
@@ -1154,7 +1162,10 @@ async function hochrechnerNachziehen() {
   const erstes = Math.ceil((jetzt + UEBERGANG_VORLAUF_S) / stueck);
   const antwort = await hochrechnerFragen(erstes * stueck);
   if (alt()) return;
-  if (!antwort?.ok) { hochrechnerRueckfall(antwort?.grund); return; }
+  if (!antwort?.ok) {
+    if (antwort?.grund !== "alt") hochrechnerRueckfall(antwort?.grund);
+    return;
+  }
   hochrechnerAntwort = antwort;
   const ziel = erstes * (Number(antwort.stueck) || stueck) + 0.3;
   if (!await ueberVorbereiten(antwort.adresse, ziel, antwort.linien === true) || alt()) {
@@ -2388,10 +2399,52 @@ function bereitFuerStart(stelle, hoechstens) {
   });
 }
 
+// Was "Hey Elfix" gerade getan hat, kurz oben im Bild - man schaut auf das
+// Video, nicht auf die Toasts der Oberflaeche dahinter. Eigenes Element, im
+// Skript gebaut: es gehoert zu keinem Bedienelement.
+let sprachHinweisUhr = 0;
+let sprachHinweisFeld = null;
+function sprachHinweisZeigen(text) {
+  const inhalt = String(text || "").slice(0, 160);
+  if (!inhalt) return;
+  let feld = sprachHinweisFeld;
+  if (!feld) {
+    feld = document.createElement("div");
+    sprachHinweisFeld = feld;
+    feld.className = "sprach-hinweis";
+    feld.setAttribute("role", "status");
+    feld.style.cssText = "position:fixed;top:24px;left:50%;transform:translateX(-50%);z-index:2147483000;"
+      + "padding:10px 18px;border-radius:999px;background:rgba(10,10,14,.82);color:#fff;font:600 15px/1.3 system-ui,sans-serif;"
+      + "box-shadow:0 6px 24px rgba(0,0,0,.35);pointer-events:none;opacity:0;transition:opacity .18s ease;max-width:80vw;"
+      + "text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis";
+    document.body.appendChild(feld);
+  }
+  feld.textContent = `🎙 ${inhalt}`;
+  feld.style.opacity = "1";
+  clearTimeout(sprachHinweisUhr);
+  sprachHinweisUhr = setTimeout(() => { feld.style.opacity = "0"; }, 2400);
+}
+
 function fernSteuern(auftragFern) {
   const befehl = auftragFern.befehl;
   letzteEingabe.zeit = Date.now();
   letzteEingabe.art = `Fernbedienung ${befehl}`;
+  // Sprachbefehle (Hey Elfix): Intro und Upscaling gibt es nur hier, die
+  // Fernbedienung am Handy kennt sie nicht.
+  if (befehl === "intro") {
+    const segment = aktuellesSkipsegment();
+    sprachHinweisZeigen(segment ? auftragFern.hinweis : auftragFern.hinweisFehlt);
+    if (segment) markeNutzen();
+    return;
+  }
+  if (befehl === "upscaling") {
+    if (typeof auftragFern.an === "boolean" && auftragFern.an !== (auftrag?.videoUpscaling ?? upscalingEingeschaltet)) {
+      upscalingSpeichern(auftragFern.an, upscalingAufloesung);
+    }
+    sprachHinweisZeigen(auftragFern.an ? (auftragFern.hinweisAn || "Upscaling an") : (auftragFern.hinweisAus || "Upscaling aus"));
+    return;
+  }
+  if (auftragFern.hinweis) sprachHinweisZeigen(auftragFern.hinweis);
   if (befehl === "pause") { if (inRunde) pauseAnfordern(); else bild.pause(); }
   else if (befehl === "abspielen") { if (bild.paused) spielenUmschalten(); }
   else if (befehl === "umschalten") spielenUmschalten();

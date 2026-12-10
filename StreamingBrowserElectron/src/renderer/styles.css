@@ -9412,3 +9412,64 @@ button:focus-visible,
   outline-color: var(--focus);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus), transparent 76%);
 }
+
+/* "Hey Elfix" fragt: "Welche meinst du?" - nummerierte Treffer ueber der Suche. */
+.sprach-auswahl {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 18px 0 6px;
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: rgba(var(--accent-rgb), var(--accent-soft-alpha));
+  border: 1px solid rgba(var(--accent-rgb), var(--accent-mid-alpha));
+}
+
+.sprach-auswahl-frage {
+  flex-basis: 100%;
+  margin: 0 0 2px;
+  font-weight: 800;
+}
+
+.sprach-auswahl-knopf {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(360px, 100%);
+  min-height: 38px;
+  padding: 0 14px 0 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  color: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.sprach-auswahl-knopf:hover,
+.sprach-auswahl-knopf:focus-visible {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.sprach-auswahl-knopf > span:nth-child(2) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sprach-auswahl-knopf small {
+  color: var(--muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.sprach-auswahl-nummer {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 800;
+}

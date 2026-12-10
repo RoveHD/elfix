@@ -1,6 +1,7 @@
 "use strict";
 
-// Das deutsche Sprachmodell der Sprachsuche.
+// Die Sprachmodelle der Sprachsuche (Deutsch, Englisch, Franzoesisch,
+// Spanisch, Italienisch).
 //
 // Erkannt wird offline mit Vosk (vosk-browser, WebAssembly) - keine Aufnahme
 // verlaesst den Rechner. Die Erkennung braucht dafuer ein Modell, das nicht
@@ -13,13 +14,22 @@ const fs = require("fs");
 const path = require("path");
 const zlib = require("zlib");
 
-const MODELL = {
-  name: "vosk-model-small-de-0.15",
-  url: "https://alphacephei.com/vosk/models/vosk-model-small-de-0.15.zip",
-  // Ohne diese Dateien ist es kein Vosk-Modell; vosk-browser scheiterte sonst
-  // erst im Worker mit einer Meldung, die niemand zuordnen kann.
-  pflicht: ["am/final.mdl", "conf/model.conf"]
+// Ohne diese Dateien ist es kein Vosk-Modell; vosk-browser scheiterte sonst
+// erst im Worker mit einer Meldung, die niemand zuordnen kann.
+const PFLICHT = ["am/final.mdl", "conf/model.conf"];
+
+// Je Sprache ein kleines Vosk-Modell (30-50 MB). Geladen wird nur das der
+// eingestellten Sprache, und erst, wenn jemand die Sprachsuche benutzt.
+// Alle fuenf haben denselben Aufbau wie das deutsche (am/, conf/, graph/
+// Gr.fst + HCLr.fst, ivector/) - geprueft am 10.12.2026 am ZIP-Verzeichnis.
+const MODELLE = {
+  de: { sprache: "de", name: "vosk-model-small-de-0.15", url: "https://alphacephei.com/vosk/models/vosk-model-small-de-0.15.zip", pflicht: PFLICHT },
+  en: { sprache: "en", name: "vosk-model-small-en-us-0.15", url: "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip", pflicht: PFLICHT },
+  fr: { sprache: "fr", name: "vosk-model-small-fr-0.22", url: "https://alphacephei.com/vosk/models/vosk-model-small-fr-0.22.zip", pflicht: PFLICHT },
+  es: { sprache: "es", name: "vosk-model-small-es-0.42", url: "https://alphacephei.com/vosk/models/vosk-model-small-es-0.42.zip", pflicht: PFLICHT },
+  it: { sprache: "it", name: "vosk-model-small-it-0.22", url: "https://alphacephei.com/vosk/models/vosk-model-small-it-0.22.zip", pflicht: PFLICHT }
 };
+const MODELL = MODELLE.de;
 const HOECHSTENS = 200 * 1024 * 1024;
 
 /** Die Eintraege eines ZIP-Archivs (gespeichert oder Deflate, ohne ZIP64). */
@@ -166,6 +176,7 @@ function erstellen({ verzeichnis, abrufen, modell = MODELL }) {
     return ziel;
   }
   return {
+    sprache: modell.sprache || "de",
     ziel,
     vorhanden,
     bereitstellen(fortschritt) {
@@ -176,4 +187,4 @@ function erstellen({ verzeichnis, abrufen, modell = MODELL }) {
   };
 }
 
-module.exports = { MODELL, zipEintraege, tarAus, umpacken, erstellen };
+module.exports = { MODELL, MODELLE, zipEintraege, tarAus, umpacken, erstellen };

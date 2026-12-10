@@ -11,10 +11,19 @@ const fs = require("fs");
 const path = require("path");
 const { istLokaleSeite, lokaleNavigation, absichern } = require("./ipc-schutz");
 
-const MODELL_URL = "https://sprachmodell.elfix.invalid/de.tar.gz";
+const MODELL_BASIS = "https://sprachmodell.elfix.invalid/";
+const MODELL_URL = `${MODELL_BASIS}de.tar.gz`;
 
-function erstellen({ BrowserWindow, session, ipcMain, modell, melden = () => {} }) {
+/**
+ * `modell` ist das Sprachmodell (siehe sprachmodell.js) - oder eine Funktion,
+ * die das der gerade eingestellten Sprache liefert. Jede Sprache hat ihre
+ * eigene Adresse, damit vosk-browser nie ein deutsches Modell fuer ein
+ * englisches haelt.
+ */
+function erstellen({ BrowserWindow, session, ipcMain, modell: modellQuelle, melden = () => {} }) {
   const datei = path.join(__dirname, "..", "shared", "sprachsuche.html");
+  const aktuell = () => (typeof modellQuelle === "function" ? modellQuelle() : modellQuelle);
+  const modellUrl = () => `${MODELL_BASIS}${/^[a-z]{2}$/.test(aktuell()?.sprache || "") ? aktuell().sprache : "de"}.tar.gz`;
   let fenster = null;
   let bereit = null;
   let gewuenscht = "aus";
@@ -31,13 +40,14 @@ function erstellen({ BrowserWindow, session, ipcMain, modell, melden = () => {} 
     return (!adresse || adresse === "file://" || istLokaleSeite(adresse, datei)) && details?.mediaType === "audio";
   }
 
-  ipc.handle("sprachsuche:modell-url", () => MODELL_URL);
+  ipc.handle("sprachsuche:modell-url", () => modellUrl());
   ipc.handle("sprachsuche:mikrofon", () => gewuenscht !== "aus");
   ipc.on("sprachsuche:melden", (_event, ereignis) => {
     if (!ereignis || typeof ereignis.typ !== "string") return;
     if (ereignis.typ === "bereit") { bereit?.fertig(); return; }
     const sauber = { typ: ereignis.typ };
     if (typeof ereignis.text === "string") sauber.text = ereignis.text.slice(0, 200);
+    if (typeof ereignis.roh === "string") sauber.roh = ereignis.roh.slice(0, 200);
     if (typeof ereignis.zustand === "string") sauber.zustand = ereignis.zustand;
     if (typeof ereignis.quelle === "string") sauber.quelle = ereignis.quelle;
     // Ein Modell, das sich nicht laden laesst, wird verworfen - samt der
@@ -53,7 +63,7 @@ function erstellen({ BrowserWindow, session, ipcMain, modell, melden = () => {} 
   });
 
   function modellVerwerfen() {
-    try { fs.unlinkSync(modell.ziel); } catch { /* schon fort */ }
+    try { fs.unlinkSync(aktuell().ziel); } catch { /* schon fort */ }
     const alt = fenster;
     fenster = null;
     gewuenscht = "aus";
@@ -71,8 +81,9 @@ function erstellen({ BrowserWindow, session, ipcMain, modell, melden = () => {} 
     sitzung.setPermissionRequestHandler((inhalt, permission, callback, details) => callback(erlaubt(inhalt, permission, details, true)));
     if (!sitzung.protocol.isProtocolHandled("https")) {
       sitzung.protocol.handle("https", (anfrage) => {
-        if (anfrage.url !== MODELL_URL || !modell.vorhanden()) return new Response("", { status: 404 });
-        return new Response(fs.readFileSync(modell.ziel), { headers: {
+        const jetzt = aktuell();
+        if (anfrage.url !== modellUrl() || !jetzt.vorhanden()) return new Response("", { status: 404 });
+        return new Response(fs.readFileSync(jetzt.ziel), { headers: {
           "content-type": "application/gzip", "access-control-allow-origin": "*", "cache-control": "no-store"
         } });
       });
@@ -108,10 +119,15 @@ function erstellen({ BrowserWindow, session, ipcMain, modell, melden = () => {} 
   }
 
   return {
-    MODELL_URL,
-    /** modus: "einmal" (Knopf) oder "weckwort" (Hey Elfix). */
-    async starten(modus) {
+    get MODELL_URL() { return modellUrl(); },
+    /**
+     * modus: "einmal" (Knopf) oder "weckwort" (Hey Elfix).
+     * optionen.nachfrage: der Sprachassistent hat etwas gefragt - der naechste
+     * Satz ist die Antwort, auch ohne Weckwort.
+     */
+    async starten(modus, optionen = {}) {
       if (modus !== "einmal" && modus !== "weckwort") return false;
+      const modell = aktuell();
       if (!modell.vorhanden()) {
         melden({ typ: "zustand", zustand: "download" });
         let zuletzt = -1;
@@ -129,8 +145,24 @@ function erstellen({ BrowserWindow, session, ipcMain, modell, melden = () => {} 
       // Der Knopf unterbricht ein laufendes Weckwort nur fuer einen Satz.
       gewuenscht = modus === "einmal" && gewuenscht === "weckwort" ? "weckwort" : modus;
       await fensterBauen();
-      senden({ typ: "start", modus });
+      senden({ typ: "start", modus, nachfrage: modus === "einmal" && optionen?.nachfrage === true });
       return true;
+    },
+    /**
+     * Die Sprache wurde gewechselt: Fenster und entpacktes Modell weg, damit
+     * der naechste Start das neue laedt. Liefert, was vorher lief.
+     */
+    neuLaden() {
+      const war = gewuenscht;
+      const alt = fenster;
+      fenster = null;
+      gewuenscht = "aus";
+      if (alt && !alt.isDestroyed()) {
+        const sitzung = alt.webContents.session;
+        alt.destroy();
+        sitzung.clearStorageData({ storages: ["indexdb"] }).catch(() => {});
+      }
+      return war;
     },
     stoppen() {
       gewuenscht = "aus";
@@ -145,4 +177,4 @@ function erstellen({ BrowserWindow, session, ipcMain, modell, melden = () => {} 
   };
 }
 
-module.exports = { erstellen, MODELL_URL };
+module.exports = { erstellen, MODELL_URL, MODELL_BASIS };

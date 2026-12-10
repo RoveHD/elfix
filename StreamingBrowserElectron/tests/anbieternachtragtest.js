@@ -165,6 +165,8 @@ const umgebung = new Proxy(roheUmgebung, {
 });
 vm.createContext(umgebung);
 vm.runInContext(MAIN.match(/^const SETTINGS_SCHEMA_VERSION = \d+;$/m)[0], umgebung);
+// Die Sprachen von "Hey ELFIX" (10.12.2026) prueft normalizeSettings selbst.
+vm.runInContext(MAIN.match(/^const SPRACHSUCHE_SPRACHEN = \[[^\]]*\];$/m)[0], umgebung);
 for (const name of ["function sanitizeChoice(", "function defaultSettings(", "function normalizeSettings("]) {
   vm.runInContext(abschnitt(name), umgebung);
 }

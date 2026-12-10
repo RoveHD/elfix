@@ -14,6 +14,31 @@ for (const satz of ["", "elf", "es ist elf uhr", "der fix ist da", "hey du", "um
   "elfmeter", "der elf fix"]) {
   pruefe(`"${satz}" weckt nicht`, !weckwort(satz).erkannt, JSON.stringify(weckwort(satz)));
 }
+// Die anderen Sprachen der Erkennung: ihre Anreden und Verhoerer.
+for (const satz of ["hi elf fix", "hey health fix", "salut elle fixe", "hé elfix", "oye el fix", "hola elfix",
+  "ehi elfix", "ciao elf fix", "hey elf ex"]) {
+  pruefe(`"${satz}" weckt`, weckwort(satz).erkannt);
+}
+for (const satz of ["elle fixe le mur", "health fix is expensive", "el fis", "dis donc"]) {
+  pruefe(`"${satz}" weckt nicht`, !weckwort(satz).erkannt, JSON.stringify(weckwort(satz)));
+}
+// Gemessen am 10.12.2026: sechs Windows-Stimmen sagen "Hey Elfix ...", das
+// echte deutsche Modell (vosk-model-small-de-0.15) schreibt es so mit.
+for (const [gehoert, roh] of [["herr wie l fix nächste folge", "nächste folge"], ["herr ihr l fix pause", "pause"],
+  ["herr d l fix öffne one piece", "öffne one piece"], ["die l fix pause", "pause"], ["o k l fix nächste folge", "nächste folge"],
+  ["hallo l fix pause", "pause"], ["l fix pause", "pause"], ["p l fix pause", "pause"], ["hier l fix hause", "hause"],
+  ["hey fix nächste folge", "nächste folge"], ["okay fix nächste folge", "nächste folge"], ["herr wie elf fix nächste folge", "nächste folge"],
+  ["herr l fix apps gelingen an", "apps gelingen an"]]) {
+  const w = weckwort(gehoert);
+  pruefe(`gemessen "${gehoert}" weckt, Rest "${roh}"`, w.erkannt && w.roh === roh, JSON.stringify(w));
+}
+for (const satz of ["mach mal fix", "das ist fix und fertig", "fix pause", "der hat das fix gemacht", "er will fix los",
+  "ein elf fix", "alle l", "hallo welt"]) {
+  pruefe(`"${satz}" weckt nicht`, !weckwort(satz).erkannt, JSON.stringify(weckwort(satz)));
+}
+pruefe("roh ist das Gesagte nach dem Weckwort, unbereinigt",
+  weckwort("hey elfix spiel weiter").roh === "spiel weiter" && weckwort("hey elfix spiel weiter").rest === "weiter",
+  JSON.stringify(weckwort("hey elfix spiel weiter")));
 pruefe("Was nach dem Weckwort kommt, ist die Suche",
   weckwort("hey elf fix such mal nach avatar die sieben häfen").rest === "avatar die sieben häfen",
   weckwort("hey elf fix such mal nach avatar die sieben häfen").rest);

@@ -570,6 +570,7 @@ const showReviewLink = document.querySelector("#showReviewLink");
 const wrappedMusik = document.querySelector("#wrappedMusik");
 const notifyNewEpisodes = document.querySelector("#notifyNewEpisodes");
 const sprachsucheWeckwort = document.querySelector("#sprachsucheWeckwort");
+const sprachsucheSprache = document.querySelector("#sprachsucheSprache");
 const sprachsucheButton = document.querySelector("#sprachsucheButton");
 const pauseOnMinimize = document.querySelector("#pauseOnMinimize");
 const pauseOnBlur = document.querySelector("#pauseOnBlur");
@@ -1582,6 +1583,7 @@ function bindEvents() {
   wrappedMusik?.addEventListener("change", saveSettings);
   notifyNewEpisodes?.addEventListener("change", saveSettings);
   sprachsucheWeckwort?.addEventListener("change", saveSettings);
+  sprachsucheSprache?.addEventListener("change", saveSettings);
   sprachsucheButton?.addEventListener("click", sprachsucheKnopf);
   api.onSprachsuche?.(sprachsucheEreignis);
   favoriteProgressMode.addEventListener("change", saveSettings);
@@ -3272,11 +3274,25 @@ function sprachsucheEreignis(ereignis) {
       const frage = String(ereignis.text || "").trim();
       delete omnibox.dataset.sprache;
       sprachVorher = null;
+      sprachAuswahlSchliessen();
       if (!frage) break;
       omnibox.value = frage;
       showGlobalSearch(frage);
       break;
     }
+    // Der Sprachassistent (Hauptprozess, sprachassistent.js): was er sagt,
+    // was er oeffnet und was er zur Auswahl anbietet.
+    case "gesagt":
+      break;
+    case "antwort":
+      if (ereignis.text) showToast(String(ereignis.text), ereignis.art === "frage" || ereignis.art === "hilfe" ? 7000 : 2600);
+      break;
+    case "oeffnen":
+      sprachZielOeffnen(ereignis.ziel).catch(() => showToast("Konnte nicht geöffnet werden"));
+      break;
+    case "auswahl":
+      sprachAuswahlZeigen(ereignis);
+      break;
     case "nichts":
       showToast("Nichts verstanden");
       break;
@@ -3286,6 +3302,87 @@ function sprachsucheEreignis(ereignis) {
     default:
       break;
   }
+}
+
+// Was der Sprachassistent oeffnet, laeuft ueber dieselben Wege wie ein Klick:
+// ein Watchlist-Eintrag wie seine Karte (Weiterschauen bzw. eine bestimmte
+// Folge wie in der Folgenliste), ein Suchtreffer wie seine Trefferkarte.
+async function sprachZielOeffnen(ziel) {
+  sprachAuswahlSchliessen();
+  if (!ziel || typeof ziel !== "object") return;
+  if (ziel.art === "favorit") {
+    const favorite = favorites.find((eintrag) => eintrag.id === ziel.id || eintrag.oeffnenId === ziel.id)
+      || { id: ziel.id, title: ziel.titel || "" };
+    if (ziel.url) {
+      hideContentViews();
+      const state = await api.openFavoriteEpisode?.(favorite.oeffnenId || favorite.id, ziel.url);
+      activeProviderId = state?.activeProviderId || activeProviderId;
+      favorites = state?.favorites || favorites;
+      setCurrentRoute(`provider:${activeProviderId}`);
+      return;
+    }
+    await openFavoriteEntry(favorite, { autoplay: ziel.autoplay === true });
+    return;
+  }
+  if (ziel.art === "treffer" && ziel.providerId && ziel.url) {
+    hideContentViews();
+    await api.setShellOpen(false);
+    const state = await api.openProviderUrl(ziel.providerId, ziel.url);
+    activeProviderId = state?.activeProviderId || ziel.providerId;
+    setCurrentRoute(`provider:${activeProviderId}`);
+    renderProviders();
+  }
+}
+
+// "Welche meinst du?" - die Suche zu dem Gesagten, und darueber nummerierte
+// Knoepfe: "Nummer 2" sagen oder klicken, beides geht.
+function sprachAuswahlSchliessen() {
+  document.querySelector("#sprachAuswahl")?.remove();
+}
+
+async function sprachAuswahlZeigen(ereignis) {
+  const frage = String(ereignis?.frage || "").trim();
+  const kandidaten = Array.isArray(ereignis?.kandidaten) ? ereignis.kandidaten.slice(0, 10) : [];
+  if (!kandidaten.length) return;
+  if (frage) {
+    omnibox.value = frage;
+    await showGlobalSearch(frage);
+  }
+  sprachAuswahlSchliessen();
+  const leiste = document.createElement("div");
+  leiste.id = "sprachAuswahl";
+  leiste.className = "sprach-auswahl";
+  leiste.setAttribute("role", "group");
+  leiste.setAttribute("aria-label", "Welche meinst du?");
+  const kopf = document.createElement("p");
+  kopf.className = "sprach-auswahl-frage";
+  kopf.textContent = "🎙 Welche meinst du?";
+  leiste.append(kopf);
+  for (const kandidat of kandidaten) {
+    const knopf = document.createElement("button");
+    knopf.type = "button";
+    knopf.className = "sprach-auswahl-knopf";
+    const nummer = document.createElement("span");
+    nummer.className = "sprach-auswahl-nummer";
+    nummer.textContent = String(kandidat.nummer);
+    const titel = document.createElement("span");
+    titel.textContent = String(kandidat.titel || "");
+    const quelle = document.createElement("small");
+    quelle.textContent = kandidat.art === "favorit" ? "Watchlist" : String(kandidat.anbieter || "");
+    knopf.append(nummer, titel, quelle);
+    knopf.addEventListener("click", async () => {
+      knopf.disabled = true;
+      const geoeffnet = await api.sprachsucheWaehlen?.(kandidat.nummer).catch(() => false);
+      if (!geoeffnet) {
+        knopf.disabled = false;
+        showToast("Die Auswahl ist abgelaufen – klick den Treffer unten an");
+      }
+    });
+    leiste.append(knopf);
+  }
+  const panel = globalSearchView?.querySelector(".search-panel");
+  const raster = document.querySelector("#globalSearchGrid");
+  if (panel && raster) panel.insertBefore(leiste, raster);
 }
 
 // Die vollstaendige Anbieterseite von Hand oeffnen. Erst eine belegte
@@ -9865,7 +9962,9 @@ function renderFavoriteToggle() {
   button.textContent = active ? "♥" : "♡";
 }
 
-function showToast(message) {
+// dauer: wie lange (ms). Laenger nur fuer Fragen des Sprachassistenten, die
+// man in Ruhe lesen soll ("Welche meinst du? ...").
+function showToast(message, dauer = 2600) {
   uiSoundsController?.notice();
   const toast = document.createElement("div");
   toast.className = "toast";
@@ -9873,7 +9972,7 @@ function showToast(message) {
   toastStack.append(toast);
   window.setTimeout(() => {
     toast.remove();
-  }, 2600);
+  }, Math.max(1000, Math.min(15000, Number(dauer) || 2600)));
 }
 
 async function openActiveProvider() {
@@ -10179,6 +10278,7 @@ function renderSettings() {
   // hat, ist eine Stoerung.
   if (notifyNewEpisodes) notifyNewEpisodes.checked = settings.notifications?.newEpisodes === true;
   if (sprachsucheWeckwort) sprachsucheWeckwort.checked = settings.sprachsuche?.weckwort === true;
+  if (sprachsucheSprache) sprachsucheSprache.value = settings.sprachsuche?.sprache || "auto";
   favoriteProgressMode.value = settings.playback?.favoriteProgressMode || "sequential";
   pauseOnMinimize.checked = Boolean(settings.playback?.pauseOnMinimize);
   pauseOnBlur.checked = Boolean(settings.playback?.pauseOnBlur);
@@ -10431,7 +10531,10 @@ async function saveSettings(options = {}) {
     cacheMode: cacheMode.value
   };
   settings.notifications = { newEpisodes: Boolean(notifyNewEpisodes?.checked) };
-  settings.sprachsuche = { weckwort: sprachsucheWeckwort ? sprachsucheWeckwort.checked : settings.sprachsuche?.weckwort === true };
+  settings.sprachsuche = {
+    weckwort: sprachsucheWeckwort ? sprachsucheWeckwort.checked : settings.sprachsuche?.weckwort === true,
+    sprache: sprachsucheSprache ? sprachsucheSprache.value : settings.sprachsuche?.sprache || "auto"
+  };
   settings.ton = tonAuslesen();
   settings.playback = {
     pauseOnProviderSwitch: pauseOnProviderSwitch.checked,

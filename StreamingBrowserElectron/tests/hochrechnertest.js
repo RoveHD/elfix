@@ -353,6 +353,20 @@ pruefe("Einstellung: Verfahren und Stufe ueberstehen das Speichern",
     && spielerSkript.includes("hochrechnerStromMethode !== upscalingVerfahren(methode)"));
 }
 
+/* ------------------------- "Automatisch" ueber den Hochrechner (10.12.2026) */
+pruefe("Automatisch: AnimeJaNai bei Anime, sonst Real-ESRGAN",
+  main.includes('return spielerUpscalingAnimation() ? "animejanai" : "realesrgan";'));
+pruefe("Automatisch laedt erst, wenn eine Folge laeuft, und in der Entwicklungsfassung nie",
+  /function hochrechnerDarfLaden\(laden\) \{\s*if \(settings\.playback\?\.videoUpscalingMethod !== "auto"\) return true;\s*return laden === true && app\.isPackaged;/.test(main)
+  && main.includes("const soll = fernseher || (desktopAnimeJaNai() && (hochrechnerWerkzeugeDa() || hochrechnerDarfLaden(laden)));"));
+pruefe("Ohne Werkzeuge rechnet der Player die Folge selbst, statt auf ~400 MB zu warten",
+  /if \(!hochrechnerWerkzeugeDa\(wahl\.verfahren\)\) \{[^]*?return \{ ok: false, grund: `\$\{name\} wird geladen/.test(main)
+  && main.includes("const SPIELER_HOCHRECHNER_AUFBAU_MS = 15 * 1000;")
+  && main.includes('if (!aufgebaut) return { ok: false, grund: "Hochrechner wird noch vorbereitet" };'));
+pruefe("Ueberholte Anfrage faellt nicht auf das Original zurueck",
+  spielerSkript.includes('if (antwort?.grund === "alt" && hochrechnerGewuenscht()) {')
+  && spielerSkript.includes('if (antwort?.grund !== "alt") hochrechnerRueckfall(antwort?.grund);'));
+
 const fehler = pruefungen.filter((ok) => !ok).length;
 console.log(`\n${pruefungen.length - fehler}/${pruefungen.length} bestanden`);
 process.exit(fehler ? 1 : 0);

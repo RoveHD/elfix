@@ -157,6 +157,8 @@ contextBridge.exposeInMainWorld("streamingBrowser", {
   providerCloudflare: (providerId) => ipcRenderer.invoke("provider:cloudflare", providerId),
   sprachsucheKnopf: () => ipcRenderer.invoke("sprachsuche:knopf"),
   sprachsucheAbbrechen: () => ipcRenderer.invoke("sprachsuche:abbrechen"),
+  // Ein Klick in die Treffer, die "Hey Elfix" zur Auswahl angeboten hat (1..n).
+  sprachsucheWaehlen: (nummer) => ipcRenderer.invoke("sprachsuche:waehlen", Number(nummer)),
   onSprachsuche: (callback) => ipcRenderer.on("sprachsuche:ereignis", (_event, ereignis) => callback(ereignis)),
   saveSettings: (settings) => ipcRenderer.invoke("settings:save", settings),
   getVideoUpscalingStatus: () => ipcRenderer.invoke("settings:video-upscaling-status"),

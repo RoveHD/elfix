@@ -35,6 +35,7 @@ const registriert = {};
 const aufrufe = { gespeichert: 0, watchparty: 0, geraete: 0, fern: 0 };
 const kontext = {
   SETTINGS_SCHEMA_VERSION: Number(MAIN.match(/^const SETTINGS_SCHEMA_VERSION = (\d+);$/m)[1]),
+  SPRACHSUCHE_SPRACHEN: JSON.parse(MAIN.match(/^const SPRACHSUCHE_SPRACHEN = (\[[^\]]*\]);$/m)[1]),
   WATCHPARTY_MAX_RAEUME: Number(MAIN.match(/^const WATCHPARTY_MAX_RAEUME = (\d+);$/m)[1]),
   crypto, sponsorblock, youtubeDislikes: require("../src/youtube-dislikes"), untertitelwahl, geraeteSchluessel, raumcodesAufraeumen,
   settings: {},
