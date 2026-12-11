@@ -3638,16 +3638,17 @@ public class MainActivity extends Activity {
             });
     }
 
-    /** Anime vom Rechner hochrechnen lassen - nur mit Geraeteabgleich. */
+    /** Anime und Serien vom Rechner hochrechnen lassen - nur mit Geraeteabgleich. */
     private void hochrechnerKarte(LinearLayout koerper, boolean fernseher, int luecke) {
-        lebendeKarte(koerper, fernseher, luecke, "Anime vom PC hochrechnen",
+        lebendeKarte(koerper, fernseher, luecke, "Anime und Serien vom PC hochrechnen",
             () -> {
-                if (!Hochrechner.erlaubt(this)) return "Aus. Anime läuft wie oben eingestellt.";
+                if (!Hochrechner.erlaubt(this)) return "Aus. Der Fernseher spielt die Quelle selbst ab.";
                 if (geraete == null || !geraete.eingeschaltet()) {
                     return "Braucht den Geräteabgleich mit deinem PC.";
                 }
                 String gefunden = Hochrechner.zuletztGefunden();
-                return "An: Läuft ELFIX auf deinem PC (auch im Hintergrund), rechnet er Anime mit Anime4K hoch."
+                return "ELFIX auf dem PC rechnet Anime und unterstützte Serien hoch, auch im Hintergrund."
+                    + " Für Serien nutzt der PC Real-ESRGAN."
                     + (gefunden.isEmpty() ? "" : " Zuletzt: " + gefunden.replace("http://", "") + ".");
             },
             () -> Hochrechner.erlaubt(this) ? "Ausschalten" : "Einschalten",

@@ -131,7 +131,7 @@ final class Hochrechner {
      * Hauptfaden; {@code sitzung == null} heisst: selbst abspielen.
      */
     void sitzung(String folge, double start, String fassung, String titel, int bildBreite, int bildHoehe,
-                 Antwort antwort) {
+                 String inhalt, Antwort antwort) {
         if (!erlaubt(context) || geraete == null || !geraete.eingeschaltet() || kern == null || !kern.istBereit()) {
             antwort.fertig(null, "aus");
             return;
@@ -154,7 +154,7 @@ final class Hochrechner {
                     if (basis.isEmpty()) {
                         grund = "kein Rechner im Netz";
                     } else {
-                        ergebnis = anlegen(basis, zugang, folge, start, fassung, titel, bildBreite, bildHoehe);
+                        ergebnis = anlegen(basis, zugang, folge, start, fassung, titel, bildBreite, bildHoehe, inhalt);
                     }
                 } catch (Exception problem) {
                     grund = problem.getMessage() == null ? problem.toString() : problem.getMessage();
@@ -224,9 +224,10 @@ final class Hochrechner {
     }
 
     private static Sitzung anlegen(String basis, String zugang, String folge, double start, String fassung,
-                                   String titel, int breite, int hoehe) throws Exception {
+                                   String titel, int breite, int hoehe, String inhalt) throws Exception {
         JSONObject auftrag = new JSONObject()
             .put("url", folge).put("start", start).put("fassung", fassung == null ? "" : fassung)
+            .put("inhalt", "anime".equals(inhalt) ? "anime" : "realfilm")
             .put("titel", titel == null ? "" : titel)
             .put("bild", new JSONObject().put("breite", breite).put("hoehe", hoehe));
         HttpURLConnection verbindung = (HttpURLConnection) new URL(basis + "/sitzung").openConnection();

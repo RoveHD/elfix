@@ -14,6 +14,7 @@
 
 const assert = require("node:assert/strict");
 const dgram = require("node:dgram");
+const http = require("node:http");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -100,6 +101,65 @@ function pruefe(name, bedingung, detail) {
     c.hochrechner.stand = { zustand: "bereit", grund: "" };
     c.neu();
     pruefe("2e. Laeuft er wieder, faengt die Zaehlung von vorn an", c.versuch.anzahl === 0, String(c.versuch.anzahl));
+  }
+
+  /* Reale HTTP-Sitzungsanfrage eines gekoppelten Fernsehers, mit Testquellen. */
+  {
+    const { Hochrechner } = require("../src/hochrechner-dienst");
+    const ordner = fs.mkdtempSync(path.join(os.tmpdir(), "elfix-hochrechner-tv-"));
+    const folge = "https://s.to/serie/stream/beispiel/staffel-1/episode-1";
+    const hoster = "https://s.to/r?t=beispiel";
+    const master = "https://quelle.example/hls.m3u8";
+    const medien = "https://quelle.example/720p.m3u8";
+    const quellen = new Map([
+      [folge, '<button data-play-url="/r?t=beispiel" data-provider-name="VOE" data-language-label="Deutsch">'],
+      [hoster, `<script>var sources = { 'hls': '${Buffer.from(master).toString("base64")}' };</script>`],
+      [master, "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2200000,RESOLUTION=1280x720\n720p.m3u8\n"],
+      [medien, "#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4.000,\nbild.ts\n#EXT-X-ENDLIST\n"]
+    ]);
+    const zugang = "a".repeat(64);
+    const h = new Hochrechner({ ordner, zugang: () => zugang,
+      abruf: async (url) => new Response(quellen.get(url) || null, { status: quellen.has(url) ? 200 : 404 }) });
+    h.zustand = "bereit";
+    h.wunsch = { verfahren: "animejanai", stufe: "balanced", linien: true };
+    h.aji = { tempo: { balanced: 70, performance: 130 } };
+    h.esrgan = { tempo: { allgemein: 38, anime: 80 } };
+    let vorbereitet = 0;
+    h.esrganVorbereiten = async () => { vorbereitet++; return h.esrgan; };
+    h.bildrateHolen = async () => 25;
+    h.laufStarten = (sitzung, ab) => { sitzung.lauf = { ab }; };
+    h.server = http.createServer((anfrage, antwort) => {
+      h.bedienen(anfrage, antwort).catch(fehler => h.senden(antwort, 500, { fehler: fehler.message }));
+    });
+    try {
+      await new Promise(resolve => h.server.listen(0, "127.0.0.1", resolve));
+      const basis = `http://127.0.0.1:${h.server.address().port}`;
+      const bestellen = (zusatz, ausweis = zugang) => fetch(basis + "/sitzung", {
+        method: "POST", headers: { "content-type": "application/json", "x-elfix-zugang": ausweis },
+        body: JSON.stringify({ url: folge, fassung: "Deutsch", bild: { breite: 3840, hoehe: 2160 }, ...zusatz }),
+        signal: AbortSignal.timeout(2000)
+      });
+      const gesperrt = await bestellen({ inhalt: "realfilm" }, "");
+      await gesperrt.text();
+      pruefe("3a. Serien-Hochrechner braucht weiterhin den Geräteausweis", gesperrt.status === 401 && h.sitzungen.size === 0);
+      const real = await bestellen({ inhalt: "realfilm" });
+      const serie = await real.json();
+      pruefe("3b. S.to-Serie bestellt Real-ESRGAN Allgemein auf dem PC",
+        real.ok && serie.verfahren === "Real-ESRGAN Allgemein" && serie.hoster === "VOE" && serie.ziel?.hoehe === 2160
+        && h.sitzungen.get(serie.id)?.verfahren.linien === false, JSON.stringify(serie));
+      const alt = await bestellen({});
+      const anime = await alt.json();
+      pruefe("3c. Ältere TV-App behält ihre AnimeJaNai-Wahl", alt.ok && /AnimeJaNai V3.1 Balanced/.test(anime.verfahren));
+      h.esrgan.tempo.allgemein = 20;
+      const langsam = await bestellen({ inhalt: "realfilm" });
+      pruefe("3d. Zu langsames Realfilm-Modell liefert einen Rückfallgrund", !langsam.ok && /zu langsam/.test((await langsam.json()).fehler));
+      h.esrgan = null;
+      const download = await bestellen({ inhalt: "realfilm" });
+      pruefe("3e. Fehlendes Modell startet im Hintergrund und hält den TV nicht auf",
+        !download.ok && /vorbereitet/.test((await download.json()).fehler) && vorbereitet === 3);
+    } finally {
+      await h.ausschalten();
+    }
   }
 
   console.log(`${pruefungen.filter(Boolean).length}/${pruefungen.length} bestanden`);

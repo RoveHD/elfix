@@ -212,6 +212,17 @@ final class DirektWiedergabe {
             || pfad.matches("(?i)/(?:anime|serie|serien|series)/stream/[^/]+/filme/film-[0-9]+/?"));
     }
 
+    /** S.to/AniWorld-Episoden, die der PC-Resolver fuer VOE/Vidmoly kennt. */
+    static boolean istPcSerienfolge(String adresse) {
+        if (!istFolge(adresse)) return false;
+        try {
+            String host = new java.net.URI(adresse).getHost();
+            return Folgenadresse.istStoWirt(host) || Folgenadresse.istAniworldWirt(host);
+        } catch (Exception ungueltig) {
+            return false;
+        }
+    }
+
     /**
      * Die Serienseite - mit oder ohne Staffel, aber ohne Folge.
      *
@@ -749,15 +760,17 @@ final class DirektWiedergabe {
             spieler.status("Keiner der Hoster lieferte eine Direktquelle. Unter Quellen einen Hoster wählen oder die Anbieterseite öffnen.");
             return;
         }
-        // Anime zuerst beim Rechner: der rechnet Anime4K "Qualität", die der
-        // Fernseher selbst nicht schafft. Antwortet er nicht (aus, anderes
-        // Netz, kein Schluessel), geht es hier ganz normal weiter.
+        // Anime und unterstuetzte Serien zuerst am PC versuchen. Antwortet er
+        // nicht (aus, anderes Netz, kein Schluessel), geht es hier normal weiter.
         Hochrechner rechner = umgebung.hochrechner();
-        if (rechner != null && hochrechnerGefragt != id && (animationSeite || Anime4k.istAnime(adresse))) {
+        boolean anime = animationSeite || Anime4k.istAnime(adresse);
+        boolean pcSerienfolge = istPcSerienfolge(adresse);
+        if (rechner != null && hochrechnerGefragt != id && (anime || pcSerienfolge)) {
             hochrechnerGefragt = id;
-            spieler.status("Frage den PC nach Anime4K …");
+            spieler.status(anime ? "Frage den PC nach Anime-Upscaling …" : "Frage den PC nach Serien-Upscaling …");
             int[] bild = bildGroesse();
-            rechner.sitzung(adresse, stelle, link.optString("sprache"), titel, bild[0], bild[1], (sitzung, grund) -> {
+            rechner.sitzung(adresse, stelle, link.optString("sprache"), titel, bild[0], bild[1],
+                anime ? "anime" : "realfilm", (sitzung, grund) -> {
                 if (!aktuell(id)) return;
                 if (sitzung != null && hochrechnerSpielen(sitzung, link, stelle, id)) {
                     hochrechnerAuftrag = id;

@@ -784,12 +784,21 @@ class Hochrechner {
   }
 
   /*
-   * {@code wahl} legt das Verfahren fuer diese eine Sitzung fest (der Player am
-   * Rechner hat seine eigene Einstellung); ohne gilt die des Fernsehers.
+   * Der Desktop-Player gibt seine eigene Wahl vor. Der Fernseher meldet den
+   * Inhaltstyp, damit Realserien das dafür vorgesehene Modell bekommen.
    */
-  async sitzungAnlegen({ url, start = 0, bild = {}, fassung = "", titel = "", wahl = null, vorrat = false }) {
+  async sitzungAnlegen({ url, start = 0, bild = {}, fassung = "", titel = "", wahl = null, vorrat = false, inhalt = "" }) {
     if (this.zustand !== "bereit") throw new Error("Hochrechner nicht bereit");
     if (!/^https?:\/\//.test(String(url || ""))) throw new Error("Folgenadresse fehlt");
+    if (!wahl && inhalt === "realfilm") {
+      // Der Fernseher soll beim ersten Download die Folge schon direkt öffnen können.
+      if (!this.verfahrenGeladen("realesrgan")) {
+        const grund = this.esrganGrund || "Real-ESRGAN wird auf dem PC vorbereitet";
+        void this.esrganVorbereiten();
+        throw new Error(grund);
+      }
+      wahl = { verfahren: "realesrgan", stufe: "allgemein", ohneModellwechsel: true, linien: false };
+    }
     const art = wahl ? regeln.verfahrenNormalisieren(wahl.verfahren) : this.wunsch.verfahren;
     const w = wahl ? { verfahren: art, stufe: art === "realesrgan" ? regeln.esrganModell(wahl.stufe) : regeln.ajiStufe(wahl.stufe),
       linien: wahl.linien !== false, ohneModellwechsel: wahl.ohneModellwechsel === true } : this.wunsch;
