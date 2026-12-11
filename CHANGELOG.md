@@ -3,6 +3,12 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.1.11 — 11. Dezember 2026
+
+- **Upscaler im Bildvergleich.** Unter Einstellungen → Bildqualität lassen sich Original, AnimeJaNai, Real-ESRGAN, Anime4K, FSR 1 und RTX Video direkt vergleichen. Die vorberechneten Anime- und Realfilm-Standbilder gibt es aus 420p-, 720p- und 1080p-Quellen. Eine verschiebbare Trennlinie und die 2×-Lupe zeigen Details.
+- **Wofür die Verfahren gedacht sind.** Das Player-Menü und die Bildqualitätseinstellungen nennen den Einsatz und die typische GPU-Last.
+- **Richtige Methodenanzeige.** Nach der Übernahme eines hochgerechneten Streams bleibt die bestätigte Auswahl im Player-Menü sichtbar.
+
 ## 2.1.10 — 11. Dezember 2026
 
 2.1.9 ist nie erschienen: Der Release-Build scheiterte an zwei Testprüfungen,
