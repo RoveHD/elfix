@@ -94,7 +94,7 @@ pruefe("Tote Verbindungen zum Hoster halten ffmpeg nicht fest",
   h.stillstandPruefen({ lauf: { ab: 40, ende: false, bilder: 0, bilderAm: Date.now() - 30000 } }, 40);
   pruefe("Steht der Bildzaehler, startet ffmpeg ab dem gewuenschten Stueck neu - langsam oder im Anlauf nicht",
     haengt === "18" && neu.length === 0, `${haengt} / ${neu.join()}`);
-  const dienst = fs.readFileSync(path.join(__dirname, "../src/hochrechner-dienst.js"), "utf8");
+  const dienst = fs.readFileSync(path.join(__dirname, "../src/hochrechner-dienst.js"), "utf8").replace(/\r\n/g, "\n");
   pruefe("Kein Grafikspeicher fuer libplacebo: andere Karte, einmal neu",
     /GRAFIKSPEICHER_FEHLER = \/VK_ERROR_OUT_OF_DEVICE_MEMORY/.test(dienst)
     && /gpuWaehlen\(this\.exe, \{ ausser: \[bisher\.vulkan\] \}\)/.test(dienst)
@@ -141,7 +141,7 @@ pruefe("Ohne passende Fassung trotzdem ein tragender Hoster",
   ["VOE", "Vidmoly"].includes(r.hosterWaehlen(hoster, "Englisch")?.hoster));
 
 // Verdrahtung.
-const main = fs.readFileSync(path.join(__dirname, "../src/main.js"), "utf8");
+const main = fs.readFileSync(path.join(__dirname, "../src/main.js"), "utf8").replace(/\r\n/g, "\n");
 pruefe("Rechner startet den Hochrechner nur mit Schalter und Schluessel",
   /settings\.hochrechner\?\.enabled === true && Boolean\(hochrechnerZugang\(\)\)/.test(main));
 pruefe("Kein ffmpeg ueberlebt die App", /hochrechner\?\.ausschalten\(\)/.test(main));
@@ -156,7 +156,7 @@ pruefe("Hochrechner arbeitet im Infobereich weiter",
   /mainWindow\.on\("close", \(ereignis\) => \{\s*if \(elfixBeenden \|\| !hintergrundErwuenscht\(\)\) return;/.test(main)
   && /function hintergrundAutostartAbgleichen\(\) \{\s*if \(!app\.isPackaged/.test(main)
   && /app\.isPackaged && !app\.requestSingleInstanceLock\(\)/.test(main));
-const dienst = fs.readFileSync(path.join(__dirname, "../src/hochrechner-dienst.js"), "utf8");
+const dienst = fs.readFileSync(path.join(__dirname, "../src/hochrechner-dienst.js"), "utf8").replace(/\r\n/g, "\n");
 pruefe("ffmpeg wird gegen die SHA-256 von GitHub geprueft", /Pruefsumme von ffmpeg stimmt nicht/.test(dienst));
 pruefe("Firewall-Freigabe eng: Programm, Ports, privat, Subnetz",
   /-Profile Private -RemoteAddress LocalSubnet/.test(dienst) && /-Program '\$\{p\}'/.test(dienst));
@@ -244,7 +244,7 @@ pruefe("Player-Strom: eigene Wahl je Sitzung, Ausweis nur fuer 127.0.0.1, Ende m
   /ipcMain\.handle\("spieler:hochrechner-quelle"/.test(main)
   && main.includes('return { verfahren: "animejanai", stufe: settings.hochrechner?.stufe, linien: false };') && main.includes("    wahl });")
   && /spielerHochrechnerAdresse\(request\?\.url\)/.test(main) && /spielerRtxStop\(\);\s*spielerHochrechnerBeenden\(\);/.test(main));
-const spielerSkript = fs.readFileSync(path.join(__dirname, "../src/renderer/spieler.js"), "utf8");
+const spielerSkript = fs.readFileSync(path.join(__dirname, "../src/renderer/spieler.js"), "utf8").replace(/\r\n/g, "\n");
 pruefe("Player: Hochrechner-Strom ohne Anker ab der Stelle, sonst Anime4K",
   /if \(absolut\) \{\s*tonspurWaehlen\(instanz, fassungWahl\.value\);\s*anker\.beenden\(true\);/.test(spielerSkript)
   && spielerSkript.includes("const ersatz = hochrechnerErsatz(auftrag.videoUpscalingMethod);")

@@ -3,7 +3,11 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
-## 2.1.9 — 11. Dezember 2026
+## 2.1.10 — 11. Dezember 2026
+
+2.1.9 ist nie erschienen: Der Release-Build scheiterte an zwei Testprüfungen,
+die unter Windows-Zeilenenden (CRLF) falsch suchten. Inhalt wie geplant für 2.1.9:
+
 
 - **AnimeJaNai bricht beim Einstieg mitten in die Folge nicht mehr ab.** Seit
   2.1.8 scheiterte die Kette, sobald die Startstelle nicht genau auf einer
