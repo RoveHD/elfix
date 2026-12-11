@@ -60,7 +60,7 @@ app.whenReady().then(async () => {
     return response;
   });
   ipcMain.on("spieler:bereit", event => event.sender.send("spieler:auftrag", {
-    id: 41, adresse: url, typ: "datei", titel: "Upscaling-Probe", videoUpscaling: false, weiterZaehler: 0
+    id: 41, adresse: url, typ: "datei", titel: "Upscaling-Probe", videoUpscaling: false, videoUpscalingMethodWahl: "fsr1", weiterZaehler: 0
   }));
   ipcMain.on("spieler:upscaling-status", (_event, id, status) => statuses.push({ id, ...status }));
   ipcMain.on("spieler:fehler", (_event, message) => errors.push(message));
@@ -69,11 +69,17 @@ app.whenReady().then(async () => {
     assert.equal(id, 41);
     return { von: 2, bis: 6 };
   });
-  ipcMain.handle("spieler:upscaling-setzen", (event, id, an, aufloesung) => {
+  const hochrechnerAnfragen = [];
+  ipcMain.handle("spieler:hochrechner-vorrat", () => ({ bereit: false }));
+  ipcMain.handle("spieler:hochrechner-quelle", (_event, id, ziel) => {
+    hochrechnerAnfragen.push({ id, ab: ziel.ab });
+    return new Promise(() => {});
+  });
+  ipcMain.handle("spieler:upscaling-setzen", (event, id, an, aufloesung, methode = "fsr1") => {
     assert.equal(id, 41); assert.equal(typeof an, "boolean");
     assert.ok([1440, 2160, "auto"].includes(aufloesung)); toggles.push([an, aufloesung]);
-    event.sender.send("spieler:upscaling", an, "fsr1", aufloesung);
-    return { ok: true, an, verfahren: "fsr1", aufloesung };
+    event.sender.send("spieler:upscaling", an, methode, aufloesung, methode);
+    return { ok: true, an, verfahren: methode, aufloesung, methodeWahl: methode };
   });
   window = new BrowserWindow({ show: false, width: 640, height: 360, useContentSize: true, webPreferences: {
     session: player, preload: path.join(__dirname, "../src/spieler-preload.js"),
@@ -191,6 +197,36 @@ app.whenReady().then(async () => {
   }
   await js("hochrechnerSoll=false; hochrechnerFortschrittZeigen(null)");
   assert.equal(await js("hochrechnerFortschrittFeld.hidden"), true);
-  console.log("OK FSR player: real button/keyboard, auto/1440p/4K selection incl. monitor change, CORS/cookies, no pause/reload, fixed actual resolution, paused resize and narrow layout");
+  await js("bild.play()");
+  assert.equal(await js(`(() => {
+    upscalingMethodeWahl.auf();
+    const zeilen = [...upscalingMethodeWahl.menue.querySelectorAll('button .wahlHinweis')];
+    zeilen.find(k => k.previousElementSibling.textContent === 'Real-ESRGAN').closest('button').click();
+    return zeilen.length;
+  })()`), 6, "Each method includes a use case and GPU cost in the menu");
+  await until(() => js("!upscalingSchaltet && upscalingMethodeWahl.value==='realesrgan'"));
+  // The actual handover creates its new playback order by copying the old one.
+  await js(`hlsStarten = adresse => { bild.src = adresse; };
+    starten({...auftrag, hochrechnerFertig:{ok:true, adresse:auftrag.adresse,
+      quelle:{breite:160, hoehe:90}, ziel:{breite:2560, hoehe:1440}}});`);
+  await until(() => js("hochrechnerStrom && !bild.paused && bild.readyState>=2"));
+  assert.deepEqual(await js(`[upscalingMethodeWahl.text.textContent, upscalingHinweis.textContent]`),
+    ["Real-ESRGAN", "Real-ESRGAN · 160 × 90 → 2560 × 1440"],
+    "The selected method stays selected after the stream handover");
+  const vorher = hochrechnerAnfragen.length;
+  await js(`(() => {
+    const video = document.createElement('video');
+    video.currentTime = 37;
+    ueber = { video, huelle: document.createElement('div'), sichtbar: true, bildStumm: false };
+    upscalingMethodeWahl.auf();
+    [...upscalingMethodeWahl.menue.querySelectorAll('.wahlSpalte > span:first-child')]
+      .find(k=>k.textContent==='AnimeJaNai').closest('button').click();
+  })()`);
+  await until(() => hochrechnerAnfragen.length > vorher);
+  await until(() => js("!upscalingSchaltet"));
+  assert.deepEqual(hochrechnerAnfragen.slice(vorher), [{ id: 41, ab: 37 }],
+    "Changing the method during a handover submits one request at the visible time");
+  assert.equal(await js("upscalingMethodeWahl.value==='animejanai' && !ueber"), true);
+  console.log("OK Upscaling player: real button/keyboard, auto/1440p/4K selection incl. monitor change, CORS/cookies, no pause/reload, fixed actual resolution, paused resize and narrow layout");
   finish(0);
 }).catch(error => finish(1, error));

@@ -9473,3 +9473,167 @@ button:focus-visible,
   color: #fff;
   font-weight: 800;
 }
+
+/* Gemeinsamer Ausschnitt für beide Beispielbilder, auch in der Lupe. */
+.upscaling-vergleich {
+  max-width: 880px;
+}
+
+.upscaling-vergleich-felder {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  align-items: end;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.upscaling-vergleich-seiten {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+}
+
+.upscaling-vergleich-felder label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.upscaling-vergleich-felder select {
+  width: 100%;
+  min-width: 0;
+}
+
+.upscaling-vergleich-felder small {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.upscaling-vergleich-felder button[aria-pressed="true"] {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.upscaling-vergleich-bild {
+  --teilung: 50%;
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--bg-input);
+  isolation: isolate;
+}
+
+.upscaling-vergleich-bild:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.upscaling-vergleich-bild img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+}
+
+.upscaling-vergleich-bild.ist-gezoomt img {
+  inset: -50%;
+  width: 200%;
+  height: 200%;
+}
+
+#upscalingVergleichLinksBild {
+  clip-path: inset(0 calc(100% - var(--teilung)) 0 0);
+}
+
+.ist-gezoomt #upscalingVergleichLinksBild {
+  clip-path: inset(0 calc(75% - var(--teilung) / 2) 0 0);
+}
+
+.upscaling-vergleich-strich,
+.upscaling-vergleich-griff {
+  position: absolute;
+  left: var(--teilung);
+  color: #fff;
+  pointer-events: none;
+}
+
+.upscaling-vergleich-strich {
+  inset-block: 0;
+  width: 2px;
+  background: white;
+  box-shadow: 0 0 4px #000b;
+  transform: translateX(-50%);
+}
+
+.upscaling-vergleich-griff {
+  top: 50%;
+  left: clamp(18px, var(--teilung), calc(100% - 18px));
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid #fff9;
+  border-radius: 50%;
+  background: #101520e8;
+  font-size: 19px;
+  transform: translate(-50%, -50%);
+}
+
+.upscaling-vergleich-bild input[type="range"] {
+  appearance: none;
+  position: absolute;
+  inset: 0 -12px;
+  width: calc(100% + 24px);
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: ew-resize;
+}
+
+.upscaling-vergleich-bild input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 24px;
+  height: 34px;
+}
+
+.upscaling-vergleich-hilfe {
+  margin-top: 12px;
+}
+
+.upscaling-vergleich-hilfe dl {
+  display: grid;
+  grid-template-columns: minmax(100px, 0.3fr) minmax(0, 1fr);
+  margin: 6px 0 10px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.upscaling-vergleich-hilfe :is(dt, dd) {
+  margin: 0;
+  padding: 8px 0;
+  border-top: 1px solid var(--border-color);
+}
+
+.upscaling-vergleich-hilfe dt {
+  padding-right: 12px;
+  font-weight: 700;
+}
+
+.upscaling-vergleich-hilfe dd strong {
+  display: block;
+  margin-bottom: 2px;
+}
+
+@media (max-width: 600px) {
+  .upscaling-vergleich-felder {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .upscaling-vergleich-felder button {
+    justify-self: start;
+  }
+}

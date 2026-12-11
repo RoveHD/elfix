@@ -893,6 +893,50 @@
             </details>
           </section>
           </div>
+          <section class="settings-group upscaling-vergleich" aria-labelledby="upscalingVergleichTitel">
+            <div class="settings-group-head">
+              <h4 id="upscalingVergleichTitel">Upscaler im Bildvergleich</h4>
+              <p>Zieh die Trennlinie durchs Bild. Beide Seiten zeigen dieselbe vorberechnete Szene.</p>
+            </div>
+            <div class="upscaling-vergleich-felder">
+              <label>Motiv
+                <select id="upscalingVergleichMotiv">
+                  <option value="anime">Anime</option>
+                  <option value="film">Realfilm</option>
+                </select>
+              </label>
+              <label>Quellauflösung
+                <select id="upscalingVergleichQuelle">
+                  <option value="420">420p</option>
+                  <option value="720" selected>720p</option>
+                  <option value="1080">1080p</option>
+                </select>
+              </label>
+              <button id="upscalingVergleichZoom" class="soft-action" type="button" aria-pressed="false">Lupe 2×</button>
+            </div>
+            <div class="upscaling-vergleich-felder upscaling-vergleich-seiten">
+              <label>Links
+                <select id="upscalingVergleichLinks" aria-describedby="upscalingVergleichLinksInfo"></select>
+                <small id="upscalingVergleichLinksInfo"></small>
+              </label>
+              <label>Rechts
+                <select id="upscalingVergleichRechts" aria-describedby="upscalingVergleichRechtsInfo"></select>
+                <small id="upscalingVergleichRechtsInfo"></small>
+              </label>
+            </div>
+            <div class="upscaling-vergleich-bild" id="upscalingVergleichBild">
+              <img id="upscalingVergleichRechtsBild" alt="" loading="lazy" decoding="async" draggable="false">
+              <img id="upscalingVergleichLinksBild" alt="" loading="lazy" decoding="async" draggable="false">
+              <span class="upscaling-vergleich-strich" aria-hidden="true"></span>
+              <span class="upscaling-vergleich-griff" aria-hidden="true">‹ ›</span>
+              <input id="upscalingVergleichTeilung" type="range" min="0" max="100" value="50" aria-label="Anteil des linken Vergleichsbilds">
+            </div>
+            <details class="setting-info upscaling-vergleich-hilfe">
+              <summary>Alle Verfahren und ihre GPU-Last</summary>
+              <p>Die Angaben gelten als Orientierung. Grafikkarte, Auflösung und Qualitätsstufe beeinflussen die Last beim Abspielen.</p>
+              <dl id="upscalingVergleichVerfahren"></dl>
+            </details>
+          </section>
         </div>
 
         <div class="settings-page" data-page="ton">
@@ -1622,6 +1666,7 @@
 <script src="./ui-sounds.js"></script>
 <script src="./appearance-preview.js"></script>
 <script src="./raumqueue.js"></script>
+<script src="./upscaling-vergleich.js"></script>
 <script src="./renderer.js"></script>
 </body>
 </html>

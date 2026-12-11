@@ -83,6 +83,52 @@ app.on("browser-window-created", (_event, window) => {
           statusRole:status.getAttribute('role'), pageOverflow:document.documentElement.scrollWidth>innerWidth};
       })()`);
       assert.deepEqual(bounds, { label: true, visible: true, statusRole: "status", pageOverflow: false });
+
+      const vergleich = await js(`(async () => {
+        const element = suffix => document.getElementById("upscalingVergleich" + suffix);
+        const setze = (suffix, wert) => {
+          element(suffix).value = wert;
+          element(suffix).dispatchEvent(new Event("change"));
+        };
+        element("Bild").scrollIntoView({ block: "center" });
+        const bilder = [];
+        for (const motiv of ["anime", "film"]) {
+          setze("Motiv", motiv);
+          for (const hoehe of [420, 720, 1080]) {
+            setze("Quelle", hoehe);
+            for (const methode of ["original", "fsr1", "anime4k", "animejanai", "realesrgan", "rtx"]) {
+              setze("Rechts", methode);
+              const bild = element("RechtsBild");
+              await bild.decode();
+              bilder.push({ motiv, hoehe, methode, datei: bild.src.split("/").slice(-2).join("/"), h: bild.naturalHeight });
+            }
+          }
+        }
+        setze("Motiv", "anime");
+        setze("Quelle", 720);
+        setze("Rechts", "animejanai");
+        element("Zoom").click();
+        element("Teilung").value = 30;
+        element("Teilung").dispatchEvent(new Event("input"));
+        const panel = element("Bild");
+        const clip = getComputedStyle(element("LinksBild")).clipPath;
+        const zoom = element("LinksBild").getBoundingClientRect().width / panel.getBoundingClientRect().width;
+        element("Zoom").click();
+        element("Teilung").value = 50;
+        element("Teilung").dispatchEvent(new Event("input"));
+        return { bilder, clip, zoom, links: element("Links").value, infos: element("Verfahren").querySelectorAll("dt").length };
+      })()`);
+      assert.equal(vergleich.bilder.length, 36);
+      for (const { motiv, hoehe, methode, datei, h } of vergleich.bilder) {
+        assert.equal(datei, motiv + "-" + hoehe + "/" + methode + ".webp");
+        assert.equal(h, methode === "original" ? hoehe : methode === "animejanai" ? hoehe * 2 : 2160);
+      }
+      assert.equal(vergleich.links, "original");
+      assert.equal(vergleich.infos, 6);
+      assert.equal(vergleich.zoom, 2);
+      assert.equal(vergleich.clip, "inset(0px 60% 0px 0px)");
+      assert.equal(stored().playback.videoUpscalingMethod, "anime4k", "Der Vergleich ist unabhängig von der Player-Einstellung");
+
       if (process.env.ELFIX_TEST_SCREENSHOT) {
         // A fresh hidden BrowserWindow may not have a compositor surface yet.
         // Paint without stealing focus or displaying the test window.
@@ -109,7 +155,7 @@ app.on("browser-window-created", (_event, window) => {
       assert.equal(stored().playback.videoUpscalingResolution, "auto", "Invalid targets normalize to automatic");
       assert.equal(stored().playback.rtxVideoQuality, 2, "Invalid VSR levels normalize to 2");
       assert.equal(stored().playback.videoUpscalingMethod, "auto", "Unknown methods normalize to automatic");
-      console.log("OK Upscaling settings: default on, own choice sticks, real toggle, persistence, status and strict normalization");
+      console.log("OK Upscaling settings: default on, own choice sticks, real toggle, persistence, status, strict normalization and all 36 comparison images");
       finish(0);
     } catch (error) { finish(1, error); }
   });

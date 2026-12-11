@@ -547,20 +547,13 @@ const upscalingZiel = new Wahl("upscalingZiel", "Upscaling-Ziel");
 // Die Methode oben im Player (10.12.2026). "auto" ist die gespeicherte
 // Automatik: AnimeJaNai bei Anime, sonst Real-ESRGAN.
 const upscalingMethodeWahl = new Wahl("upscalingMethodeWahl", "Upscaling-Methode");
-/*
- * Wofuer jedes Verfahren gut ist und was es kostet (11.12.2026: "da steht
- * nicht, was fuer was gut ist und wie viel Leistung frisst"). Die Zahlen sind
- * auf der RTX 4070 gemessen: AnimeJaNai Balanced schafft 77, Real-ESRGAN
- * Anime 84, Allgemein 38 Bilder/s - gerechnet werden ~36 Bilder/s
- * (1,5-fache Echtzeit), solange vorgerechnet wird.
- */
 const UPSCALING_HINWEISE = {
-  animejanai: "Anime · Qualität: sehr hoch · Leistung: hoch",
-  realesrgan: "Filme, Serien, Anime · Qualität: hoch · Leistung: sehr hoch",
-  anime4k: "Anime · Qualität: gut · Leistung: mittel",
-  fsr1: "Alles · Qualität: einfach · Leistung: leicht",
-  rtx: "Filme, Serien · Qualität: gut · Leistung: leicht",
-  auto: "Anime: AnimeJaNai · Filme & Serien: Real-ESRGAN"
+  animejanai: "Anime-Konturen und Kompression · GPU-Last hoch",
+  realesrgan: "Texturen in Film, Serien und Anime · GPU-Last sehr hoch",
+  anime4k: "Glättet Anime-Konturen · GPU-Last mittel bis hoch",
+  fsr1: "Schärft Anime und Realfilm · GPU-Last niedrig",
+  rtx: "Schärfe und weniger Kompression · GPU-Last mittel bis hoch",
+  auto: "Anime: AnimeJaNai · Filme & Serien: Real-ESRGAN · GPU-Last je nach Verfahren"
 };
 for (const [wert, text] of [["animejanai", "AnimeJaNai"], ["realesrgan", "Real-ESRGAN"], ["anime4k", "Anime4K"], ["fsr1", "FSR 1"],
   ["rtx", "RTX Video"], ["auto", "Automatisch"]]) {
@@ -568,7 +561,6 @@ for (const [wert, text] of [["animejanai", "AnimeJaNai"], ["realesrgan", "Real-E
   option.value = wert; option.textContent = text; option.title = UPSCALING_HINWEISE[wert] || "";
   upscalingMethodeWahl.appendChild(option);
 }
-let upscalingMethodeGewaehlt = "auto";
 const UPSCALING_NAMEN = { fsr1: "FSR 1", anime4k: "Anime4K", rtx: "RTX Video", animejanai: "AnimeJaNai", realesrgan: "Real-ESRGAN" };
 const upscalingVerfahren = methode => (["rtx", "anime4k", "animejanai", "realesrgan"].includes(methode) ? methode : "fsr1");
 // Was der Hochrechner rechnet (der Player spielt dann dessen Strom statt
@@ -615,7 +607,7 @@ let upscalingRueckfallText = "";
 let upscalingRueckfallGrund = "";
 function upscalingZeigen() {
   upscalingZiel.value = String(upscalingAufloesung);
-  upscalingMethodeWahl.value = upscalingMethodeGewaehlt;
+  upscalingMethodeWahl.value = auftrag?.videoUpscalingMethodWahl || "auto";
   const name = UPSCALING_NAMEN[upscalingMethode];
   if (upscalingKnopf) {
     const an = auftrag?.videoUpscaling ?? upscalingEingeschaltet;
@@ -709,8 +701,7 @@ async function upscalingSpeichern(an, aufloesung, methode) {
   try {
     const antwort = await bruecke.upscalingSetzen(id, an, aufloesung, methode);
     if (auftrag?.id !== id) return;
-    if (antwort?.methodeWahl) upscalingMethodeGewaehlt = antwort.methodeWahl;
-    if (antwort?.ok) upscalingAnwenden(antwort.an === true, antwort.verfahren, antwort.aufloesung);
+    if (antwort?.ok) upscalingAnwenden(antwort.an === true, antwort.verfahren, antwort.aufloesung, antwort.methodeWahl);
     else if (upscalingHinweis) {
       upscalingHinweis.hidden = false;
       upscalingHinweis.textContent = antwort?.grund === "rtx-lizenz"
@@ -728,7 +719,7 @@ async function upscalingSpeichern(an, aufloesung, methode) {
     upscalingZiel.knopf.setAttribute("aria-disabled", "false");
     upscalingMethodeWahl.knopf.setAttribute("aria-disabled", "false");
     upscalingZiel.value = String(upscalingAufloesung);
-    upscalingMethodeWahl.value = upscalingMethodeGewaehlt;
+    upscalingMethodeWahl.value = auftrag?.videoUpscalingMethodWahl || "auto";
   }
 }
 upscalingKnopf?.addEventListener("click", () => upscalingSpeichern(!(auftrag?.videoUpscaling ?? upscalingEingeschaltet), upscalingAufloesung));
@@ -816,6 +807,7 @@ async function quelleStarten() {
   // Zweiter Teil eines Uebergangs: die Sitzung steht schon, direkt auf den Strom.
   if (startUebergang.fertig?.ok) { hochrechnerStromStarten(startUebergang.fertig); return; }
   if (!hochrechnerGewuenscht()) { quelleOriginalStarten(); return; }
+  hochrechnerStrom = false;
   hochrechnerSoll = true;
   upscalingWartetAuf = `${hochrechnerName()} lädt …`;
   upscalingZeigen();
@@ -1276,11 +1268,14 @@ function hochrechnerRueckfall(grund) {
  * In einer Runde nicht: dort gilt er ab der naechsten Folge, damit niemandem
  * das Bild mitten in der gemeinsamen Wiedergabe neu startet.
  */
-function upscalingAnwenden(an, methode, aufloesung) {
+function upscalingAnwenden(an, methode, aufloesung, methodeWahl) {
   const vorher = auftrag?.videoUpscalingMethod;
   if (auftrag) {
     const neuAktiviert = an === true && auftrag.videoUpscaling !== true;
-    if (neuAktiviert || !an) {
+    const wahlGeaendert = methodeWahl && methodeWahl !== auftrag.videoUpscalingMethodWahl;
+    // Der nächste Quellauftrag übernimmt die bestätigte Menüauswahl.
+    if (methodeWahl) auftrag.videoUpscalingMethodWahl = methodeWahl;
+    if (neuAktiviert || !an || wahlGeaendert) {
       delete auftrag.hochrechnerAbgelehnt;
       upscalingRueckfallText = "";
       upscalingRueckfallGrund = "";
@@ -1322,8 +1317,10 @@ function upscalingAnwenden(an, methode, aufloesung) {
   // Von AnimeJaNai auf Real-ESRGAN oder zurueck: anderer Strom, gleiche Stelle.
   // In einer Runde erst ab der naechsten Folge, wie jeder Wechsel dort.
   if (willStrom && hochrechnerStrom && hochrechnerStromMethode && hochrechnerStromMethode !== upscalingVerfahren(methode)
-    && auftrag?.adresse && !auftrag.laden && !auftrag.auswahl && !inRunde && !ueber) {
-    starten({ ...auftrag, startzeit: Number(bild.currentTime) || Number(auftrag.startzeit) || 0, vorladen: false, gelaufenBisher: gelaufen });
+    && auftrag?.adresse && !auftrag.laden && !auftrag.auswahl && !inRunde) {
+    const sichtbar = ueber?.sichtbar ? ueber.video : bild;
+    starten({ ...auftrag, startzeit: Number(sichtbar.currentTime) || Number(auftrag.startzeit) || 0,
+      vorladen: false, gelaufenBisher: gelaufen });
     return;
   }
   if (auftrag?.adresse && !auftrag.laden && !auftrag.auswahl && !inRunde && willStrom !== hochrechnerSoll) {
@@ -4468,7 +4465,6 @@ function starten(neuerAuftrag) {
   regler.value = "0";
   regler.style.setProperty("--gespielt", "0%");
   regler.style.setProperty("--geladen", "0%");
-  if (neuerAuftrag?.videoUpscalingMethodWahl) upscalingMethodeGewaehlt = String(neuerAuftrag.videoUpscalingMethodWahl);
   videoUpscaler?.setzeAktiv(auftrag.videoUpscaling === true, auftrag.videoUpscalingMethod, auftrag.videoUpscalingResolution);
 
   kopfTitelSetzen(auftrag.titel || "Wiedergabe", auftrag.folgentitel || "");
@@ -4542,10 +4538,7 @@ function starten(neuerAuftrag) {
 
 bruecke.aufAuftrag(starten);
 bruecke.aufFillerEinstellung?.(fillerEinstellungZeigen);
-bruecke.aufUpscaling?.((an, methode, aufloesung, methodeWahl) => {
-  if (methodeWahl) upscalingMethodeGewaehlt = methodeWahl;
-  upscalingAnwenden(an, methode, aufloesung);
-});
+bruecke.aufUpscaling?.(upscalingAnwenden);
 // Nachgereichtes auch im Auftrag festhalten: ein Neustart derselben Folge
 // (Quellwechsel unter dem Ueberbild, Rueckfall) baut aus { ...auftrag } neu
 // und verlor sonst "Naechste Folge" und Folgentitel (9.12.2026).

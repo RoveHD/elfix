@@ -3242,7 +3242,8 @@ ipcMain.handle("settings:save", (_event, nextSettings) => {
       const sitzung = spielerHochrechner;
       setTimeout(() => { if (spielerHochrechner === sitzung && !desktopAnimeJaNai()) spielerHochrechnerBeenden(); }, 20000);
     }
-    spielerView.webContents.send("spieler:upscaling", spielerUpscalingAktiv(), spielerUpscalingVerfahren(), settings.playback?.videoUpscalingResolution);
+    spielerView.webContents.send("spieler:upscaling", spielerUpscalingAktiv(), spielerUpscalingVerfahren(),
+      settings.playback?.videoUpscalingResolution, settings.playback?.videoUpscalingMethod || "auto");
     // Die naechste Folge steht schon fest - mit dem Filler-Schalter aendert
     // sie sich, und zwar fuer genau die Folge, die gerade laeuft.
     const provider = spielerAnbieter();
@@ -12226,14 +12227,13 @@ ipcMain.handle("spieler:upscaling-setzen", (ereignis, id, an, aufloesung, method
   if (aufloesung !== 1440 && aufloesung !== 2160 && aufloesung !== "auto") return { ok: false };
   if (methode !== undefined && !SPIELER_UPSCALING_METHODEN.includes(methode)) return { ok: false };
   const methodeVorher = settings.playback?.videoUpscalingMethod;
-  if (methode !== undefined && methode !== methodeVorher) {
-    settings.playback = { ...(settings.playback || {}), videoUpscalingMethod: methode };
-  }
-  if (an && spielerUpscalingVerfahren() === "rtx"
+  const methodeWahl = methode ?? methodeVorher ?? "auto";
+  if (an && methodeWahl === "rtx"
     && settings.playback?.rtxVideoLicense !== "2024-02-23") return { ok: false, grund: "rtx-lizenz" };
   const zielGeaendert = settings.playback?.videoUpscalingResolution !== aufloesung;
   if (!an) spielerLauf.hochrechnerAnfrage = null;
-  settings.playback = { ...(settings.playback || {}), videoUpscaling: an, videoUpscalingGewaehlt: true, videoUpscalingResolution: aufloesung };
+  settings.playback = { ...(settings.playback || {}), videoUpscaling: an, videoUpscalingGewaehlt: true,
+    videoUpscalingResolution: aufloesung, videoUpscalingMethod: methodeWahl };
   saveSettings();
   if (!an || zielGeaendert) spielerRtxStop();
   // AnimeJaNai aus: das Ueberbild des Players haelt den Strom noch ein paar
