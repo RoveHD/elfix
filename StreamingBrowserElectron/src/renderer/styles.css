@@ -9557,15 +9557,15 @@ button:focus-visible,
 .upscaling-vergleich-griff {
   position: absolute;
   left: var(--teilung);
-  color: #fff;
+  color: var(--text);
   pointer-events: none;
 }
 
 .upscaling-vergleich-strich {
   inset-block: 0;
   width: 2px;
-  background: white;
-  box-shadow: 0 0 4px #000b;
+  background: var(--text);
+  box-shadow: 0 0 2px 1px var(--bg-input);
   transform: translateX(-50%);
 }
 
@@ -9576,9 +9576,9 @@ button:focus-visible,
   place-items: center;
   width: 36px;
   height: 36px;
-  border: 1px solid #fff9;
+  border: 1px solid var(--border-color);
   border-radius: 50%;
-  background: #101520e8;
+  background: var(--bg-input);
   font-size: 19px;
   transform: translate(-50%, -50%);
 }
