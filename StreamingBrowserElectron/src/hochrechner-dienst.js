@@ -1007,20 +1007,27 @@ class Hochrechner {
 
   /*
    * Je Spur des Quellenpuffers eine Named Pipe ab dem Stueck, in dem die
-   * Startstelle liegt; der Versatz dahin geht als -ss an ffmpeg.
+   * Startstelle liegt. `versatz`: vom Beginn des Bildstuecks bis zur
+   * Startstelle (ffmpeg verwirft bis dahin); `tonVerschiebung`: um wie viel
+   * das Tonstueck spaeter beginnt als das Bildstueck.
    */
   async quellRohre(sitzung, ab, lauf) {
     const puffer = sitzung.puffer;
     const start = ab * regeln.STUECK_S;
     const eingang = {};
+    const beginne = {};
     for (const spur of puffer.spuren()) {
-      const { n, beginn } = puffer.stelle(spur, start);
+      const { n, beginn } = await puffer.stelleGenau(spur, start);
       const rohr = path.join("\\\\.\\pipe\\", `elfix-quelle-${sitzung.id}-${spur}-${ab}-${Date.now()}`);
       lauf.rohre.push(await puffer.rohrOeffnen(spur, n, rohr));
       eingang[spur] = rohr;
-      eingang[spur === "bild" ? "versatzBild" : "versatzTon"] = Math.max(0, Math.round((start - beginn) * 1000) / 1000);
+      beginne[spur] = beginn;
     }
-    return eingang.bild ? eingang : null;
+    if (!eingang.bild) return null;
+    const runden = (wert) => Math.round(wert * 1000) / 1000;
+    eingang.versatz = Math.max(0, runden(start - beginne.bild));
+    if (eingang.ton) eingang.tonVerschiebung = runden(beginne.ton - beginne.bild);
+    return eingang;
   }
 
   stueckDatei(sitzung, nummer) {

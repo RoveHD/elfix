@@ -191,6 +191,28 @@ const ajnAuftrag = `{ id: 3, adresse: "https://example.invalid/v.mp4", typ: "dat
       vm.runInContext("hochrechnerFortschrittZeigen(null); hochrechnerFortschrittFeld.hidden", c));
   }
   {
+    // 11.12.2026: "ich will jederzeit wechseln, die anderen muessen dann halt
+    // warten". Mitten in der Runde AnimeJaNai aus: die Runde haelt an der
+    // Stelle an, dieselbe Stelle laedt neu, und der Auftrag merkt sich, dass
+    // danach um den gemeinsamen Start gebeten wird.
+    const bild = videoBauen();
+    bild.currentTime = 333.1;
+    const { c, aktionen } = spielerKontext(bild);
+    vm.runInContext(`inRunde = true; standBereit = true; auftrag = ${ajnAuftrag};
+      hochrechnerStrom = true; hochrechnerSoll = true; hochrechnerStromMethode = "animejanai";`, c);
+    bild.paused = false;
+    vm.runInContext('upscalingAnwenden(false, "animejanai", "auto")', c);
+    const pause = aktionen.find((a) => a.includes("pause"));
+    pruefe("Runde: Upscaling aus gilt sofort - die Runde haelt an der Stelle an",
+      pause && bild.paused, JSON.stringify(aktionen));
+    pruefe("Runde: dieselbe Stelle laedt mit dem Original neu, danach wird um den Start gebeten",
+      bild.src === "https://example.invalid/v.mp4"
+      && vm.runInContext("auftrag.startzeit > 333 && auftrag.startzeit < 334 && auftrag.rundenWechsel?.weiter === true", c),
+      String(bild.src));
+    pruefe("Runde: kein Hinweis \"ab nächster Folge\" mehr",
+      vm.runInContext('!upscalingHinweis.textContent.includes("nächster Folge")', c), vm.runInContext("upscalingHinweis.textContent", c));
+  }
+  {
     const bild = videoBauen();
     bild.duration = 1400;
     bild.currentTime = 1300;

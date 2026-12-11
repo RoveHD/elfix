@@ -181,6 +181,14 @@ app.whenReady().then(async () => {
     parseFloat(regler.style.getPropertyValue('--gerechnet-bis')) > parseFloat(regler.style.getPropertyValue('--gerechnet-von')),
     getComputedStyle(regler).backgroundImage.includes('99, 228, 186')
   ]`), [false, "Hochgerechnet 0:02–0:06", true, true, true], "Actual preload and CSS display the rendered interval on the timeline");
+  assert.equal(await js(`(() => { schichtenZeigen(); const f=hochrechnerFortschrittFeld.getBoundingClientRect(), r=regler.getBoundingClientRect();
+    return f.height > 0 && f.bottom <= r.top + 1 && f.right <= innerWidth; })()`), true,
+    "Der hochgerechnete Bereich steht ueber der Zeitleiste (11.12.2026: \"weiter oben\")");
+  if (process.env.ELFIX_TEST_FORTSCHRITT_BILD) {
+    window.setOpacity(0); window.showInactive();
+    await js("schichtenZeigen();new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
+    fs.writeFileSync(process.env.ELFIX_TEST_FORTSCHRITT_BILD, (await window.webContents.capturePage()).toPNG());
+  }
   await js("hochrechnerSoll=false; hochrechnerFortschrittZeigen(null)");
   assert.equal(await js("hochrechnerFortschrittFeld.hidden"), true);
   console.log("OK FSR player: real button/keyboard, auto/1440p/4K selection incl. monitor change, CORS/cookies, no pause/reload, fixed actual resolution, paused resize and narrow layout");

@@ -8746,6 +8746,15 @@ ipcMain.handle("spieler:hochrechner-quelle", async (ereignis, id, bild = {}) => 
   const name = spielerHochrechnerName(wahl);
   // Die dunklen Linien gehoeren zu AnimeJaNai (Anime), nicht zu Real-ESRGAN.
   const linienErlaubt = wahl.verfahren === "animejanai" && settings.hochrechner?.linien !== false;
+  // Dieselbe Folge, dasselbe Verfahren, Sitzung lebt noch: weiterverwenden.
+  // Der Hochrechner liefert schon Gerechnetes sofort und springt fuer den Rest
+  // selbst an die neue Stelle. Bisher warf jeder Abgleich der Runde (11.12.2026:
+  // Hell's Paradise auf 5:39, gerechnet war bis 8:08) die Sitzung weg.
+  const bestehend = spielerHochrechner;
+  if (bestehend?.lauf === lauf && bestehend.antwort && bestehend.verfahren === wahl.verfahren
+    && bestehend.linien === linienErlaubt && hochrechner?.sitzungen?.has(bestehend.id)) {
+    return { ...bestehend.antwort, wiederverwendet: true };
+  }
   spielerHochrechnerBeenden();
   // Vorgerechnet: dieselbe Sitzung weiterverwenden (der Hochrechner springt
   // selbst, falls der Player woanders einsteigt).
@@ -8754,11 +8763,12 @@ ipcMain.handle("spieler:hochrechner-quelle", async (ereignis, id, bild = {}) => 
     spielerVorrat = null;
     const a = await vorrat.auftrag;
     if (a?.id && String(a.verfahren || "").startsWith(name) && aktuell()) {
-      spielerHochrechner = { id: a.id, lauf };
       const linienVorrat = linienErlaubt;
-      return { ok: true, adresse: `http://127.0.0.1:${hochrechnerRegeln.PORT}${a.playlist}`, quelle: a.quelle, ziel: a.ziel,
+      const ergebnis = { ok: true, adresse: `http://127.0.0.1:${hochrechnerRegeln.PORT}${a.playlist}`, quelle: a.quelle, ziel: a.ziel,
         linien: linienVorrat, stueck: hochrechnerRegeln.STUECK_S, vorgerechnet: true,
         verfahren: linienVorrat ? `${a.verfahren} + dunkle Linien` : a.verfahren };
+      spielerHochrechner = { id: a.id, lauf, antwort: { ...ergebnis, vorgerechnet: false }, verfahren: wahl.verfahren, linien: linienVorrat };
+      return ergebnis;
     }
     if (a?.id) hochrechner?.sitzungBeenden(a.id);
   } else if (spielerVorrat) {
@@ -8819,10 +8829,11 @@ ipcMain.handle("spieler:hochrechner-quelle", async (ereignis, id, bild = {}) => 
     return { ok: false, grund: !aktuell() ? "alt"
       : (hochrechner.status().verfahrenGrund || (wahl.verfahren === "realesrgan" ? hochrechner.esrganGrund : hochrechner.ajiGrund) || `${name} nicht bereit`) };
   }
-  spielerHochrechner = { id: antwort.id, lauf };
-  return { ok: true, adresse: `http://127.0.0.1:${hochrechnerRegeln.PORT}${antwort.playlist}`,
+  const ergebnis = { ok: true, adresse: `http://127.0.0.1:${hochrechnerRegeln.PORT}${antwort.playlist}`,
     quelle: antwort.quelle, ziel: antwort.ziel, linien, stueck: hochrechnerRegeln.STUECK_S,
     verfahren: linien ? `${antwort.verfahren} + dunkle Linien` : antwort.verfahren };
+  spielerHochrechner = { id: antwort.id, lauf, antwort: ergebnis, verfahren: wahl.verfahren, linien };
+  return ergebnis;
 });
 
 ipcMain.handle("hochrechner:status", () => hochrechnerMelden());

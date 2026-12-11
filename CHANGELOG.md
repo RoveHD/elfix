@@ -3,6 +3,27 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.1.9 — 11. Dezember 2026
+
+- **AnimeJaNai bricht beim Einstieg mitten in die Folge nicht mehr ab.** Seit
+  2.1.8 scheiterte die Kette, sobald die Startstelle nicht genau auf einer
+  Stückgrenze der Quelle lag – in der Watchparty bei jedem Abgleich. Dann kam
+  „AnimeJaNai nicht verfügbar“, Play wurde immer wieder pausiert und die
+  Vorbereitung scheiterte mit „Video nicht rechtzeitig bereit“.
+- **Die Stelle stimmt sekundengenau.** VOEs Liste nennt für das Bild falsche
+  Stücklängen (Stück 27 beginnt bei 328 statt 324 s). Der Einstieg richtet sich
+  jetzt nach den Zeitstempeln im Stück selbst; geprüft mit Bildvergleich.
+- **Abgleich der Runde behält das Vorgerechnete.** Springt die Runde innerhalb
+  derselben Folge, bleibt die laufende Hochrechner-Sitzung; schon Gerechnetes
+  kommt sofort.
+- **Upscaling in der Watchparty jederzeit umschalten.** An, aus oder andere
+  Methode gilt sofort: die Runde hält an der Stelle an, die anderen warten, bis
+  das neue Bild steht, dann geht es gemeinsam weiter. Bisher galt es erst ab
+  der nächsten Folge.
+- **Methoden-Menü erklärt sich.** Jeder Eintrag nennt, wofür er gedacht ist,
+  die Qualität und wie viel Leistung er braucht.
+- „Hochgerechnet …“ steht über der Zeitleiste statt darunter.
+
 ## 2.1.8 — 11. Dezember 2026
 
 - **Hochrechner ohne Stocken.** Die AnimeJaNai- und Real-ESRGAN-Kette blieb

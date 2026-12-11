@@ -367,6 +367,18 @@ pruefe("Ueberholte Anfrage faellt nicht auf das Original zurueck",
   spielerSkript.includes('if (antwort?.grund === "alt" && hochrechnerGewuenscht()) {')
   && spielerSkript.includes('if (antwort?.grund !== "alt") hochrechnerRueckfall(antwort?.grund);'));
 
+pruefe("Abgleich der Runde in derselben Folge verwendet die laufende Sitzung weiter (11.12.2026)",
+  main.includes("if (bestehend?.lauf === lauf && bestehend.antwort && bestehend.verfahren === wahl.verfahren")
+  && main.includes("return { ...bestehend.antwort, wiederverwendet: true };")
+  && main.indexOf("return { ...bestehend.antwort, wiederverwendet: true };") < main.indexOf("  spielerHochrechnerBeenden();\n  // Vorgerechnet")
+  && main.includes("spielerHochrechner = { id: antwort.id, lauf, antwort: ergebnis, verfahren: wahl.verfahren, linien };"));
+
+pruefe("Upscaling-Wechsel in der Runde gilt sofort: Runde anhalten, neu laden, dann gemeinsamer Start (11.12.2026)",
+  !spielerSkript.includes("ab nächster Folge")
+  && /function rundenUpscalingWechsel\(name\) \{[^]*?if \(weiter\) pauseAnfordern\(\);[^]*?starten\(\{ \.\.\.auftrag, startzeit: stelle, vorladen: false, gelaufenBisher: gelaufen, rundenWechsel: \{ weiter \} \}\);/.test(spielerSkript)
+  && /if \(auftrag\?\.rundenWechsel\) \{[^]*?if \(weiter && inRunde\) startAnfordern\(\);\s*return;/.test(spielerSkript)
+  && spielerSkript.indexOf("if (auftrag?.rundenWechsel) {") < spielerSkript.indexOf("  bild.play().catch(() => {\n    // Ohne Zutun kein Ton"));
+
 const fehler = pruefungen.filter((ok) => !ok).length;
 console.log(`\n${pruefungen.length - fehler}/${pruefungen.length} bestanden`);
 process.exit(fehler ? 1 : 0);

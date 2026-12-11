@@ -434,10 +434,15 @@ function ajiArgumente({ quelle, referer, agent, ab = 0, rohr, ordner, ajiOrdner,
   const holen = [
     "-hide_banner", "-nostdin", "-loglevel", "warning",
     // Eingang ueber Named Pipes aus dem Quellenpuffer (10.12.2026, quellenpuffer.js):
-    // je Spur ab dem Stueck der Startstelle, -ss relativ dazu. Sonst wie bisher vom Hoster.
+    // je Spur ab dem Stueck, in dem die Startstelle liegt. Der Sprung dahin
+    // steht HINTER den Eingaengen: vor einer Pipe scheitert -ss bei fMP4 mit
+    // "Invalid data" (11.12.2026, Hell's Paradise ab 5:33 - jeder Einstieg,
+    // der nicht auf einer 12-s-Grenze der Quelle lag). Beginnt das Tonstueck
+    // anders als das Bildstueck, verschiebt -itsoffset den Ton passend.
     ...(eingang ? [
-      ...(eingang.versatzBild > 0 ? ["-ss", String(eingang.versatzBild)] : []), ...bremse, "-i", eingang.bild,
-      ...(eingang.ton ? [...(eingang.versatzTon > 0 ? ["-ss", String(eingang.versatzTon)] : []), ...bremse, "-i", eingang.ton] : [])
+      ...bremse, "-i", eingang.bild,
+      ...(eingang.ton ? [...(eingang.tonVerschiebung ? ["-itsoffset", String(eingang.tonVerschiebung)] : []), ...bremse, "-i", eingang.ton] : []),
+      ...(eingang.versatz > 0 ? ["-ss", String(eingang.versatz)] : [])
     ] : [
       ...(kopf ? ["-headers", kopf] : []),
       "-rw_timeout", "6000000", "-http_persistent", "0", "-seg_max_retry", "5",

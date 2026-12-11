@@ -140,6 +140,8 @@ class Wahl {
     this.eintraege.push({
       wert: String(option.value),
       text: String(option.textContent || ""),
+      // Optionale zweite Zeile im Menue (wofuer gut, wie viel Leistung).
+      hinweis: String(option.title || ""),
       aus: Boolean(option.disabled)
     });
     this.beschriften();
@@ -239,7 +241,18 @@ class Wahl {
       haken.textContent = eintrag.wert === this._wert ? "\u2713" : "";
       const name = document.createElement("span");
       name.textContent = eintrag.text;
-      zeile.append(haken, name);
+      if (eintrag.hinweis) {
+        const spalte = document.createElement("span");
+        spalte.className = "wahlSpalte";
+        const hinweis = document.createElement("span");
+        hinweis.className = "wahlHinweis";
+        hinweis.textContent = eintrag.hinweis;
+        spalte.append(name, hinweis);
+        zeile.append(haken, spalte);
+        zeile.title = eintrag.hinweis;
+      } else {
+        zeile.append(haken, name);
+      }
       if (eintrag.wert === this._wert) zeile.classList.add("laeuft");
       if (eintrag.aus) zeile.disabled = true;
       zeile.addEventListener("click", (ereignis) => {
@@ -534,10 +547,25 @@ const upscalingZiel = new Wahl("upscalingZiel", "Upscaling-Ziel");
 // Die Methode oben im Player (10.12.2026). "auto" ist die gespeicherte
 // Automatik: AnimeJaNai bei Anime, sonst Real-ESRGAN.
 const upscalingMethodeWahl = new Wahl("upscalingMethodeWahl", "Upscaling-Methode");
+/*
+ * Wofuer jedes Verfahren gut ist und was es kostet (11.12.2026: "da steht
+ * nicht, was fuer was gut ist und wie viel Leistung frisst"). Die Zahlen sind
+ * auf der RTX 4070 gemessen: AnimeJaNai Balanced schafft 77, Real-ESRGAN
+ * Anime 84, Allgemein 38 Bilder/s - gerechnet werden ~36 Bilder/s
+ * (1,5-fache Echtzeit), solange vorgerechnet wird.
+ */
+const UPSCALING_HINWEISE = {
+  animejanai: "Anime · Qualität: sehr hoch · Leistung: hoch",
+  realesrgan: "Filme, Serien, Anime · Qualität: hoch · Leistung: sehr hoch",
+  anime4k: "Anime · Qualität: gut · Leistung: mittel",
+  fsr1: "Alles · Qualität: einfach · Leistung: leicht",
+  rtx: "Filme, Serien · Qualität: gut · Leistung: leicht",
+  auto: "Anime: AnimeJaNai · Filme & Serien: Real-ESRGAN"
+};
 for (const [wert, text] of [["animejanai", "AnimeJaNai"], ["realesrgan", "Real-ESRGAN"], ["anime4k", "Anime4K"], ["fsr1", "FSR 1"],
   ["rtx", "RTX Video"], ["auto", "Automatisch"]]) {
   const option = document.createElement("option");
-  option.value = wert; option.textContent = text;
+  option.value = wert; option.textContent = text; option.title = UPSCALING_HINWEISE[wert] || "";
   upscalingMethodeWahl.appendChild(option);
 }
 let upscalingMethodeGewaehlt = "auto";
@@ -1209,6 +1237,23 @@ async function hochrechnerVerlassen() {
   ueberUmschalten({ ...auftrag, hochrechnerFertig: null }, 7);
 }
 
+/*
+ * Upscaling in der Runde umstellen: die Runde an der Stelle anhalten, dieselbe
+ * Stelle mit dem neuen Verfahren laden (ohne selbst loszuspielen) und, sobald
+ * das Bild steht, um einen gemeinsamen Start bitten - lief sie vorher. Die
+ * anderen warten so lange; der Start selbst geht ueber die Bereitschaftsschranke.
+ */
+function rundenUpscalingWechsel(name) {
+  const stelle = Number(bild.currentTime) || Number(auftrag.startzeit) || 0;
+  const weiter = !bild.paused || startAusstehend;
+  hochrechnerHinweis(`Runde: Upscaling-Wechsel auf ${name} bei ${Math.round(stelle)} s${weiter ? ", Runde wartet" : ""}`);
+  if (weiter) pauseAnfordern();
+  ueberAbbauen();
+  starten({ ...auftrag, startzeit: stelle, vorladen: false, gelaufenBisher: gelaufen, rundenWechsel: { weiter } });
+  upscalingWartetAuf = `${name} lädt – Runde wartet`;
+  upscalingZeigen();
+}
+
 /** Der Ersatz statt des Hochrechners - fuer diese Folge, mit dem Grund im Hinweis. */
 function hochrechnerRueckfall(grund) {
   hochrechnerSoll = false;
@@ -1247,11 +1292,12 @@ function upscalingAnwenden(an, methode, aufloesung) {
   // Einmal abgelehnt (Karte, Download): bis zur naechsten Folge nicht bei jedem Speichern neu fragen.
   const willStrom = an === true && istHochrechnerVerfahren(upscalingVerfahren(methode)) && !auftrag?.hochrechnerAbgelehnt;
   if (inRunde && standBereit && (willStrom || hochrechnerStrom)) {
-    const abNaechsterFolge = hochrechnerStrom !== willStrom
+    const wechsel = hochrechnerStrom !== willStrom
       || (willStrom && hochrechnerStromMethode !== auftrag.videoUpscalingMethod);
-    const name = willStrom ? hochrechnerName() : an ? UPSCALING_NAMEN[upscalingVerfahren(methode)] : "Upscaling aus";
-    upscalingWartetAuf = abNaechsterFolge ? `${name} ab nächster Folge` : "";
-    upscalingZeigen();
+    if (!wechsel) { upscalingWartetAuf = ""; upscalingZeigen(); return; }
+    // Sofort, auch in der Runde (11.12.2026: "ich will jederzeit wechseln, die
+    // anderen muessen dann halt warten"). Bisher galt es ab der naechsten Folge.
+    rundenUpscalingWechsel(willStrom ? hochrechnerName() : an ? UPSCALING_NAMEN[upscalingVerfahren(methode)] : "Originalbild");
     return;
   }
   if (!willStrom) {
@@ -4033,6 +4079,19 @@ bild.addEventListener("loadedmetadata", async () => {
     pufferZeigen(false);
     schichtenZeigen();
     rundenVorbereitungAusfuehren();
+    return;
+  }
+  // Upscaling in der Runde umgestellt (rundenUpscalingWechsel): das neue Bild
+  // steht. Nicht allein losspielen, sondern um den gemeinsamen Start bitten.
+  if (auftrag?.rundenWechsel) {
+    const weiter = auftrag.rundenWechsel.weiter === true;
+    delete auftrag.rundenWechsel;
+    if (upscalingWartetAuf.endsWith("Runde wartet")) upscalingWartetAuf = "";
+    upscalingZeigen();
+    pufferZeigen(false);
+    schichtenZeigen();
+    hochrechnerHinweis(`Runde: neues Bild steht bei ${Math.round(Number(bild.currentTime) || 0)} s${weiter && inRunde ? ", bitte um Start" : ""}`);
+    if (weiter && inRunde) startAnfordern();
     return;
   }
   // Eine vorgeladene Folge steht und wartet. Das Bild ist da, die Leiste zeigt

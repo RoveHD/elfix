@@ -41,6 +41,31 @@ function schreibenMitDruck(verbindung, roh) {
   });
 }
 
+/*
+ * Zeitachse aus dem fMP4 selbst (11.12.2026). Die Laengen in VOEs Liste
+ * stimmen fuer das Bild nicht: alle "12 s", doch Stueck 1 beginnt bei 16 s,
+ * Stueck 27 bei 328 statt 324 s (geschnitten wird an Schluesselbildern). Ein
+ * Einstieg nach der Liste lag so bis zu 4 s daneben. mdhd (im Init-Stueck)
+ * nennt die Zeitskala, tfdt (in jedem Stueck) den Beginn.
+ */
+function kiste(roh, typ, ab = 0) {
+  const stelle = roh.indexOf(Buffer.from(typ, "latin1"), ab);
+  return stelle >= 4 ? stelle - 4 : -1;
+}
+
+function zeitskala(init) {
+  const k = kiste(init, "mdhd");
+  if (k < 0 || init.length < k + 32) return 0;
+  const version = init[k + 8];
+  return init.readUInt32BE(k + 12 + (version === 1 ? 16 : 8));
+}
+
+function stueckBeginn(stueck) {
+  const k = kiste(stueck, "tfdt");
+  if (k < 0 || stueck.length < k + 20) return null;
+  return stueck[k + 8] === 1 ? Number(stueck.readBigUInt64BE(k + 12)) : stueck.readUInt32BE(k + 12);
+}
+
 /** Zerlegt eine Medienliste: Stuecke, Init-Stueck (fMP4) und alle Zeilen. */
 function medienlisteLesen(text, basis) {
   const zeilen = String(text || "").split(/\r?\n/);
@@ -136,6 +161,45 @@ class Quellenpuffer {
     }
     const letztes = Math.max(0, liste.dauern.length - 1);
     return { n: letztes, beginn: beginn - (liste.dauern[letztes] || 0) };
+  }
+
+  /** Echter Beginn eines Stuecks in Sekunden (fMP4); null, wenn nicht lesbar. */
+  async echtBeginn(spur, n) {
+    this.beginne = this.beginne || new Map();
+    const schluessel = `${spur}:${n}`;
+    if (this.beginne.has(schluessel)) return this.beginne.get(schluessel);
+    const liste = this.listen[spur];
+    const skala = zeitskala(await this.laden(spur, "init", liste.init));
+    const tfdt = stueckBeginn(await this.laden(spur, n, liste.stuecke[n]));
+    const wert = skala > 0 && tfdt !== null ? tfdt / skala : null;
+    this.beginne.set(schluessel, wert);
+    return wert;
+  }
+
+  /*
+   * Wie stelle(), aber nach den echten Zeitstempeln (relativ zu Stueck 0, wie
+   * hls.js die Zeitachse ankert). Ohne fMP4 oder ohne lesbare Zeitstempel
+   * gilt die Liste.
+   */
+  async stelleGenau(spur, sekunden) {
+    const grob = this.stelle(spur, sekunden);
+    const liste = this.listen[spur];
+    if (!liste.init) return grob;
+    try {
+      const null0 = await this.echtBeginn(spur, 0);
+      if (null0 === null) return grob;
+      let n = grob.n;
+      let beginn = await this.echtBeginn(spur, n);
+      if (beginn === null) return grob;
+      while (beginn - null0 > sekunden + 0.001 && n > 0) {
+        n -= 1;
+        beginn = await this.echtBeginn(spur, n);
+        if (beginn === null) return grob;
+      }
+      return { n, beginn: beginn - null0 };
+    } catch {
+      return grob;
+    }
   }
 
   /*
@@ -254,4 +318,4 @@ class Quellenpuffer {
   }
 }
 
-module.exports = { Quellenpuffer, medienlisteLesen, listeUmschreiben, endung };
+module.exports = { Quellenpuffer, medienlisteLesen, listeUmschreiben, endung, zeitskala, stueckBeginn };

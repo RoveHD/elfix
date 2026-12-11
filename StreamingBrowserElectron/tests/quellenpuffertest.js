@@ -116,19 +116,48 @@ pruefe("Named Pipe: Init und Stuecke ab der Startstelle in Reihenfolge, dann End
   server.close(); p.beenden();
 });
 
-pruefe("ffmpeg-Eingang: Pipes ohne Netzoptionen, -ss je Spur, Ton aus dem zweiten Eingang", () => {
-  const a = regeln.ajiArgumente({ quelle: "http://127.0.0.1/x.m3u8", referer: "https://r/", agent: "A", ab: 75, rohr: "R",
-    ordner: "o", ajiOrdner: "a", eingang: { bild: "\\\\.\\pipe\\b", ton: "\\\\.\\pipe\\t", versatzBild: 12, versatzTon: 0 } });
+pruefe("ffmpeg-Eingang: Pipes ohne Netzoptionen, Sprung HINTER den Eingaengen, Ton verschoben", () => {
+  const a = regeln.ajiArgumente({ quelle: "http://127.0.0.1/x.m3u8", referer: "https://r/", agent: "A", ab: 83, rohr: "R",
+    ordner: "o", ajiOrdner: "a", eingang: { bild: "\\\\.\\pipe\\b", ton: "\\\\.\\pipe\\t", versatz: 4, tonVerschiebung: -4 } });
   const h = a.holen;
   for (const netz of ["-headers", "-rw_timeout", "-http_persistent", "-seg_max_retry", "-reconnect"]) assert.ok(!h.includes(netz), netz);
-  assert.deepEqual(h.slice(h.indexOf("-ss"), h.indexOf("-ss") + 2), ["-ss", "12"]);
-  assert.equal(h.filter((x) => x === "-ss").length, 1, "Ton beginnt genau am Stueck: kein -ss");
+  // Vor einer Pipe scheitert -ss bei fMP4 ("Invalid data", 11.12.2026): erst beide -i, dann -ss.
+  assert.ok(h.indexOf("-ss") > h.lastIndexOf("-i"), "Sprung hinter dem letzten Eingang");
+  assert.deepEqual(h.slice(h.indexOf("-ss"), h.indexOf("-ss") + 2), ["-ss", "4"]);
+  assert.deepEqual(h.slice(h.indexOf("-itsoffset"), h.indexOf("-itsoffset") + 2), ["-itsoffset", "-4"]);
+  assert.ok(h.indexOf("-itsoffset") < h.lastIndexOf("-i"), "Verschiebung gilt fuer den Ton-Eingang");
   assert.equal(h.filter((x) => x === "-readrate").length, 2, "die Bremse gilt fuer beide Eingaenge");
   assert.equal(h[h.indexOf("-i") + 1], "\\\\.\\pipe\\b");
   assert.equal(h[h.lastIndexOf("-i") + 1], "\\\\.\\pipe\\t");
   assert.deepEqual(h.slice(h.indexOf("-map"), h.indexOf("-map") + 4), ["-map", "0:v:0", "-map", "1:a:0?"]);
+  const glatt = regeln.ajiArgumente({ quelle: "q", ab: 75, rohr: "R", ordner: "o", ajiOrdner: "a",
+    eingang: { bild: "B", ton: "T", versatz: 0, tonVerschiebung: 0 } }).holen;
+  assert.ok(!glatt.includes("-ss") && !glatt.includes("-itsoffset"), "auf der Stueckgrenze ohne Sprung");
   const alt = regeln.ajiArgumente({ quelle: "https://q/x.m3u8", ab: 75, rohr: "R", ordner: "o", ajiOrdner: "a" }).holen;
   assert.ok(alt.includes("-rw_timeout") && alt.includes("300") && alt.includes("0:a:0?"), "ohne Puffer wie bisher");
+});
+
+pruefe("Echte Zeitstempel: tfdt/mdhd statt der ungenauen Listenlaengen (VOE: Stueck 27 bei 328 statt 324 s)", async () => {
+  const { zeitskala, stueckBeginn } = require("../src/quellenpuffer");
+  const mdhd = Buffer.alloc(40); mdhd.writeUInt32BE(32, 0); mdhd.write("mdhd", 4, "latin1"); mdhd[8] = 0; mdhd.writeUInt32BE(90000, 20);
+  assert.equal(zeitskala(Buffer.concat([Buffer.from("xxxxmoov"), mdhd])), 90000);
+  const tfdt = (t) => { const b = Buffer.alloc(20); b.writeUInt32BE(20, 0); b.write("tfdt", 4, "latin1"); b[8] = 1; b.writeBigUInt64BE(BigInt(t), 12); return Buffer.concat([Buffer.from("xxxxmoof"), b, Buffer.from("rest")]); };
+  assert.equal(stueckBeginn(tfdt(328 * 90000)), 328 * 90000);
+  assert.equal(stueckBeginn(Buffer.from("kein box")), null);
+  // Liste sagt 12 s je Stueck, echt beginnt #1 bei 16, #2 bei 24, #3 bei 40.
+  const echt = [0, 16, 24, 40];
+  const init = Buffer.concat([Buffer.from("xxxxmoov"), mdhd]);
+  const abruf = async (adresse) => {
+    const roh = adresse.endsWith(".m3u8") ? Buffer.from(BILD) : adresse.includes("init") ? init
+      : tfdt(echt[Number(/seg-(\d)/.exec(adresse)[1]) - 1] * 90000);
+    return { ok: true, status: 200, url: adresse, text: async () => roh.toString("latin1"),
+      arrayBuffer: async () => roh.buffer.slice(roh.byteOffset, roh.byteOffset + roh.length) };
+  };
+  const p = await new Quellenpuffer({ abruf, spuren: { bild: "https://cdn.example/bild.m3u8" }, vorlauf: 0 }).vorbereiten();
+  assert.deepEqual(await p.stelleGenau("bild", 13), { n: 0, beginn: 0 }, "13 s liegt noch in Stueck 0 (bis 16)");
+  assert.deepEqual(await p.stelleGenau("bild", 20), { n: 1, beginn: 16 });
+  assert.deepEqual(await p.stelleGenau("bild", 36), { n: 2, beginn: 24 }, "Liste sagt Stueck 3 ab 36, echt erst ab 40");
+  p.beenden();
 });
 
 (async () => {
