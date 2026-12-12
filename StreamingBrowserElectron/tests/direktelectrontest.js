@@ -100,7 +100,12 @@ app.whenReady().then(async () => {
   assert.equal(ergebnis.quelle.adresse, url.replace("/hoster", "/master.m3u8"));
   assert.equal(beobachter.size, 0);
   console.log("OK    Stufe 2: echter Netzwerk-Horcher, Manifest und Aufraeumen");
-  console.log("3/3 bestanden");
+  c.browserSession.webRequest.onBeforeRequest((_details, antwort) => antwort({ cancel: true }));
+  const blockiert = await c.direktQuelleBeobachten({ id: "test" }, url, url, AbortSignal.timeout(5000));
+  assert.match(blockiert.grund, /blockiert/);
+  assert.equal(beobachter.size, 0);
+  console.log("OK    Blockierte Hauptnavigation beendet die Suche vor der Beobachtungsfrist");
+  console.log("4/4 bestanden");
 }).then(() => beenden(0), (fehler) => { console.error(`FAIL  ${fehler.stack}`); beenden(1); });
 
 function beenden(code) {

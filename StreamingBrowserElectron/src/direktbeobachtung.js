@@ -32,6 +32,7 @@ async function beobachten(umgebung, adresse, referer, signal) {
       beobachten: while (!arbeitsSignal.aborted && Date.now() < ende) {
         const lage = await ansicht.lesen().catch(() => ({}));
         if (externesSignal?.aborted) break;
+        if (lage.blockiert) return { ok: false, grund: "Hosterseite wurde vom Client blockiert" };
         if (lage.menschentor) {
           if (bestaetigungen >= 1) return { ...fehlschlag, grund: "Bestätigung weiterhin erforderlich" };
           if (typeof ansicht.bestaetigen !== "function") {

@@ -51,6 +51,7 @@ const TESTLISTE = [
   "||nurstil-test.com^$stylesheet",
   "||nurxhr-test.com^$xmlhttprequest",
   "||nurframe-test.com^$subdocument",
+  "||myvidplay.com^$~media,~subdocument,third-party,domain=aniworld.to",
   "||domainfest-test.com^$domain=aniworld.to",
   "@@||werbenetz-test.com/erlaubt.js^",
   "||pemsrv.com^",
@@ -157,6 +158,12 @@ const FILMO = { id: "filmo", name: "Filmo", startUrl: "https://filmo.co/", enabl
 
   // --- 1-3: Netzregeln und Ausnahmen --------------------------------------
   console.log("\n-- Netzregeln --");
+  const embed = "https://myvidplay.com/e/test123";
+  const anfrage = { url: embed, resourceType: "mainFrame", referrer: "https://aniworld.to/x" };
+  pruefe("Doodstream: nur das angeforderte Playerdokument gilt als Einbettung",
+    adblockUrteil(anfrage, PROVIDER).block && !adblockUrteil(anfrage, PROVIDER, embed).block
+    && adblockUrteil({ ...anfrage, url: embed + "anderes" }, PROVIDER, embed).block
+    && adblockUrteil({ ...anfrage, resourceType: "script" }, PROVIDER, embed).block);
   pruefe("1. normale Werbedomain wird blockiert",
     urteil("https://werbenetz-test.com/banner.js", "script", "https://aniworld.to/x").block);
   pruefe("2. Tracker wird blockiert",

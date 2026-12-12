@@ -1,0 +1,822 @@
+{
+  "createdAt": "2026-12-11T02:40:02.242Z",
+  "fixture": "same CRF30 testsrc2 as matrix,96frames,SD2x->resize target/2->HD2x,single aji_encode,no held frame reuse,NVDEC to NVENC",
+  "results": [
+    {
+      "key": "RTX-4070-exact-sd-hd-performance-1440-360",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "models": [
+        "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+        "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16"
+      ],
+      "sourceHeight": 360,
+      "sourceWidth": 640,
+      "targetHeight": 1440,
+      "stage2BeforeHeight": 720,
+      "wallMs": 1468,
+      "processingFps": 166.73,
+      "frames": "96",
+      "output": {
+        "codec_name": "hevc",
+        "width": 2560,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": [
+        "18 kernels, 64 ch, depth-to-space 2",
+        "17 kernels, 48 ch, pixel-unshuffle 2, depth-to-space 4, FP16 SPANF3 body, FP16 alternating tile rows, fused gate and projection"
+      ],
+      "applied": [
+        "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+        "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16"
+      ],
+      "code": 0,
+      "error": null
+    },
+    {
+      "key": "RTX-4070-exact-sd-hd-performance-1440-480",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "models": [
+        "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+        "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16"
+      ],
+      "sourceHeight": 480,
+      "sourceWidth": 854,
+      "targetHeight": 1440,
+      "stage2BeforeHeight": 720,
+      "wallMs": 1704,
+      "processingFps": 116,
+      "frames": "96",
+      "output": {
+        "codec_name": "hevc",
+        "width": 2560,
+        "height": 1436,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": [
+        "18 kernels, 64 ch, depth-to-space 2",
+        "17 kernels, 48 ch, pixel-unshuffle 2, depth-to-space 4, FP16 SPANF3 body, FP16 alternating tile rows, fused gate and projection"
+      ],
+      "applied": [
+        "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+        "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16"
+      ],
+      "code": 0,
+      "error": null
+    },
+    {
+      "key": "RTX-4070-exact-sd-hd-performance-1440-576",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "models": [
+        "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+        "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16"
+      ],
+      "sourceHeight": 576,
+      "sourceWidth": 1024,
+      "targetHeight": 1440,
+      "stage2BeforeHeight": 720,
+      "wallMs": 1969,
+      "processingFps": 92.99,
+      "frames": "96",
+      "output": {
+        "codec_name": "hevc",
+        "width": 2560,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": [
+        "18 kernels, 64 ch, depth-to-space 2",
+        "17 kernels, 48 ch, pixel-unshuffle 2, depth-to-space 4, FP16 SPANF3 body, FP16 alternating tile rows, fused gate and projection"
+      ],
+      "applied": [
+        "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+        "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16"
+      ],
+      "code": 0,
+      "error": null
+    },
+    {
+      "key": "RTX-4070-exact-sd-hd-performance-2160-360",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "models": [
+        "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+        "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16"
+      ],
+      "sourceHeight": 360,
+      "sourceWidth": 640,
+      "targetHeight": 2160,
+      "stage2BeforeHeight": 1080,
+      "wallMs": 2213,
+      "processingFps": 105.66,
+      "frames": "96",
+      "output": {
+        "codec_name": "hevc",
+        "width": 3840,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": [
+        "18 kernels, 64 ch, depth-to-space 2",
+        "17 kernels, 48 ch, pixel-unshuffle 2, depth-to-space 4, FP16 SPANF3 body, FP16 alternating tile rows, fused gate and projection"
+      ],
+      "applied": [
+        "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+        "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16"
+      ],
+      "code": 0,
+      "error": null
+    },
+    {
+      "key": "RTX-4070-exact-sd-hd-performance-2160-480",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "models": [
+        "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+        "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16"
+      ],
+      "sourceHeight": 480,
+      "sourceWidth": 854,
+      "targetHeight": 2160,
+      "stage2BeforeHeight": 1080,
+      "wallMs": 2460,
+      "processingFps": 84.44,
+      "frames": "96",
+      "output": {
+        "codec_name": "hevc",
+        "width": 3840,
+        "height": 2156,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": [
+        "18 kernels, 64 ch, depth-to-space 2",
+        "17 kernels, 48 ch, pixel-unshuffle 2, depth-to-space 4, FP16 SPANF3 body, FP16 alternating tile rows, fused gate and projection"
+      ],
+      "applied": [
+        "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+        "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16"
+      ],
+      "code": 0,
+      "error": null
+    },
+    {
+      "key": "RTX-4070-exact-sd-hd-performance-2160-576",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "models": [
+        "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+        "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16"
+      ],
+      "sourceHeight": 576,
+      "sourceWidth": 1024,
+      "targetHeight": 2160,
+      "stage2BeforeHeight": 1080,
+      "wallMs": 2620,
+      "processingFps": 70.68,
+      "frames": "96",
+      "output": {
+        "codec_name": "hevc",
+        "width": 3840,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": [
+        "18 kernels, 64 ch, depth-to-space 2",
+        "17 kernels, 48 ch, pixel-unshuffle 2, depth-to-space 4, FP16 SPANF3 body, FP16 alternating tile rows, fused gate and projection"
+      ],
+      "applied": [
+        "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+        "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16"
+      ],
+      "code": 0,
+      "error": null
+    },
+    {
+      "key": "RTX-4070-exact-sd-hd-balanced-1440-360",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "models": [
+        "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+        "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16"
+      ],
+      "sourceHeight": 360,
+      "sourceWidth": 640,
+      "targetHeight": 1440,
+      "stage2BeforeHeight": 720,
+      "wallMs": 1689,
+      "processingFps": 111.16,
+      "frames": "96",
+      "output": {
+        "codec_name": "hevc",
+        "width": 2560,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": [
+        "18 kernels, 64 ch, depth-to-space 2",
+        "26 kernels, 64 ch, pixel-unshuffle 2, depth-to-space 4, FP16 SPANF3 body, FP16 alternating tile rows, fused gate and projection"
+      ],
+      "applied": [
+        "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+        "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16"
+      ],
+      "code": 0,
+      "error": null
+    },
+    {
+      "key": "RTX-4070-exact-sd-hd-balanced-1440-480",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "models": [
+        "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+        "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16"
+      ],
+      "sourceHeight": 480,
+      "sourceWidth": 854,
+      "targetHeight": 1440,
+      "stage2BeforeHeight": 720,
+      "wallMs": 1901,
+      "processingFps": 87.45,
+      "frames": "96",
+      "output": {
+        "codec_name": "hevc",
+        "width": 2560,
+        "height": 1436,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": [
+        "18 kernels, 64 ch, depth-to-space 2",
+        "26 kernels, 64 ch, pixel-unshuffle 2, depth-to-space 4, FP16 SPANF3 body, FP16 alternating tile rows, fused gate and projection"
+      ],
+      "applied": [
+        "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+        "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16"
+      ],
+      "code": 0,
+      "error": null
+    },
+    {
+      "key": "RTX-4070-exact-sd-hd-balanced-1440-576",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "models": [
+        "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+        "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16"
+      ],
+      "sourceHeight": 576,
+      "sourceWidth": 1024,
+      "targetHeight": 1440,
+      "stage2BeforeHeight": 720,
+      "wallMs": 2164,
+      "processingFps": 72.19,
+      "frames": "96",
+      "output": {
+        "codec_name": "hevc",
+        "width": 2560,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": [
+        "18 kernels, 64 ch, depth-to-space 2",
+        "26 kernels, 64 ch, pixel-unshuffle 2, depth-to-space 4, FP16 SPANF3 body, FP16 alternating tile rows, fused gate and projection"
+      ],
+      "applied": [
+        "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+        "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16"
+      ],
+      "code": 0,
+      "error": null
+    },
+    {
+      "key": "RTX-4070-exact-sd-hd-balanced-2160-360",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "models": [
+        "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+        "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16"
+      ],
+      "sourceHeight": 360,
+      "sourceWidth": 640,
+      "targetHeight": 2160,
+      "stage2BeforeHeight": 1080,
+      "wallMs": 2742,
+      "processingFps": 64.16,
+      "frames": "96",
+      "output": {
+        "codec_name": "hevc",
+        "width": 3840,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": [
+        "18 kernels, 64 ch, depth-to-space 2",
+        "26 kernels, 64 ch, pixel-unshuffle 2, depth-to-space 4, FP16 SPANF3 body, FP16 alternating tile rows, fused gate and projection"
+      ],
+      "applied": [
+        "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+        "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16"
+      ],
+      "code": 0,
+      "error": null
+    },
+    {
+      "key": "RTX-4070-exact-sd-hd-balanced-2160-480",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "models": [
+        "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+        "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16"
+      ],
+      "sourceHeight": 480,
+      "sourceWidth": 854,
+      "targetHeight": 2160,
+      "stage2BeforeHeight": 1080,
+      "wallMs": 2982,
+      "processingFps": 55.37,
+      "frames": "96",
+      "output": {
+        "codec_name": "hevc",
+        "width": 3840,
+        "height": 2156,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": [
+        "18 kernels, 64 ch, depth-to-space 2",
+        "26 kernels, 64 ch, pixel-unshuffle 2, depth-to-space 4, FP16 SPANF3 body, FP16 alternating tile rows, fused gate and projection"
+      ],
+      "applied": [
+        "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+        "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16"
+      ],
+      "code": 0,
+      "error": null
+    },
+    {
+      "key": "RTX-4070-exact-sd-hd-balanced-2160-576",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "models": [
+        "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+        "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16"
+      ],
+      "sourceHeight": 576,
+      "sourceWidth": 1024,
+      "targetHeight": 2160,
+      "stage2BeforeHeight": 1080,
+      "wallMs": 3399,
+      "processingFps": 47.87,
+      "frames": "96",
+      "output": {
+        "codec_name": "hevc",
+        "width": 3840,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": [
+        "18 kernels, 64 ch, depth-to-space 2",
+        "26 kernels, 64 ch, pixel-unshuffle 2, depth-to-space 4, FP16 SPANF3 body, FP16 alternating tile rows, fused gate and projection"
+      ],
+      "applied": [
+        "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+        "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16"
+      ],
+      "code": 0,
+      "error": null
+    },
+    {
+      "key": "RTX-3050-exact-sd-hd-performance-1440-360",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "models": [
+        "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+        "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16"
+      ],
+      "sourceHeight": 360,
+      "sourceWidth": 640,
+      "targetHeight": 1440,
+      "stage2BeforeHeight": 720,
+      "wallMs": 2741,
+      "processingFps": 49.76,
+      "frames": "96",
+      "output": {
+        "codec_name": "hevc",
+        "width": 2560,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": [
+        "18 kernels, 64 ch, depth-to-space 2",
+        "17 kernels, 48 ch, pixel-unshuffle 2, depth-to-space 4, fused gate and projection"
+      ],
+      "applied": [
+        "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+        "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16"
+      ],
+      "code": 0,
+      "error": null
+    },
+    {
+      "key": "RTX-3050-exact-sd-hd-performance-1440-480",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "models": [
+        "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+        "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16"
+      ],
+      "sourceHeight": 480,
+      "sourceWidth": 854,
+      "targetHeight": 1440,
+      "stage2BeforeHeight": 720,
+      "wallMs": 3719,
+      "processingFps": 32.54,
+      "frames": "96",
+      "output": {
+        "codec_name": "hevc",
+        "width": 2560,
+        "height": 1436,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": [
+        "18 kernels, 64 ch, depth-to-space 2",
+        "17 kernels, 48 ch, pixel-unshuffle 2, depth-to-space 4, fused gate and projection"
+      ],
+      "applied": [
+        "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+        "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16"
+      ],
+      "code": 0,
+      "error": null
+    },
+    {
+      "key": "RTX-3050-exact-sd-hd-performance-1440-576",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "models": [
+        "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+        "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16"
+      ],
+      "sourceHeight": 576,
+      "sourceWidth": 1024,
+      "targetHeight": 1440,
+      "stage2BeforeHeight": 720,
+      "wallMs": 4708,
+      "processingFps": 25.01,
+      "frames": "96",
+      "output": {
+        "codec_name": "hevc",
+        "width": 2560,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": [
+        "18 kernels, 64 ch, depth-to-space 2",
+        "17 kernels, 48 ch, pixel-unshuffle 2, depth-to-space 4, fused gate and projection"
+      ],
+      "applied": [
+        "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+        "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16"
+      ],
+      "code": 0,
+      "error": null
+    },
+    {
+      "key": "RTX-3050-exact-sd-hd-performance-2160-360",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "models": [
+        "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+        "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16"
+      ],
+      "sourceHeight": 360,
+      "sourceWidth": 640,
+      "targetHeight": 2160,
+      "stage2BeforeHeight": 1080,
+      "wallMs": 4015,
+      "processingFps": 34.77,
+      "frames": "96",
+      "output": {
+        "codec_name": "hevc",
+        "width": 3840,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": [
+        "18 kernels, 64 ch, depth-to-space 2",
+        "17 kernels, 48 ch, pixel-unshuffle 2, depth-to-space 4, fused gate and projection"
+      ],
+      "applied": [
+        "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+        "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16"
+      ],
+      "code": 0,
+      "error": null
+    },
+    {
+      "key": "RTX-3050-exact-sd-hd-performance-2160-480",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "models": [
+        "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+        "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16"
+      ],
+      "sourceHeight": 480,
+      "sourceWidth": 854,
+      "targetHeight": 2160,
+      "stage2BeforeHeight": 1080,
+      "wallMs": 4952,
+      "processingFps": 25.55,
+      "frames": "96",
+      "output": {
+        "codec_name": "hevc",
+        "width": 3840,
+        "height": 2156,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": [
+        "18 kernels, 64 ch, depth-to-space 2",
+        "17 kernels, 48 ch, pixel-unshuffle 2, depth-to-space 4, fused gate and projection"
+      ],
+      "applied": [
+        "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+        "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16"
+      ],
+      "code": 0,
+      "error": null
+    },
+    {
+      "key": "RTX-3050-exact-sd-hd-performance-2160-576",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "models": [
+        "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+        "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16"
+      ],
+      "sourceHeight": 576,
+      "sourceWidth": 1024,
+      "targetHeight": 2160,
+      "stage2BeforeHeight": 1080,
+      "wallMs": 6011,
+      "processingFps": 20.67,
+      "frames": "96",
+      "output": {
+        "codec_name": "hevc",
+        "width": 3840,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": [
+        "18 kernels, 64 ch, depth-to-space 2",
+        "17 kernels, 48 ch, pixel-unshuffle 2, depth-to-space 4, fused gate and projection"
+      ],
+      "applied": [
+        "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+        "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16"
+      ],
+      "code": 0,
+      "error": null
+    },
+    {
+      "key": "RTX-3050-exact-sd-hd-balanced-1440-360",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "models": [
+        "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+        "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16"
+      ],
+      "sourceHeight": 360,
+      "sourceWidth": 640,
+      "targetHeight": 1440,
+      "stage2BeforeHeight": 720,
+      "wallMs": 4044,
+      "processingFps": 30.49,
+      "frames": "96",
+      "output": {
+        "codec_name": "hevc",
+        "width": 2560,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": [
+        "18 kernels, 64 ch, depth-to-space 2",
+        "26 kernels, 64 ch, pixel-unshuffle 2, depth-to-space 4, fused gate and projection"
+      ],
+      "applied": [
+        "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+        "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16"
+      ],
+      "code": 0,
+      "error": null
+    },
+    {
+      "key": "RTX-3050-exact-sd-hd-balanced-1440-480",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "models": [
+        "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+        "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16"
+      ],
+      "sourceHeight": 480,
+      "sourceWidth": 854,
+      "targetHeight": 1440,
+      "stage2BeforeHeight": 720,
+      "wallMs": 5034,
+      "processingFps": 22.89,
+      "frames": "96",
+      "output": {
+        "codec_name": "hevc",
+        "width": 2560,
+        "height": 1436,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": [
+        "18 kernels, 64 ch, depth-to-space 2",
+        "26 kernels, 64 ch, pixel-unshuffle 2, depth-to-space 4, fused gate and projection"
+      ],
+      "applied": [
+        "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+        "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16"
+      ],
+      "code": 0,
+      "error": null
+    },
+    {
+      "key": "RTX-3050-exact-sd-hd-balanced-1440-576",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "models": [
+        "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+        "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16"
+      ],
+      "sourceHeight": 576,
+      "sourceWidth": 1024,
+      "targetHeight": 1440,
+      "stage2BeforeHeight": 720,
+      "wallMs": 6013,
+      "processingFps": 19.02,
+      "frames": "96",
+      "output": {
+        "codec_name": "hevc",
+        "width": 2560,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": [
+        "18 kernels, 64 ch, depth-to-space 2",
+        "26 kernels, 64 ch, pixel-unshuffle 2, depth-to-space 4, fused gate and projection"
+      ],
+      "applied": [
+        "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+        "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16"
+      ],
+      "code": 0,
+      "error": null
+    },
+    {
+      "key": "RTX-3050-exact-sd-hd-balanced-2160-360",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "models": [
+        "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+        "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16"
+      ],
+      "sourceHeight": 360,
+      "sourceWidth": 640,
+      "targetHeight": 2160,
+      "stage2BeforeHeight": 1080,
+      "wallMs": 6999,
+      "processingFps": 17.25,
+      "frames": "96",
+      "output": {
+        "codec_name": "hevc",
+        "width": 3840,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": [
+        "18 kernels, 64 ch, depth-to-space 2",
+        "26 kernels, 64 ch, pixel-unshuffle 2, depth-to-space 4, fused gate and projection"
+      ],
+      "applied": [
+        "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+        "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16"
+      ],
+      "code": 0,
+      "error": null
+    },
+    {
+      "key": "RTX-3050-exact-sd-hd-balanced-2160-480",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "models": [
+        "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+        "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16"
+      ],
+      "sourceHeight": 480,
+      "sourceWidth": 854,
+      "targetHeight": 2160,
+      "stage2BeforeHeight": 1080,
+      "wallMs": 7934,
+      "processingFps": 14.46,
+      "frames": "96",
+      "output": {
+        "codec_name": "hevc",
+        "width": 3840,
+        "height": 2156,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": [
+        "18 kernels, 64 ch, depth-to-space 2",
+        "26 kernels, 64 ch, pixel-unshuffle 2, depth-to-space 4, fused gate and projection"
+      ],
+      "applied": [
+        "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+        "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16"
+      ],
+      "code": 0,
+      "error": null
+    },
+    {
+      "key": "RTX-3050-exact-sd-hd-balanced-2160-576",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "models": [
+        "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+        "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16"
+      ],
+      "sourceHeight": 576,
+      "sourceWidth": 1024,
+      "targetHeight": 2160,
+      "stage2BeforeHeight": 1080,
+      "wallMs": 8945,
+      "processingFps": 12.87,
+      "frames": "96",
+      "output": {
+        "codec_name": "hevc",
+        "width": 3840,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": [
+        "18 kernels, 64 ch, depth-to-space 2",
+        "26 kernels, 64 ch, pixel-unshuffle 2, depth-to-space 4, fused gate and projection"
+      ],
+      "applied": [
+        "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+        "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16"
+      ],
+      "code": 0,
+      "error": null
+    }
+  ]
+}

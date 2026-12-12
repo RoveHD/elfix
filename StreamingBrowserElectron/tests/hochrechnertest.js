@@ -79,25 +79,26 @@ pruefe("Tote Verbindungen zum Hoster halten ffmpeg nicht fest",
   at("-rw_timeout") === "6000000" && at("-http_persistent") === "0" && Number(at("-seg_max_retry")) > 0
   && at("-reconnect") === "1" && args.indexOf("-rw_timeout") < args.indexOf("-i"));
 
-// Stillstand-Sicherung: rechnet ffmpeg kein Bild mehr, neu ab dem
-// gewuenschten Stueck - aber nicht, wenn er nur langsam ist (andere Karte),
-// und nicht beim Anlauf ohne ein einziges Bild.
+// Ausbleibender Fortschritt meldet die Belastung, ohne das laufende Profil
+// oder die Stream-Sitzung selbständig neu zu starten.
 {
   const { Hochrechner } = require("../src/hochrechner-dienst");
   const h = new Hochrechner({ ordner: "x", zugang: () => "" });
-  let neu = [];
+  const neu = [];
+  const meldungen = [];
+  h.log = (text) => meldungen.push(text);
   h.laufStarten = (_s, ab) => neu.push(ab);
-  h.stillstandPruefen({ lauf: { ab: 0, ende: false, bilder: 900, bilderAm: Date.now() - 9000 } }, 18);
-  const haengt = neu.join();
-  neu = [];
+  const sitzung = { lauf: { ab: 0, ende: false, bilder: 900, bilderAm: Date.now() - 9000 } };
+  h.stillstandPruefen(sitzung, 18);
+  h.stillstandPruefen(sitzung, 18);
   h.stillstandPruefen({ lauf: { ab: 0, ende: false, bilder: 900, bilderAm: Date.now() - 3000 } }, 18);
   h.stillstandPruefen({ lauf: { ab: 40, ende: false, bilder: 0, bilderAm: Date.now() - 30000 } }, 40);
-  pruefe("Steht der Bildzaehler, startet ffmpeg ab dem gewuenschten Stueck neu - langsam oder im Anlauf nicht",
-    haengt === "18" && neu.length === 0, `${haengt} / ${neu.join()}`);
+  pruefe("Steht der Bildzaehler, erscheint ein Hinweis ohne Neustart oder Profilwechsel",
+    neu.length === 0 && meldungen.length === 1 && /schnelleres Profil/.test(sitzung.warnung));
   const dienst = fs.readFileSync(path.join(__dirname, "../src/hochrechner-dienst.js"), "utf8").replace(/\r\n/g, "\n");
-  pruefe("Kein Grafikspeicher fuer libplacebo: andere Karte, einmal neu",
+  pruefe("Kein Grafikspeicher fuer libplacebo: Warnung, dieselbe Karte bleibt gewählt",
     /GRAFIKSPEICHER_FEHLER = \/VK_ERROR_OUT_OF_DEVICE_MEMORY/.test(dienst)
-    && /gpuWaehlen\(this\.exe, \{ ausser: \[bisher\.vulkan\] \}\)/.test(dienst)
+    && !dienst.includes("this.gpuAusweichen()") && dienst.includes("sitzung.warnung = \"Grafikspeicher reicht nicht.")
     && /libplacebo=w=1920:h=1080:format=yuv420p/.test(dienst));
 }
 
@@ -212,18 +213,17 @@ pruefe("Dunkle Linien: aji schnell, dann CPU-Linien ohne Vulkan + NVENC auf der 
 pruefe("Linienfilter: nur Helligkeit, Breite waechst mit der Hoehe, nur abdunkeln bis -66",
   r.linienFilter(2160).includes("gblur=sigma=2.000:planes=1") && r.linienFilter(1440).includes("gblur=sigma=1.333")
   && r.linienFilter(2160).includes("clip((x-y)*1.5\\,-66\\,0)") && r.linienFilter(2160).endsWith(":c1=x:c2=x"));
-pruefe("Dienst: AnimeJaNai mit Pruefsumme, Probelauf und Rueckfall auf Anime4K",
+pruefe("Dienst: AnimeJaNai mit Pruefsumme und Probelauf, ohne stillen Methodenwechsel",
   /Pruefsumme von \$\{name\} stimmt nicht/.test(dienst) && dienst.includes("ajiProbe(exe, ffmpegExe, ordner, umgebung, fortschritt)")
-  && /weiter mit Anime4K/.test(dienst) && dienst.includes('w.verfahren === "animejanai" && this.aji ? this.ajiStufeWaehlen(w.stufe)'));
-// AnimeJaNai nur, wo die Karte es schafft (benchmarks.animejan.ai: RTX 3050
-// 15/25 Bilder/s) - gemessen je Karte, sonst Performance, sonst Anime4K.
+  && !/weiter mit Anime4K/.test(dienst) && dienst.includes('if (w.verfahren === "animejanai" && !ajiStufe) throw new Error'));
+// Die konkrete Methode bleibt die Wunschmethode, auch wenn sie zu langsam ist.
 {
   const { Hochrechner } = require("../src/hochrechner-dienst");
   const h = new Hochrechner({ ordner: require("os").tmpdir(), zugang: () => "x".repeat(64), log: () => {} });
   const wahl = (tempo, stufe) => { h.aji = { tempo, karte: "Testkarte" }; return h.ajiStufeWaehlen(stufe); };
-  pruefe("Stufe nach Messung: schnelle Karte wie gewuenscht, mittlere Performance, langsame keine",
+  pruefe("Stufe nach Messung: schnelle Karte wie gewuenscht, langsame Stufe wird gemeldet",
     wahl({ balanced: 76, performance: 140 }, "balanced") === "balanced"
-    && wahl({ balanced: 15, performance: 45 }, "balanced") === "performance"
+    && wahl({ balanced: 15, performance: 45 }, "balanced") === null
     && wahl({ balanced: 15, performance: 25 }, "performance") === null
     && wahl({ balanced: 15, performance: 25 }, "balanced") === null
     && /zu langsam/.test(h.ajiTempoGrund("balanced")));
@@ -242,21 +242,19 @@ pruefe("Firewall-Frage nur, wenn der Fernseher bedient wird",
   && /async freigabePruefen\(fortschritt = \(\) => \{\}\) \{\s*if \(!this\.programm/.test(dienst));
 pruefe("Player-Strom: eigene Wahl je Sitzung, Ausweis nur fuer 127.0.0.1, Ende mit dem Player",
   /ipcMain\.handle\("spieler:hochrechner-quelle"/.test(main)
-  && main.includes('return { verfahren: "animejanai", stufe: settings.hochrechner?.stufe, linien: false };') && main.includes("    wahl });")
+  && main.includes('stufe: plan?.stufe ?? settings.hochrechner?.stufe, linien: false') && main.includes("    wahl });")
   && /spielerHochrechnerAdresse\(request\?\.url\)/.test(main) && /spielerRtxStop\(\);\s*spielerHochrechnerBeenden\(\);/.test(main));
 const spielerSkript = fs.readFileSync(path.join(__dirname, "../src/renderer/spieler.js"), "utf8").replace(/\r\n/g, "\n");
-pruefe("Player: Hochrechner-Strom ohne Anker ab der Stelle, sonst Anime4K",
+pruefe("Player: Hochrechner-Strom ohne Anker ab der Stelle, Fehler ohne automatischen Modellwechsel",
   /if \(absolut\) \{\s*tonspurWaehlen\(instanz, fassungWahl\.value\);\s*anker\.beenden\(true\);/.test(spielerSkript)
-  && spielerSkript.includes("const ersatz = hochrechnerErsatz(auftrag.videoUpscalingMethod);")
-  && spielerSkript.includes("auftrag.videoUpscalingMethod = ersatz;")
-  // AnimeJaNai faellt auf Anime4K zurueck, Real-ESRGAN auf die Automatik des Hauptprozesses.
-  && spielerSkript.includes('? upscalingVerfahren(auftrag?.videoUpscalingErsatz) : "anime4k");'));
+  && spielerSkript.includes("hochrechnerProblem(daten.details || daten.type);")
+  && !spielerSkript.includes("auftrag.videoUpscalingMethod = ersatz;"));
 // Aus/An mitten in der Folge (8.12.2026 gemessen: zwei Sitzungen, 25 s bis zum Bild).
 pruefe("Player: ein Hochrechner-Start je Umschalten, ab der aktuellen Stelle, Linien auf der eigenen Karte",
   spielerSkript.includes("willStrom !== hochrechnerSoll") && spielerSkript.includes("{ breite: Math.round(hoehe * 16 / 9), hoehe, ab }")
   && spielerSkript.includes("hochrechnerFragen(Number(auftrag.startzeit) || 0)")
   && spielerSkript.includes("linienFilter?.setzeAktiv(antwort.linien === true)")
-  && main.includes("const ab = Number.isFinite(Number(bild.ab))") && main.includes("stufe: settings.hochrechner?.stufe, linien: false }"));
+  && main.includes("const ab = Number.isFinite(Number(bild.ab))") && main.includes("stufe: plan?.stufe ?? settings.hochrechner?.stufe, linien: false"));
 // Nahtlos (9.12.2026): vorher 10-15 s Standbild beim Start, 5 s Ladekreis beim Aus.
 // Gemessen danach: erstes Bild 4,4 s, Wechsel ohne Stand, Sprung oder Ladekreis.
 // Seit 10.12.2026 wartet der Start auf AnimeJaNai (Wunsch des Nutzers); das
@@ -275,8 +273,9 @@ pruefe("Uebergang: ueberblendet, Linien schon auf dem Ueberbild, rueckt in derse
   && spielerSkript.includes("const neu = gepuffert ? nah : Math.ceil((t + 3) / 4) * 4 + 0.3;")
   && spielerSkript.includes("const warten = letzterNachzug + UEBERGANG_NEU_FRIST_MS - Date.now();")
   && main.includes('ipcMain.on("spieler:hinweis"'));
-pruefe("Zielaufloesung: Automatisch folgt dem Monitor, ausdruecklich 4K bleibt 4K (SSAA)",
-  spielerSkript.includes('const ziel = wahl === "auto" ? monitorZiel() : wahl;')
+pruefe("Zielaufloesung: Auto wird vor der Wiedergabe festgelegt, ausdruecklich 4K bleibt 4K (SSAA)",
+  spielerSkript.includes('const ziel = wahl === "auto" ? (auftrag?.videoUpscalingZiel ?? monitorZiel()) : wahl;')
+  && spielerSkript.includes('auftrag.videoUpscalingZiel ??= (gleicherAuftrag ? alterAuftrag.videoUpscalingZiel : null) ?? monitorZiel();')
   && spielerSkript.includes('"4K SSAA"'));
 pruefe("Player: Uebergangsdaten gelten nur fuer einen Start, Ton durch die Ton-Kette, kein Ladekreis ueber dem Ueberbild",
   spielerSkript.includes("delete auftrag.hochrechnerFertig;") && spielerSkript.includes("startUebergang = { fertig: neuerAuftrag?.hochrechnerFertig || null")
@@ -295,7 +294,8 @@ pruefe("Player: keine Standmeldung vor der Startstelle, geschaute Zeit uebersteh
 pruefe("Vorrat: zwei Minuten vor Schluss angelegt, beim Start uebernommen, lebt 5 min ohne Abruf",
   spielerSkript.includes("dauer - (Number(bild.currentTime) || 0) > 120) return;")
   && spielerSkript.includes("bruecke.hochrechnerVorrat(id)") && main.includes('ipcMain.handle("spieler:hochrechner-vorrechnen"')
-  && main.includes("if (spielerVorrat?.url === lauf.url) {") && /spielerHochrechnerBeenden\(\);\s*spielerVorratBeenden\(\);/.test(main)
+  && main.includes("if (spielerVorrat?.url === lauf.url && spielerVorrat.signatur === signatur) {")
+  && /spielerHochrechnerBeenden\(\);\s*spielerVorratBeenden\(\);/.test(main)
   && dienst.includes("sitzung.vorrat ? 5 * 60 * 1000 : LEERLAUF_MS"));
 pruefe("Player: Nachgereichtes (naechste Folge, Titel) steht auch im Auftrag",
   spielerSkript.includes("if (auftrag) { auftrag.naechste = wert || null; auftrag.folgentitel = folgentitel || \"\"; }"));
@@ -304,11 +304,10 @@ pruefe("Player: Nachgereichtes (naechste Folge, Titel) steht auch im Auftrag",
 pruefe("Runde: der Vorrat gilt auch dort, ein Quellwechsel mitten in der Runde nicht",
   spielerSkript.includes("const vorrat = bruecke.hochrechnerVorrat ? await bruecke.hochrechnerVorrat(id)")
   && spielerSkript.includes("return !inRunde && (!Number.isFinite(dauer)"));
-// Eine Karte ohne Resizable BAR: kein Anime4K vom PC -> AnimeJaNai Performance, ohne Download.
-pruefe("Fernseher ohne libplacebo: AnimeJaNai Performance als Ersatz, nur wenn schon geladen",
-  dienst.includes('if (w.verfahren === "anime4k" && this.gpu.placebo === false) {')
-  && dienst.includes('if (!this.aji && animejanaiVorhanden(path.join(this.ordner, "animejanai"))) await this.ajiVorbereiten();')
-  && dienst.includes(': ersatz ? this.ajiStufeWaehlen("performance") : null;'));
+pruefe("Fernseher ohne libplacebo: Anime4K meldet den Fehler ohne Modellwechsel",
+  dienst.includes('if (this.gpu.placebo === false) {')
+  && dienst.includes('throw new Error(`Anime4K braucht Vulkan-Speicher')
+  && !dienst.includes(': ersatz ? this.ajiStufeWaehlen("performance") : null;'));
 pruefe("Einstellung: Verfahren und Stufe ueberstehen das Speichern",
   /verfahren: quelle\.verfahren === "animejanai" \? "animejanai" : "anime4k"/.test(main)
   && /ipcMain\.handle\("hochrechner:verfahren"/.test(main));
@@ -322,6 +321,23 @@ pruefe("Einstellung: Verfahren und Stufe ueberstehen das Speichern",
     && /\[slot_3\]\nprofile_name=ELFIX Real-ESRGAN Anime\nchain_1_max_fps=61\nchain_1_model_1_resize_height_before_upscale=540\nchain_1_model_1_name=4x_realesr-animevideov3_fp16\n/.test(conf)
     && /\[slot_4\][^[]*chain_1_model_1_name=4x_realesr-general-x4v3_fp16\n/.test(conf)
     && /\[slot_2\]\nprofile_name=ELFIX Balanced\nchain_1_max_fps=61\nchain_1_model_1_name=2x_AnimeJaNai/.test(conf), conf);
+  const stapel = r.ajiModellPlan({ breite: 854, hoehe: 480, zielBreite: 3840, zielHoehe: 2160,
+    modelle: ["sd", "performance"], vorHoehen: [0, 720] });
+  const stapelConf = r.ajiPlanKonfiguration(stapel);
+  pruefe("libaji-Kette: SD verdoppelt, danach HD mit begrenzter Zwischenhoehe im selben Profil",
+    stapel.kette[0].ausgang.hoehe === 960 && stapel.kette[1].eingang.hoehe === 720
+    && stapel.kette[1].ausgang.hoehe === 1440
+    && stapelConf.includes("chain_1_model_2_resize_height_before_upscale=720")
+    && stapelConf.includes("chain_1_model_2_name=2x_AnimeJaNai_HD_V3.1_Performance"));
+  const sdQuellen = [240, 360].map((hoehe) => r.ajiSdHdPlan(Math.round(hoehe * 16 / 9), hoehe, 3840, 2160));
+  pruefe("SD→HD-Wahl: gemessene SD-/Zielgrößen erhalten zwei Stufen vor dem Start",
+    r.ajiStufe("sdhd") === "sdhd" && sdQuellen.every((plan) => plan?.kette.length === 2
+      && plan.kette[1].eingang.hoehe <= 1080 && plan.ausgang.hoehe >= 2158 && plan.ausgang.hoehe <= 2160)
+    && r.ajiSdHdPlan(1280, 720, 3840, 2160) === null
+    && r.ajiSdHdPlan(854, 480, 3840, 2160) === null
+    && r.ajiSdHdPlan(854, 480, 1920, 1080)?.kette[1].eingang.hoehe === 540
+    && r.ajiSdHdPlan(1024, 576, 2560, 1440) === null
+    && /V3.1_Performance/.test(r.ajiSdHdPlan(640, 360, 3840, 2160, "performance").kette[1].modell));
   pruefe("Real-ESRGAN: Verfahren und Modellwahl normalisiert",
     r.verfahrenNormalisieren("realesrgan") === "realesrgan" && r.verfahrenNormalisieren("x") === "anime4k"
     && r.esrganModell("anime") === "anime" && r.esrganModell("allgemein") === "allgemein" && r.esrganModell("balanced") === "allgemein");
@@ -345,9 +361,9 @@ pruefe("Einstellung: Verfahren und Stufe ueberstehen das Speichern",
     && dienst.includes('if (!esrganWahl) throw new Error(this.esrganGrund || this.esrganTempoGrund(w.stufe, w.ohneModellwechsel) || "Real-ESRGAN nicht bereit");')
     && dienst.includes('if (!kurz.ok || !lang.ok || /no chain active/.test(lang.text)) { tempo[name] = 0; continue; }'));
   pruefe("Real-ESRGAN im Player: Anime-Modell bei Anime, sonst Allgemein; Linien nur bei AnimeJaNai",
-    main.includes('return { verfahren: "realesrgan", stufe: spielerUpscalingAnimation() ? "anime" : "allgemein", linien: false,')
-    && main.includes('const linienErlaubt = wahl.verfahren === "animejanai" && settings.hochrechner?.linien !== false;')
-    && main.includes('if (methode === "realesrgan") return "realesrgan";')
+    main.includes('return { verfahren: "realesrgan", stufe: anime ? "anime" : "allgemein", linien: false,')
+    && main.includes('const linienErlaubt = wahl.verfahren === "animejanai" && (lauf.upscalingPlan?.linien ?? (settings.hochrechner?.linien !== false));')
+    && main.includes('if (methode !== "auto") return ["animejanai", "realesrgan", "rtx", "anime4k"].includes(methode) ? methode : "fsr1";')
     && main.includes('const SPIELER_UPSCALING_METHODEN = ["auto", "animejanai", "realesrgan", "anime4k", "fsr1", "rtx"];')
     && spielerSkript.includes('["realesrgan", "Real-ESRGAN"]')
     && spielerSkript.includes("hochrechnerStromMethode !== upscalingVerfahren(methode)"));
@@ -356,22 +372,23 @@ pruefe("Einstellung: Verfahren und Stufe ueberstehen das Speichern",
 /* ------------------------- "Automatisch" ueber den Hochrechner (10.12.2026) */
 pruefe("Automatisch: AnimeJaNai bei Anime, sonst Real-ESRGAN",
   main.includes('return spielerUpscalingAnimation() ? "animejanai" : "realesrgan";'));
-pruefe("Automatisch laedt erst, wenn eine Folge laeuft, und in der Entwicklungsfassung nie",
+pruefe("Automatisch lädt beim Start der installierten App und in der Entwicklungsfassung nie",
   /function hochrechnerDarfLaden\(laden\) \{\s*if \(settings\.playback\?\.videoUpscalingMethod !== "auto"\) return true;\s*return laden === true && app\.isPackaged;/.test(main)
+  && main.includes("syncFern();\n  syncHochrechner({ laden: true });")
   && main.includes("const soll = fernseher || (desktopAnimeJaNai() && (hochrechnerWerkzeugeDa() || hochrechnerDarfLaden(laden)));"));
-pruefe("Ohne Werkzeuge rechnet der Player die Folge selbst, statt auf ~400 MB zu warten",
+pruefe("Ohne Werkzeuge meldet der Player den vorbereitenden Hochrechner vor dem Start",
   /if \(!hochrechnerWerkzeugeDa\(wahl\.verfahren\)\) \{[^]*?return \{ ok: false, grund: `\$\{name\} wird geladen/.test(main)
   && main.includes("const SPIELER_HOCHRECHNER_AUFBAU_MS = 15 * 1000;")
   && main.includes('if (!aufgebaut) return { ok: false, grund: "Hochrechner wird noch vorbereitet" };'));
 pruefe("Ueberholte Anfrage faellt nicht auf das Original zurueck",
   spielerSkript.includes('if (antwort?.grund === "alt" && hochrechnerGewuenscht()) {')
-  && spielerSkript.includes('if (antwort?.grund !== "alt") hochrechnerRueckfall(antwort?.grund);'));
+  && spielerSkript.includes('if (antwort?.grund !== "alt") hochrechnerProblem(antwort?.grund);'));
 
 pruefe("Abgleich der Runde in derselben Folge verwendet die laufende Sitzung weiter (11.12.2026)",
   main.includes("if (bestehend?.lauf === lauf && bestehend.antwort && bestehend.verfahren === wahl.verfahren")
   && main.includes("return { ...bestehend.antwort, wiederverwendet: true };")
   && main.indexOf("return { ...bestehend.antwort, wiederverwendet: true };") < main.indexOf("  spielerHochrechnerBeenden();\n  // Vorgerechnet")
-  && main.includes("spielerHochrechner = { id: antwort.id, lauf, antwort: ergebnis, verfahren: wahl.verfahren, linien };"));
+  && main.includes("spielerHochrechner = { id: antwort.id, lauf, antwort: ergebnis, verfahren: wahl.verfahren, linien, signatur };"));
 
 pruefe("Upscaling-Wechsel in der Runde gilt sofort: Runde anhalten, neu laden, dann gemeinsamer Start (11.12.2026)",
   !spielerSkript.includes("ab nächster Folge")

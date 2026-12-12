@@ -1,0 +1,19 @@
+{
+  "date": "2026-12-12",
+  "source": "Morevna Project Demo, seconds 90-102, H.264 CRF 24 downscales from the 1920x1080 original",
+  "method": "288 real 24-fps frames per run, NVDEC, libaji CUDA SD V1 then HD V3.1 in one aji_encode process, HEVC NVENC, no held-frame reuse, no audio; fps from final PROGRESS line",
+  "caution": "Short runs, not long-term HLS playback. The RTX 4070 had concurrent GPU load. Results are not universal GPU guarantees.",
+  "results": [
+    { "gpu": "RTX 4070", "sourceHeight": 240, "targetHeight": 2160, "hdStage": "Balanced", "fps": 68.38 },
+    { "gpu": "RTX 4070", "sourceHeight": 360, "targetHeight": 1440, "hdStage": "Balanced", "fps": 41.72 },
+    { "gpu": "RTX 4070", "sourceHeight": 360, "targetHeight": 2160, "hdStage": "Balanced", "fps": 35.20 },
+    { "gpu": "RTX 4070", "sourceHeight": 480, "targetHeight": 1080, "hdStage": "Balanced", "fps": 31.72 },
+    { "gpu": "RTX 4070", "sourceHeight": 480, "targetHeight": 1440, "hdStage": "Balanced", "fps": 26.83 },
+    { "gpu": "RTX 4070", "sourceHeight": 480, "targetHeight": 2160, "hdStage": "Balanced", "fps": 19.58 },
+    { "gpu": "RTX 4070", "sourceHeight": 480, "targetHeight": 2160, "hdStage": "Performance", "fps": 26.28 },
+    { "gpu": "RTX 3050", "sourceHeight": 360, "targetHeight": 2160, "hdStage": "Balanced", "fps": 26.56 },
+    { "gpu": "RTX 3050", "sourceHeight": 360, "targetHeight": 2160, "hdStage": "Performance", "fps": 40.38 },
+    { "gpu": "RTX 3050", "sourceHeight": 480, "targetHeight": 1080, "hdStage": "Balanced", "fps": 27.44 },
+    { "gpu": "RTX 3050", "sourceHeight": 480, "targetHeight": 1080, "hdStage": "Performance", "fps": 33.80 }
+  ]
+}

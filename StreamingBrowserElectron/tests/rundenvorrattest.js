@@ -151,7 +151,7 @@ function spielerKontext(bild) {
 
 const schlaf = (ms) => new Promise((r) => setTimeout(r, ms));
 const ajnAuftrag = `{ id: 3, adresse: "https://example.invalid/v.mp4", typ: "datei", startzeit: 0,
-  videoUpscaling: true, videoUpscalingMethod: "animejanai", videoUpscalingResolution: "auto" }`;
+  videoUpscaling: true, videoUpscalingMethod: "animejanai", videoUpscalingMethodWahl: "auto", videoUpscalingResolution: "auto" }`;
 
 (async () => {
   // Seit 10.12.2026: der Start wartet auf AnimeJaNai, allein wie in der Runde -
@@ -222,6 +222,24 @@ const ajnAuftrag = `{ id: 3, adresse: "https://example.invalid/v.mp4", typ: "dat
     vm.runInContext("vorratPruefen()", c);
     pruefe("4. In der Runde mit Anime4K wird die naechste Folge trotzdem vorgerechnet", vorrechnen.length === 1,
       JSON.stringify(vorrechnen));
+  }
+  {
+    const bild = videoBauen();
+    bild.duration = 1400;
+    bild.currentTime = 300;
+    const { c, vorrechnen } = spielerKontext(bild);
+    vm.runInContext(`auftrag = ${ajnAuftrag}; auftrag.videoUpscalingMethodWahl = "auto";
+      hochrechnerStrom = true; naechste = { url: "https://example.invalid/folge-2" };
+      bruecke.hochrechnerFortschritt = async () => ({ fertig: false });`, c);
+    await vm.runInContext("hochrechnerFortschrittLesen()", c);
+    bild.currentTime = 1350;
+    vm.runInContext("vorratPruefen()", c);
+    bild.currentTime = 300;
+    pruefe("Auto wartet auf den freien Encoder", vorrechnen.length === 0);
+    vm.runInContext("bruecke.hochrechnerFortschritt = async () => ({ fertig: true })", c);
+    await vm.runInContext("hochrechnerFortschrittLesen()", c);
+    await vm.runInContext("hochrechnerFortschrittLesen()", c);
+    pruefe("Auto rechnet die nächste Folge früh und genau einmal vor", vorrechnen.length === 1);
   }
   console.log(`${pruefungen.filter(Boolean).length}/${pruefungen.length} bestanden`);
   process.exit(pruefungen.every(Boolean) ? 0 : 1);

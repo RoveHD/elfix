@@ -1,0 +1,38 @@
+[
+  {
+    "label": "General x4v3",
+    "model": "4x_realesr-general-x4v3_fp16",
+    "source": "Tears of Steel live action, 12 s, 240-252 s, 1152x480 H264 CRF24",
+    "reference": "1920x800 H264 CRF10 from original MOV",
+    "target": "1920x800",
+    "gpu": "RTX 4070",
+    "outputCodec": "FFV1 lossless",
+    "elapsedMs": 21961,
+    "ssim": 0.958338,
+    "psnr": 35.799457
+  },
+  {
+    "label": "x2plus",
+    "model": "realesrgan-x2plus-fp16",
+    "source": "Tears of Steel live action, 12 s, 240-252 s, 1152x480 H264 CRF24",
+    "reference": "1920x800 H264 CRF10 from original MOV",
+    "target": "1920x800",
+    "gpu": "RTX 4070",
+    "outputCodec": "FFV1 lossless",
+    "elapsedMs": 93111,
+    "ssim": 0.958321,
+    "psnr": 36.990922
+  },
+  {
+    "label": "x4plus",
+    "model": "realesrgan-x4plus-fp16",
+    "source": "Tears of Steel live action, 12 s, 240-252 s, 1152x480 H264 CRF24",
+    "reference": "1920x800 H264 CRF10 from original MOV",
+    "target": "1920x800",
+    "gpu": "RTX 4070",
+    "outputCodec": "FFV1 lossless",
+    "elapsedMs": 350109,
+    "ssim": 0.958448,
+    "psnr": 36.548496
+  }
+]

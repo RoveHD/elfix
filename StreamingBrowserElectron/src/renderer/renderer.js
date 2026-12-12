@@ -361,10 +361,12 @@ function hochrechnerZeigen(status) {
   if (s && animejanaiLinien) animejanaiLinien.checked = s.linien !== false;
   const stufeHinweis = document.querySelector("#animejanaiStufeHinweis");
   if (s && stufeHinweis) {
-    // Gemessen zu langsam: sagen, was stattdessen rechnet.
+    // Ein Fehler wechselt das gewählte Verfahren nicht heimlich.
     stufeHinweis.textContent = s.verfahrenGrund && /zu langsam/.test(s.verfahrenGrund)
-      ? `${s.verfahrenGrund}${s.stufeAktiv ? "" : " – der Player nimmt Anime4K"}.`
-      : "Balanced ist schöner, Performance schneller. Gilt auch für den Fernseher.";
+      ? `${s.verfahrenGrund}.`
+      : s.stufe === "sdhd"
+        ? "Ab der nächsten Folge: Bis 360p bei 24/25 FPS SD V1 → HD V3.1; bei 480p nur bis 1080p-Ausgabe. Für höhere Auflösungen und Bildraten HD allein. Die Stufe richtet sich vor dem Start nach der gemessenen Karte; zwei Stufen brauchen mehr Leistung. Gilt auch für den Fernseher."
+        : "Balanced ist schöner, Performance schneller. Gilt auch für den Fernseher.";
   }
   if (!s || !hochrechnerStatus || !hochrechnerSchalter) return;
   hochrechnerSchalter.textContent = s.an ? "Ausschalten" : "Einschalten";
@@ -387,10 +389,10 @@ function hochrechnerZeigen(status) {
   if (hochrechnerLinien) hochrechnerLinien.checked = s.linien !== false;
   if (hochrechnerLinienZeile) hochrechnerLinienZeile.hidden = s.wunsch !== "animejanai";
   if (hochrechnerVerfahrenHinweis) {
-    // Gewaehlt, aber nicht bereit: sagen, warum Anime4K weiterrechnet.
-    // Mit stufeAktiv rechnet AnimeJaNai noch (nur eine schnellere Stufe).
     hochrechnerVerfahrenHinweis.textContent = s.wunsch === "animejanai" && s.verfahrenGrund
-      ? (s.stufeAktiv ? `${s.verfahrenGrund}.` : `${s.verfahrenGrund} – solange rechnet Anime4K.`) : HOCHRECHNER_VERFAHREN_TEXT;
+      ? `${s.verfahrenGrund}.` : s.stufe === "sdhd" && s.wunsch === "animejanai"
+        ? "Ab der nächsten Folge: Bis 360p bei 24/25 FPS SD V1 → HD V3.1; bei 480p bis 1080p-Ausgabe. Sonst HD allein. Die GPU-Leistung entscheidet vor dem Start zwischen Performance und Balanced."
+        : HOCHRECHNER_VERFAHREN_TEXT;
   }
   if (hochrechnerHintergrund) {
     hochrechnerHintergrund.checked = s.hintergrund !== false;

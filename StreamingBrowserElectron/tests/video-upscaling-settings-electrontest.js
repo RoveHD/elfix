@@ -70,6 +70,11 @@ app.on("browser-window-created", (_event, window) => {
       assert.equal(await js("document.querySelector('#rtxVideoQuality').value"), "2");
       await js("document.querySelector('#rtxVideoQuality').value='4'; document.querySelector('#rtxVideoQuality').dispatchEvent(new Event('change'))");
       await until(() => stored().playback.rtxVideoQuality === 4);
+      await js("document.querySelector('#videoUpscalingMethod').value='animejanai'; document.querySelector('#videoUpscalingMethod').dispatchEvent(new Event('change'))");
+      await until(() => stored().playback.videoUpscalingMethod === "animejanai");
+      await js("document.querySelector('#animejanaiStufe').value='sdhd'; document.querySelector('#animejanaiStufe').dispatchEvent(new Event('change'))");
+      await until(() => stored().hochrechner.stufe === "sdhd");
+      assert.equal(await js("document.querySelector('#hochrechnerVerfahren option[value=\"animejanai:sdhd\"]')?.textContent.includes('SD→HD')"), true);
       await js("document.querySelector('#videoUpscalingMethod').value='anime4k'; document.querySelector('#videoUpscalingMethod').dispatchEvent(new Event('change'))");
       await until(() => stored().playback.videoUpscalingMethod === "anime4k");
       assert.equal(await js("document.querySelector('#rtxVideoQualityRow').hidden"), true);

@@ -30,8 +30,11 @@ const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "elfix-nutzerdaten-"));
 const SICHERUNGEN_DIR = path.join(DATA_DIR, "sicherungen");
 fs.mkdirSync(SICHERUNGEN_DIR);
 const meldungen = [];
+const dialoge = [];
 const kontext = vm.createContext({
   ablage, sicherung, path, SICHERUNGEN_DIR, Date, Array, Boolean, Set,
+  ensureDataDir: () => true, mainWindow: null,
+  dialog: { showMessageBox: (hinweis) => { dialoge.push(hinweis); return Promise.resolve({ response: 0 }); } },
   console: { warn: (...t) => meldungen.push(t.join(" ")), error: (...t) => meldungen.push(t.join(" ")), log() {} }
 });
 vm.runInContext(`${quelle.slice(von, bis)}\nthis.nutzerdatenLesen = nutzerdatenLesen; this.nutzerdatenSchreiben = nutzerdatenSchreiben;`
@@ -48,6 +51,15 @@ try {
   kontext.nutzerdatenSchreiben(FAVORITES_FILE, JSON.stringify(bestand));
   pruefe("Eine gesunde Mediathek wird gelesen",
     kontext.nutzerdatenLesen(FAVORITES_FILE, "favorites", []).length === 3 && kontext.ablageHinweise.length === 0);
+
+  const vorPlatzmangel = fs.readFileSync(FAVORITES_FILE, "utf8");
+  const schreiben = kontext.ablage.sicherSchreiben;
+  kontext.ablage.sicherSchreiben = () => { const fehler = new Error("ENOSPC"); fehler.code = "ENOSPC"; throw fehler; };
+  const nichtGespeichert = kontext.nutzerdatenSchreiben(FAVORITES_FILE, "[]");
+  kontext.ablage.sicherSchreiben = schreiben;
+  pruefe("Volle Festplatte beendet den Hauptprozess nicht und behaelt die Daten",
+    nichtGespeichert === false && fs.readFileSync(FAVORITES_FILE, "utf8") === vorPlatzmangel);
+  pruefe("Der Platzmangel wird dem Nutzer angezeigt", dialoge.length === 1 && /Festplatte ist voll/.test(dialoge[0].message));
 
   // 2. Abgeschnitten nach einem Absturz: kommt aus der Sicherung zurueck.
   fs.writeFileSync(FAVORITES_FILE, JSON.stringify(bestand).slice(0, 30));

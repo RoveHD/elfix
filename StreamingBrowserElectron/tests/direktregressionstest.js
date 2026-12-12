@@ -129,6 +129,37 @@ function ladekontext(aufloesen) {
   return { c, geoeffnet };
 }
 
+pruefe("Runde überspringt gescheiterten Hoster und behält die deutsche Fassung und alle Kacheln", async () => {
+  const links = [
+    { adresse: "dood", hoster: "Doodstream", sprache: "Deutsch" },
+    { adresse: "en", hoster: "VOE", sprache: "Englisch" },
+    { adresse: "de", hoster: "VOE", sprache: "Deutsch" }
+  ];
+  const versuche = [];
+  const { c } = ladekontext(null);
+  Object.assign(c, { isLiveView: () => true, DIREKT_HOECHSTVERSUCHE: 3,
+    rundenFassungFuer: () => ({ fassung: "Deutsch", hoster: "Doodstream" }),
+    fassungsname: link => link.sprache,
+    direktAufloeserHolen: () => ({ aufloesen: async url => {
+      versuche.push(url);
+      return url === "dood" ? { ok: false, grund: "blockiert" } : quelle;
+    } }),
+    direktSpielerOeffnen: async (_p, _url, ergebnis) => {
+      assert.equal(ergebnis.hosterliste, links);
+      return true;
+    } });
+  vm.runInContext(["direktQuelleFuerAnsicht", "linkFuerFassung"].map(name => funktion(haupt, name)).join("\n"), c);
+  assert.equal((await c.direktFolgeSpielen(provider, folge(5), { links, rundeWarten: true })).ok, true);
+  assert.deepEqual(versuche, ["dood", "de"]);
+  versuche.length = 0;
+  const einziger = await c.direktFolgeSpielen(provider, folge(5), { links: links.slice(0, 2), rundeWarten: true });
+  assert.equal(einziger.ok, false);
+  assert.deepEqual(versuche, ["dood"], "Keine andere Sprache bei nur einem deutschen Hoster");
+  versuche.length = 0;
+  assert.equal((await c.direktFolgeSpielen(provider, folge(5), { links, hosterLink: "dood" })).ok, false);
+  assert.deepEqual(versuche, ["dood"]);
+});
+
 pruefe("Schliessen waehrend der Aufloesung verhindert ein Wiederaufgehen", async () => {
   const antwort = offen(); const gestartet = offen();
   const { c, geoeffnet } = ladekontext(() => { gestartet.fertig(); return antwort.antwort; });

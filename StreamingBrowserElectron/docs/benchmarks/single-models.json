@@ -1,0 +1,3750 @@
+{
+  "createdAt": "2026-12-11T02:37:22.539Z",
+  "fixture": "moving testsrc2, H264 CRF30, 96 frames, decode NVDEC, no repeated frame reuse, all outputs HEVC NVENC yuv420p; short tests, fps is aji processing progress metric",
+  "results": [
+    {
+      "key": "RTX-4070-performance-240-1440",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "model": "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16",
+      "source": {
+        "width": 426,
+        "height": 240,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 1440,
+      "nativeScale": 2,
+      "code": 0,
+      "wallMs": 671,
+      "firstBuildEndMs": 152,
+      "firstEncodeMs": 339,
+      "processingFps": 275.88,
+      "output": {
+        "codec_name": "hevc",
+        "width": 2556,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "17 kernels, 48 ch, pixel-unshuffle 2, depth-to-space 4, FP16 SPANF3 body, FP16 alternating tile rows, fused gate and projection",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 3,
+        "gpuMaxPercent": 14,
+        "memoryMaxMiB": 2739,
+        "gpuMeanPercent": 6.666666666666667
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-4070-performance-240-2160",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "model": "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16",
+      "source": {
+        "width": 426,
+        "height": 240,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 2160,
+      "nativeScale": 2,
+      "code": 0,
+      "wallMs": 1005,
+      "firstBuildEndMs": 121,
+      "firstEncodeMs": 414,
+      "processingFps": 141.37,
+      "output": {
+        "codec_name": "hevc",
+        "width": 3834,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "17 kernels, 48 ch, pixel-unshuffle 2, depth-to-space 4, FP16 SPANF3 body, FP16 alternating tile rows, fused gate and projection",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 5,
+        "gpuMaxPercent": 21,
+        "memoryMaxMiB": 3222,
+        "gpuMeanPercent": 11.4
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-4070-performance-360-1440",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "model": "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16",
+      "source": {
+        "width": 640,
+        "height": 360,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 1440,
+      "nativeScale": 2,
+      "code": 0,
+      "wallMs": 637,
+      "firstBuildEndMs": 127,
+      "firstEncodeMs": 313,
+      "processingFps": 294.38,
+      "output": {
+        "codec_name": "hevc",
+        "width": 2560,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "17 kernels, 48 ch, pixel-unshuffle 2, depth-to-space 4, FP16 SPANF3 body, FP16 alternating tile rows, fused gate and projection",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 3,
+        "gpuMaxPercent": 36,
+        "memoryMaxMiB": 2780,
+        "gpuMeanPercent": 15
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-4070-performance-360-2160",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "model": "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16",
+      "source": {
+        "width": 640,
+        "height": 360,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 2160,
+      "nativeScale": 2,
+      "code": 0,
+      "wallMs": 1015,
+      "firstBuildEndMs": 122,
+      "firstEncodeMs": 422,
+      "processingFps": 141.4,
+      "output": {
+        "codec_name": "hevc",
+        "width": 3840,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "17 kernels, 48 ch, pixel-unshuffle 2, depth-to-space 4, FP16 SPANF3 body, FP16 alternating tile rows, fused gate and projection",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 5,
+        "gpuMaxPercent": 23,
+        "memoryMaxMiB": 3307,
+        "gpuMeanPercent": 9.6
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-4070-performance-480-1440",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "model": "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16",
+      "source": {
+        "width": 854,
+        "height": 480,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 1440,
+      "nativeScale": 2,
+      "code": 0,
+      "wallMs": 693,
+      "firstBuildEndMs": 130,
+      "firstEncodeMs": 322,
+      "processingFps": 288.85,
+      "output": {
+        "codec_name": "hevc",
+        "width": 2562,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "17 kernels, 48 ch, pixel-unshuffle 2, depth-to-space 4, FP16 SPANF3 body, FP16 alternating tile rows, fused gate and projection",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 4,
+        "gpuMaxPercent": 50,
+        "memoryMaxMiB": 3071,
+        "gpuMeanPercent": 25.25
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-4070-performance-480-2160",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "model": "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16",
+      "source": {
+        "width": 854,
+        "height": 480,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 2160,
+      "nativeScale": 2,
+      "code": 0,
+      "wallMs": 1098,
+      "firstBuildEndMs": 165,
+      "firstEncodeMs": 496,
+      "processingFps": 139.05,
+      "output": {
+        "codec_name": "hevc",
+        "width": 3842,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "17 kernels, 48 ch, pixel-unshuffle 2, depth-to-space 4, FP16 SPANF3 body, FP16 alternating tile rows, fused gate and projection",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 5,
+        "gpuMaxPercent": 37,
+        "memoryMaxMiB": 3761,
+        "gpuMeanPercent": 16.4
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-4070-performance-576-1440",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "model": "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16",
+      "source": {
+        "width": 1024,
+        "height": 576,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 1440,
+      "nativeScale": 2,
+      "code": 0,
+      "wallMs": 719,
+      "firstBuildEndMs": 141,
+      "firstEncodeMs": 353,
+      "processingFps": 288.64,
+      "output": {
+        "codec_name": "hevc",
+        "width": 2560,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "17 kernels, 48 ch, pixel-unshuffle 2, depth-to-space 4, FP16 SPANF3 body, FP16 alternating tile rows, fused gate and projection",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 4,
+        "gpuMaxPercent": 53,
+        "memoryMaxMiB": 2995,
+        "gpuMeanPercent": 19
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-4070-performance-576-2160",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "model": "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16",
+      "source": {
+        "width": 1024,
+        "height": 576,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 2160,
+      "nativeScale": 2,
+      "code": 0,
+      "wallMs": 1040,
+      "firstBuildEndMs": 124,
+      "firstEncodeMs": 437,
+      "processingFps": 139.21,
+      "output": {
+        "codec_name": "hevc",
+        "width": 3840,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "17 kernels, 48 ch, pixel-unshuffle 2, depth-to-space 4, FP16 SPANF3 body, FP16 alternating tile rows, fused gate and projection",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 5,
+        "gpuMaxPercent": 36,
+        "memoryMaxMiB": 3490,
+        "gpuMeanPercent": 14
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-4070-performance-720-1440",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "model": "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16",
+      "source": {
+        "width": 1280,
+        "height": 720,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 1440,
+      "nativeScale": 2,
+      "code": 0,
+      "wallMs": 677,
+      "firstBuildEndMs": 122,
+      "firstEncodeMs": 340,
+      "processingFps": 272.87,
+      "output": {
+        "codec_name": "hevc",
+        "width": 2560,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "17 kernels, 48 ch, pixel-unshuffle 2, depth-to-space 4, FP16 SPANF3 body, FP16 alternating tile rows, fused gate and projection",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 3,
+        "gpuMaxPercent": 87,
+        "memoryMaxMiB": 3183,
+        "gpuMeanPercent": 30.666666666666668
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-4070-performance-720-2160",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "model": "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16",
+      "source": {
+        "width": 1280,
+        "height": 720,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 2160,
+      "nativeScale": 2,
+      "code": 0,
+      "wallMs": 1054,
+      "firstBuildEndMs": 127,
+      "firstEncodeMs": 452,
+      "processingFps": 137.74,
+      "output": {
+        "codec_name": "hevc",
+        "width": 3840,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "17 kernels, 48 ch, pixel-unshuffle 2, depth-to-space 4, FP16 SPANF3 body, FP16 alternating tile rows, fused gate and projection",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 5,
+        "gpuMaxPercent": 49,
+        "memoryMaxMiB": 3680,
+        "gpuMeanPercent": 19
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-4070-performance-1080-1440",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "model": "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16",
+      "source": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 1440,
+      "nativeScale": 2,
+      "code": 0,
+      "wallMs": 1014,
+      "firstBuildEndMs": 129,
+      "firstEncodeMs": 468,
+      "processingFps": 144.81,
+      "output": {
+        "codec_name": "hevc",
+        "width": 2560,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "17 kernels, 48 ch, pixel-unshuffle 2, depth-to-space 4, FP16 SPANF3 body, FP16 alternating tile rows, fused gate and projection",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 4,
+        "gpuMaxPercent": 94,
+        "memoryMaxMiB": 3839,
+        "gpuMeanPercent": 42.25
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-4070-performance-1080-2160",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "model": "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16",
+      "source": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 2160,
+      "nativeScale": 2,
+      "code": 0,
+      "wallMs": 1126,
+      "firstBuildEndMs": 127,
+      "firstEncodeMs": 502,
+      "processingFps": 129.74,
+      "output": {
+        "codec_name": "hevc",
+        "width": 3840,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "17 kernels, 48 ch, pixel-unshuffle 2, depth-to-space 4, FP16 SPANF3 body, FP16 alternating tile rows, fused gate and projection",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 6,
+        "gpuMaxPercent": 95,
+        "memoryMaxMiB": 4347,
+        "gpuMeanPercent": 33.166666666666664
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-4070-balanced-240-1440",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "model": "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16",
+      "source": {
+        "width": 426,
+        "height": 240,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 1440,
+      "nativeScale": 2,
+      "code": 0,
+      "wallMs": 627,
+      "firstBuildEndMs": 134,
+      "firstEncodeMs": 312,
+      "processingFps": 294.38,
+      "output": {
+        "codec_name": "hevc",
+        "width": 2556,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "26 kernels, 64 ch, pixel-unshuffle 2, depth-to-space 4, FP16 SPANF3 body, FP16 alternating tile rows, fused gate and projection",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 3,
+        "gpuMaxPercent": 30,
+        "memoryMaxMiB": 2729,
+        "gpuMeanPercent": 10.666666666666666
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-4070-balanced-240-2160",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "model": "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16",
+      "source": {
+        "width": 426,
+        "height": 240,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 2160,
+      "nativeScale": 2,
+      "code": 0,
+      "wallMs": 1015,
+      "firstBuildEndMs": 129,
+      "firstEncodeMs": 425,
+      "processingFps": 140.87,
+      "output": {
+        "codec_name": "hevc",
+        "width": 3834,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "26 kernels, 64 ch, pixel-unshuffle 2, depth-to-space 4, FP16 SPANF3 body, FP16 alternating tile rows, fused gate and projection",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 6,
+        "gpuMaxPercent": 25,
+        "memoryMaxMiB": 3211,
+        "gpuMeanPercent": 10.5
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-4070-balanced-360-1440",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "model": "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16",
+      "source": {
+        "width": 640,
+        "height": 360,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 1440,
+      "nativeScale": 2,
+      "code": 0,
+      "wallMs": 669,
+      "firstBuildEndMs": 136,
+      "firstEncodeMs": 331,
+      "processingFps": 289.09,
+      "output": {
+        "codec_name": "hevc",
+        "width": 2560,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "26 kernels, 64 ch, pixel-unshuffle 2, depth-to-space 4, FP16 SPANF3 body, FP16 alternating tile rows, fused gate and projection",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 3,
+        "gpuMaxPercent": 33,
+        "memoryMaxMiB": 2819,
+        "gpuMeanPercent": 11.666666666666666
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-4070-balanced-360-2160",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "model": "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16",
+      "source": {
+        "width": 640,
+        "height": 360,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 2160,
+      "nativeScale": 2,
+      "code": 0,
+      "wallMs": 1026,
+      "firstBuildEndMs": 124,
+      "firstEncodeMs": 429,
+      "processingFps": 139.99,
+      "output": {
+        "codec_name": "hevc",
+        "width": 3840,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "26 kernels, 64 ch, pixel-unshuffle 2, depth-to-space 4, FP16 SPANF3 body, FP16 alternating tile rows, fused gate and projection",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 5,
+        "gpuMaxPercent": 39,
+        "memoryMaxMiB": 3305,
+        "gpuMeanPercent": 20.8
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-4070-balanced-480-1440",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "model": "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16",
+      "source": {
+        "width": 854,
+        "height": 480,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 1440,
+      "nativeScale": 2,
+      "code": 0,
+      "wallMs": 723,
+      "firstBuildEndMs": 142,
+      "firstEncodeMs": 354,
+      "processingFps": 272.99,
+      "output": {
+        "codec_name": "hevc",
+        "width": 2562,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "26 kernels, 64 ch, pixel-unshuffle 2, depth-to-space 4, FP16 SPANF3 body, FP16 alternating tile rows, fused gate and projection",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 4,
+        "gpuMaxPercent": 24,
+        "memoryMaxMiB": 3072,
+        "gpuMeanPercent": 6.75
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-4070-balanced-480-2160",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "model": "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16",
+      "source": {
+        "width": 854,
+        "height": 480,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 2160,
+      "nativeScale": 2,
+      "code": 0,
+      "wallMs": 1043,
+      "firstBuildEndMs": 124,
+      "firstEncodeMs": 442,
+      "processingFps": 137.38,
+      "output": {
+        "codec_name": "hevc",
+        "width": 3842,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "26 kernels, 64 ch, pixel-unshuffle 2, depth-to-space 4, FP16 SPANF3 body, FP16 alternating tile rows, fused gate and projection",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 5,
+        "gpuMaxPercent": 50,
+        "memoryMaxMiB": 3488,
+        "gpuMeanPercent": 20.6
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-4070-balanced-576-1440",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "model": "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16",
+      "source": {
+        "width": 1024,
+        "height": 576,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 1440,
+      "nativeScale": 2,
+      "code": 0,
+      "wallMs": 807,
+      "firstBuildEndMs": 130,
+      "firstEncodeMs": 375,
+      "processingFps": 217.25,
+      "output": {
+        "codec_name": "hevc",
+        "width": 2560,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "26 kernels, 64 ch, pixel-unshuffle 2, depth-to-space 4, FP16 SPANF3 body, FP16 alternating tile rows, fused gate and projection",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 4,
+        "gpuMaxPercent": 91,
+        "memoryMaxMiB": 3012,
+        "gpuMeanPercent": 35.25
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-4070-balanced-576-2160",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "model": "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16",
+      "source": {
+        "width": 1024,
+        "height": 576,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 2160,
+      "nativeScale": 2,
+      "code": 0,
+      "wallMs": 1052,
+      "firstBuildEndMs": 126,
+      "firstEncodeMs": 455,
+      "processingFps": 137.23,
+      "output": {
+        "codec_name": "hevc",
+        "width": 3840,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "26 kernels, 64 ch, pixel-unshuffle 2, depth-to-space 4, FP16 SPANF3 body, FP16 alternating tile rows, fused gate and projection",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 5,
+        "gpuMaxPercent": 63,
+        "memoryMaxMiB": 3507,
+        "gpuMeanPercent": 26
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-4070-balanced-720-1440",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "model": "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16",
+      "source": {
+        "width": 1280,
+        "height": 720,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 1440,
+      "nativeScale": 2,
+      "code": 0,
+      "wallMs": 952,
+      "firstBuildEndMs": 129,
+      "firstEncodeMs": 445,
+      "processingFps": 155.24,
+      "output": {
+        "codec_name": "hevc",
+        "width": 2560,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "26 kernels, 64 ch, pixel-unshuffle 2, depth-to-space 4, FP16 SPANF3 body, FP16 alternating tile rows, fused gate and projection",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 4,
+        "gpuMaxPercent": 94,
+        "memoryMaxMiB": 3218,
+        "gpuMeanPercent": 46.75
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-4070-balanced-720-2160",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "model": "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16",
+      "source": {
+        "width": 1280,
+        "height": 720,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 2160,
+      "nativeScale": 2,
+      "code": 0,
+      "wallMs": 1095,
+      "firstBuildEndMs": 123,
+      "firstEncodeMs": 475,
+      "processingFps": 132.84,
+      "output": {
+        "codec_name": "hevc",
+        "width": 3840,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "26 kernels, 64 ch, pixel-unshuffle 2, depth-to-space 4, FP16 SPANF3 body, FP16 alternating tile rows, fused gate and projection",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 5,
+        "gpuMaxPercent": 93,
+        "memoryMaxMiB": 3714,
+        "gpuMeanPercent": 37.8
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-4070-balanced-1080-1440",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "model": "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16",
+      "source": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 1440,
+      "nativeScale": 2,
+      "code": 0,
+      "wallMs": 1637,
+      "firstBuildEndMs": 140,
+      "firstEncodeMs": 703,
+      "processingFps": 76.89,
+      "output": {
+        "codec_name": "hevc",
+        "width": 2560,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "26 kernels, 64 ch, pixel-unshuffle 2, depth-to-space 4, FP16 SPANF3 body, FP16 alternating tile rows, fused gate and projection",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 6,
+        "gpuMaxPercent": 97,
+        "memoryMaxMiB": 3918,
+        "gpuMeanPercent": 59
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-4070-balanced-1080-2160",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "model": "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16",
+      "source": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 2160,
+      "nativeScale": 2,
+      "code": 0,
+      "wallMs": 1767,
+      "firstBuildEndMs": 137,
+      "firstEncodeMs": 736,
+      "processingFps": 71.22,
+      "output": {
+        "codec_name": "hevc",
+        "width": 3840,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "26 kernels, 64 ch, pixel-unshuffle 2, depth-to-space 4, FP16 SPANF3 body, FP16 alternating tile rows, fused gate and projection",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 7,
+        "gpuMaxPercent": 98,
+        "memoryMaxMiB": 4437,
+        "gpuMeanPercent": 58.857142857142854
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-4070-esrgan-anime-240-1440",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "model": "4x_realesr-animevideov3_fp16",
+      "source": {
+        "width": 426,
+        "height": 240,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 1440,
+      "nativeScale": 4,
+      "code": 0,
+      "wallMs": 658,
+      "firstBuildEndMs": 133,
+      "firstEncodeMs": 331,
+      "processingFps": 287.4,
+      "output": {
+        "codec_name": "hevc",
+        "width": 2556,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "18 kernels, 64 ch, depth-to-space 4",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 3,
+        "gpuMaxPercent": 69,
+        "memoryMaxMiB": 2929,
+        "gpuMeanPercent": 38
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-4070-esrgan-anime-240-2160",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "model": "4x_realesr-animevideov3_fp16",
+      "source": {
+        "width": 426,
+        "height": 240,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 2160,
+      "nativeScale": 4,
+      "code": 0,
+      "wallMs": 1024,
+      "firstBuildEndMs": 121,
+      "firstEncodeMs": 429,
+      "processingFps": 139.98,
+      "output": {
+        "codec_name": "hevc",
+        "width": 3834,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "18 kernels, 64 ch, depth-to-space 4",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 6,
+        "gpuMaxPercent": 41,
+        "memoryMaxMiB": 3420,
+        "gpuMeanPercent": 14.833333333333334
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-4070-esrgan-anime-360-1440",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "model": "4x_realesr-animevideov3_fp16",
+      "source": {
+        "width": 640,
+        "height": 360,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 1440,
+      "nativeScale": 4,
+      "code": 0,
+      "wallMs": 773,
+      "firstBuildEndMs": 119,
+      "firstEncodeMs": 374,
+      "processingFps": 208.48,
+      "output": {
+        "codec_name": "hevc",
+        "width": 2560,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "18 kernels, 64 ch, depth-to-space 4",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 3,
+        "gpuMaxPercent": 91,
+        "memoryMaxMiB": 3110,
+        "gpuMeanPercent": 30.666666666666668
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-4070-esrgan-anime-360-2160",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "model": "4x_realesr-animevideov3_fp16",
+      "source": {
+        "width": 640,
+        "height": 360,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 2160,
+      "nativeScale": 4,
+      "code": 0,
+      "wallMs": 1085,
+      "firstBuildEndMs": 129,
+      "firstEncodeMs": 462,
+      "processingFps": 135.61,
+      "output": {
+        "codec_name": "hevc",
+        "width": 3840,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "18 kernels, 64 ch, depth-to-space 4",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 6,
+        "gpuMaxPercent": 68,
+        "memoryMaxMiB": 3599,
+        "gpuMeanPercent": 17.833333333333332
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-4070-esrgan-anime-480-1440",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "model": "4x_realesr-animevideov3_fp16",
+      "source": {
+        "width": 854,
+        "height": 480,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 1440,
+      "nativeScale": 4,
+      "code": 0,
+      "wallMs": 1055,
+      "firstBuildEndMs": 126,
+      "firstEncodeMs": 475,
+      "processingFps": 133.36,
+      "output": {
+        "codec_name": "hevc",
+        "width": 2562,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "18 kernels, 64 ch, depth-to-space 4",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 4,
+        "gpuMaxPercent": 95,
+        "memoryMaxMiB": 3503,
+        "gpuMeanPercent": 50.75
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-4070-esrgan-anime-480-2160",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "model": "4x_realesr-animevideov3_fp16",
+      "source": {
+        "width": 854,
+        "height": 480,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 2160,
+      "nativeScale": 4,
+      "code": 0,
+      "wallMs": 1182,
+      "firstBuildEndMs": 128,
+      "firstEncodeMs": 521,
+      "processingFps": 117.43,
+      "output": {
+        "codec_name": "hevc",
+        "width": 3842,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "18 kernels, 64 ch, depth-to-space 4",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 6,
+        "gpuMaxPercent": 95,
+        "memoryMaxMiB": 3933,
+        "gpuMeanPercent": 30.666666666666668
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-4070-esrgan-anime-576-1440",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "model": "4x_realesr-animevideov3_fp16",
+      "source": {
+        "width": 1024,
+        "height": 576,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 1440,
+      "nativeScale": 4,
+      "code": 0,
+      "wallMs": 1367,
+      "firstBuildEndMs": 127,
+      "firstEncodeMs": 582,
+      "processingFps": 97.42,
+      "output": {
+        "codec_name": "hevc",
+        "width": 2560,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "18 kernels, 64 ch, depth-to-space 4",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 5,
+        "gpuMaxPercent": 96,
+        "memoryMaxMiB": 3703,
+        "gpuMeanPercent": 51.4
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-4070-esrgan-anime-576-2160",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "model": "4x_realesr-animevideov3_fp16",
+      "source": {
+        "width": 1024,
+        "height": 576,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 2160,
+      "nativeScale": 4,
+      "code": 0,
+      "wallMs": 1456,
+      "firstBuildEndMs": 127,
+      "firstEncodeMs": 626,
+      "processingFps": 90.43,
+      "output": {
+        "codec_name": "hevc",
+        "width": 3840,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "18 kernels, 64 ch, depth-to-space 4",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 6,
+        "gpuMaxPercent": 97,
+        "memoryMaxMiB": 4213,
+        "gpuMeanPercent": 56.666666666666664
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-4070-esrgan-anime-720-1440",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "model": "4x_realesr-animevideov3_fp16",
+      "source": {
+        "width": 1280,
+        "height": 720,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 1440,
+      "nativeScale": 4,
+      "code": 0,
+      "wallMs": 1983,
+      "firstBuildEndMs": 142,
+      "firstEncodeMs": 854,
+      "processingFps": 64.41,
+      "output": {
+        "codec_name": "hevc",
+        "width": 2560,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "18 kernels, 64 ch, depth-to-space 4",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 7,
+        "gpuMaxPercent": 98,
+        "memoryMaxMiB": 4301,
+        "gpuMeanPercent": 64.28571428571429
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-4070-esrgan-anime-720-2160",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "model": "4x_realesr-animevideov3_fp16",
+      "source": {
+        "width": 1280,
+        "height": 720,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 2160,
+      "nativeScale": 4,
+      "code": 0,
+      "wallMs": 2002,
+      "firstBuildEndMs": 142,
+      "firstEncodeMs": 831,
+      "processingFps": 61.18,
+      "output": {
+        "codec_name": "hevc",
+        "width": 3840,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "18 kernels, 64 ch, depth-to-space 4",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 8,
+        "gpuMaxPercent": 98,
+        "memoryMaxMiB": 4819,
+        "gpuMeanPercent": 54.25
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-4070-esrgan-anime-1080-1440",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "model": "4x_realesr-animevideov3_fp16",
+      "source": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 1440,
+      "nativeScale": 4,
+      "code": 0,
+      "wallMs": 3817,
+      "firstBuildEndMs": 134,
+      "firstEncodeMs": 1504,
+      "processingFps": 29.04,
+      "output": {
+        "codec_name": "hevc",
+        "width": 2560,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "18 kernels, 64 ch, depth-to-space 4",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 12,
+        "gpuMaxPercent": 99,
+        "memoryMaxMiB": 6227,
+        "gpuMeanPercent": 86.08333333333333
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-4070-esrgan-anime-1080-2160",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "model": "4x_realesr-animevideov3_fp16",
+      "source": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 2160,
+      "nativeScale": 4,
+      "code": 0,
+      "wallMs": 3929,
+      "firstBuildEndMs": 130,
+      "firstEncodeMs": 1537,
+      "processingFps": 28.32,
+      "output": {
+        "codec_name": "hevc",
+        "width": 3840,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "18 kernels, 64 ch, depth-to-space 4",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 14,
+        "gpuMaxPercent": 99,
+        "memoryMaxMiB": 6770,
+        "gpuMeanPercent": 71.64285714285714
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-4070-esrgan-general-240-1440",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "model": "4x_realesr-general-x4v3_fp16",
+      "source": {
+        "width": 426,
+        "height": 240,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 1440,
+      "nativeScale": 4,
+      "code": 0,
+      "wallMs": 789,
+      "firstBuildEndMs": 135,
+      "firstEncodeMs": 361,
+      "processingFps": 229.63,
+      "output": {
+        "codec_name": "hevc",
+        "width": 2556,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "34 kernels, 64 ch, depth-to-space 4",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 3,
+        "gpuMaxPercent": 89,
+        "memoryMaxMiB": 2926,
+        "gpuMeanPercent": 35.666666666666664
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-4070-esrgan-general-240-2160",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "model": "4x_realesr-general-x4v3_fp16",
+      "source": {
+        "width": 426,
+        "height": 240,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 2160,
+      "nativeScale": 4,
+      "code": 0,
+      "wallMs": 1055,
+      "firstBuildEndMs": 138,
+      "firstEncodeMs": 461,
+      "processingFps": 138.03,
+      "output": {
+        "codec_name": "hevc",
+        "width": 3834,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "34 kernels, 64 ch, depth-to-space 4",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 6,
+        "gpuMaxPercent": 59,
+        "memoryMaxMiB": 3415,
+        "gpuMeanPercent": 24.666666666666668
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-4070-esrgan-general-360-1440",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "model": "4x_realesr-general-x4v3_fp16",
+      "source": {
+        "width": 640,
+        "height": 360,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 1440,
+      "nativeScale": 4,
+      "code": 0,
+      "wallMs": 1183,
+      "firstBuildEndMs": 140,
+      "firstEncodeMs": 509,
+      "processingFps": 123.97,
+      "output": {
+        "codec_name": "hevc",
+        "width": 2560,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "34 kernels, 64 ch, depth-to-space 4",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 5,
+        "gpuMaxPercent": 96,
+        "memoryMaxMiB": 3108,
+        "gpuMeanPercent": 48.2
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-4070-esrgan-general-360-2160",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "model": "4x_realesr-general-x4v3_fp16",
+      "source": {
+        "width": 640,
+        "height": 360,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 2160,
+      "nativeScale": 4,
+      "code": 0,
+      "wallMs": 1200,
+      "firstBuildEndMs": 130,
+      "firstEncodeMs": 527,
+      "processingFps": 115.21,
+      "output": {
+        "codec_name": "hevc",
+        "width": 3840,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "34 kernels, 64 ch, depth-to-space 4",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 5,
+        "gpuMaxPercent": 95,
+        "memoryMaxMiB": 3605,
+        "gpuMeanPercent": 47.2
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-4070-esrgan-general-480-1440",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "model": "4x_realesr-general-x4v3_fp16",
+      "source": {
+        "width": 854,
+        "height": 480,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 1440,
+      "nativeScale": 4,
+      "code": 0,
+      "wallMs": 1646,
+      "firstBuildEndMs": 128,
+      "firstEncodeMs": 674,
+      "processingFps": 76.24,
+      "output": {
+        "codec_name": "hevc",
+        "width": 2562,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "34 kernels, 64 ch, depth-to-space 4",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 6,
+        "gpuMaxPercent": 97,
+        "memoryMaxMiB": 3509,
+        "gpuMeanPercent": 57.833333333333336
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-4070-esrgan-general-480-2160",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "model": "4x_realesr-general-x4v3_fp16",
+      "source": {
+        "width": 854,
+        "height": 480,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 2160,
+      "nativeScale": 4,
+      "code": 0,
+      "wallMs": 1785,
+      "firstBuildEndMs": 132,
+      "firstEncodeMs": 725,
+      "processingFps": 71.7,
+      "output": {
+        "codec_name": "hevc",
+        "width": 3842,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "34 kernels, 64 ch, depth-to-space 4",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 7,
+        "gpuMaxPercent": 97,
+        "memoryMaxMiB": 3939,
+        "gpuMeanPercent": 48.285714285714285
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-4070-esrgan-general-576-1440",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "model": "4x_realesr-general-x4v3_fp16",
+      "source": {
+        "width": 1024,
+        "height": 576,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 1440,
+      "nativeScale": 4,
+      "code": 0,
+      "wallMs": 2171,
+      "firstBuildEndMs": 132,
+      "firstEncodeMs": 863,
+      "processingFps": 54.99,
+      "output": {
+        "codec_name": "hevc",
+        "width": 2560,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "34 kernels, 64 ch, depth-to-space 4",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 8,
+        "gpuMaxPercent": 98,
+        "memoryMaxMiB": 3707,
+        "gpuMeanPercent": 54.375
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-4070-esrgan-general-576-2160",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "model": "4x_realesr-general-x4v3_fp16",
+      "source": {
+        "width": 1024,
+        "height": 576,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 2160,
+      "nativeScale": 4,
+      "code": 0,
+      "wallMs": 2238,
+      "firstBuildEndMs": 130,
+      "firstEncodeMs": 894,
+      "processingFps": 52.71,
+      "output": {
+        "codec_name": "hevc",
+        "width": 3840,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "34 kernels, 64 ch, depth-to-space 4",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 8,
+        "gpuMaxPercent": 98,
+        "memoryMaxMiB": 4217,
+        "gpuMeanPercent": 70.375
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-4070-esrgan-general-720-1440",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "model": "4x_realesr-general-x4v3_fp16",
+      "source": {
+        "width": 1280,
+        "height": 720,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 1440,
+      "nativeScale": 4,
+      "code": 0,
+      "wallMs": 3139,
+      "firstBuildEndMs": 141,
+      "firstEncodeMs": 1231,
+      "processingFps": 35.7,
+      "output": {
+        "codec_name": "hevc",
+        "width": 2560,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "34 kernels, 64 ch, depth-to-space 4",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 10,
+        "gpuMaxPercent": 99,
+        "memoryMaxMiB": 4301,
+        "gpuMeanPercent": 73.7
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-4070-esrgan-general-720-2160",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "model": "4x_realesr-general-x4v3_fp16",
+      "source": {
+        "width": 1280,
+        "height": 720,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 2160,
+      "nativeScale": 4,
+      "code": 0,
+      "wallMs": 3265,
+      "firstBuildEndMs": 141,
+      "firstEncodeMs": 1274,
+      "processingFps": 34.6,
+      "output": {
+        "codec_name": "hevc",
+        "width": 3840,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "34 kernels, 64 ch, depth-to-space 4",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 12,
+        "gpuMaxPercent": 99,
+        "memoryMaxMiB": 4819,
+        "gpuMeanPercent": 64.91666666666667
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-4070-esrgan-general-1080-1440",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "model": "4x_realesr-general-x4v3_fp16",
+      "source": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 1440,
+      "nativeScale": 4,
+      "code": 0,
+      "wallMs": 6641,
+      "firstBuildEndMs": 138,
+      "firstEncodeMs": 2515,
+      "processingFps": 15.95,
+      "output": {
+        "codec_name": "hevc",
+        "width": 2560,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "34 kernels, 64 ch, depth-to-space 4",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 19,
+        "gpuMaxPercent": 100,
+        "memoryMaxMiB": 6225,
+        "gpuMeanPercent": 90.26315789473684
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-4070-esrgan-general-1080-2160",
+      "gpu": "RTX 4070",
+      "deviceId": "9223372036854777856",
+      "backend": "cuda",
+      "model": "4x_realesr-general-x4v3_fp16",
+      "source": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 2160,
+      "nativeScale": 4,
+      "code": 0,
+      "wallMs": 6786,
+      "firstBuildEndMs": 139,
+      "firstEncodeMs": 2566,
+      "processingFps": 15.65,
+      "output": {
+        "codec_name": "hevc",
+        "width": 3840,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "34 kernels, 64 ch, depth-to-space 4",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 21,
+        "gpuMaxPercent": 100,
+        "memoryMaxMiB": 6763,
+        "gpuMeanPercent": 82.23809523809524
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-3050-performance-240-1440",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "model": "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16",
+      "source": {
+        "width": 426,
+        "height": 240,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 1440,
+      "nativeScale": 2,
+      "code": 0,
+      "wallMs": 776,
+      "firstBuildEndMs": 142,
+      "firstEncodeMs": 381,
+      "processingFps": 213.52,
+      "output": {
+        "codec_name": "hevc",
+        "width": 2556,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "17 kernels, 48 ch, pixel-unshuffle 2, depth-to-space 4, fused gate and projection",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 4,
+        "gpuMaxPercent": 55,
+        "memoryMaxMiB": 554,
+        "gpuMeanPercent": 22
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-3050-performance-240-2160",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "model": "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16",
+      "source": {
+        "width": 426,
+        "height": 240,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 2160,
+      "nativeScale": 2,
+      "code": 0,
+      "wallMs": 1258,
+      "firstBuildEndMs": 120,
+      "firstEncodeMs": 497,
+      "processingFps": 104.79,
+      "output": {
+        "codec_name": "hevc",
+        "width": 3834,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "17 kernels, 48 ch, pixel-unshuffle 2, depth-to-space 4, fused gate and projection",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 6,
+        "gpuMaxPercent": 44,
+        "memoryMaxMiB": 1036,
+        "gpuMeanPercent": 16.166666666666668
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-3050-performance-360-1440",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "model": "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16",
+      "source": {
+        "width": 640,
+        "height": 360,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 1440,
+      "nativeScale": 2,
+      "code": 0,
+      "wallMs": 747,
+      "firstBuildEndMs": 116,
+      "firstEncodeMs": 354,
+      "processingFps": 217.64,
+      "output": {
+        "codec_name": "hevc",
+        "width": 2560,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "17 kernels, 48 ch, pixel-unshuffle 2, depth-to-space 4, fused gate and projection",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 3,
+        "gpuMaxPercent": 70,
+        "memoryMaxMiB": 634,
+        "gpuMeanPercent": 23.666666666666668
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-3050-performance-360-2160",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "model": "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16",
+      "source": {
+        "width": 640,
+        "height": 360,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 2160,
+      "nativeScale": 2,
+      "code": 0,
+      "wallMs": 1282,
+      "firstBuildEndMs": 126,
+      "firstEncodeMs": 518,
+      "processingFps": 103.85,
+      "output": {
+        "codec_name": "hevc",
+        "width": 3840,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "17 kernels, 48 ch, pixel-unshuffle 2, depth-to-space 4, fused gate and projection",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 7,
+        "gpuMaxPercent": 57,
+        "memoryMaxMiB": 1121,
+        "gpuMeanPercent": 21.714285714285715
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-3050-performance-480-1440",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "model": "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16",
+      "source": {
+        "width": 854,
+        "height": 480,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 1440,
+      "nativeScale": 2,
+      "code": 0,
+      "wallMs": 964,
+      "firstBuildEndMs": 130,
+      "firstEncodeMs": 432,
+      "processingFps": 158.36,
+      "output": {
+        "codec_name": "hevc",
+        "width": 2562,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "17 kernels, 48 ch, pixel-unshuffle 2, depth-to-space 4, fused gate and projection",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 4,
+        "gpuMaxPercent": 92,
+        "memoryMaxMiB": 877,
+        "gpuMeanPercent": 46
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-3050-performance-480-2160",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "model": "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16",
+      "source": {
+        "width": 854,
+        "height": 480,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 2160,
+      "nativeScale": 2,
+      "code": 0,
+      "wallMs": 1314,
+      "firstBuildEndMs": 128,
+      "firstEncodeMs": 540,
+      "processingFps": 101.15,
+      "output": {
+        "codec_name": "hevc",
+        "width": 3842,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "17 kernels, 48 ch, pixel-unshuffle 2, depth-to-space 4, fused gate and projection",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 6,
+        "gpuMaxPercent": 75,
+        "memoryMaxMiB": 1294,
+        "gpuMeanPercent": 31.5
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-3050-performance-576-1440",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "model": "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16",
+      "source": {
+        "width": 1024,
+        "height": 576,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 1440,
+      "nativeScale": 2,
+      "code": 0,
+      "wallMs": 1077,
+      "firstBuildEndMs": 124,
+      "firstEncodeMs": 484,
+      "processingFps": 129.49,
+      "output": {
+        "codec_name": "hevc",
+        "width": 2560,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "17 kernels, 48 ch, pixel-unshuffle 2, depth-to-space 4, fused gate and projection",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 4,
+        "gpuMaxPercent": 95,
+        "memoryMaxMiB": 818,
+        "gpuMeanPercent": 36.25
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-3050-performance-576-2160",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "model": "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16",
+      "source": {
+        "width": 1024,
+        "height": 576,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 2160,
+      "nativeScale": 2,
+      "code": 0,
+      "wallMs": 1318,
+      "firstBuildEndMs": 122,
+      "firstEncodeMs": 559,
+      "processingFps": 100.89,
+      "output": {
+        "codec_name": "hevc",
+        "width": 3840,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "17 kernels, 48 ch, pixel-unshuffle 2, depth-to-space 4, fused gate and projection",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 7,
+        "gpuMaxPercent": 95,
+        "memoryMaxMiB": 1312,
+        "gpuMeanPercent": 38.42857142857143
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-3050-performance-720-1440",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "model": "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16",
+      "source": {
+        "width": 1280,
+        "height": 720,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 1440,
+      "nativeScale": 2,
+      "code": 0,
+      "wallMs": 1364,
+      "firstBuildEndMs": 130,
+      "firstEncodeMs": 590,
+      "processingFps": 96.42,
+      "output": {
+        "codec_name": "hevc",
+        "width": 2560,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "17 kernels, 48 ch, pixel-unshuffle 2, depth-to-space 4, fused gate and projection",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 5,
+        "gpuMaxPercent": 95,
+        "memoryMaxMiB": 1005,
+        "gpuMeanPercent": 52.8
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-3050-performance-720-2160",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "model": "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16",
+      "source": {
+        "width": 1280,
+        "height": 720,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 2160,
+      "nativeScale": 2,
+      "code": 0,
+      "wallMs": 1597,
+      "firstBuildEndMs": 123,
+      "firstEncodeMs": 655,
+      "processingFps": 80.28,
+      "output": {
+        "codec_name": "hevc",
+        "width": 3840,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "17 kernels, 48 ch, pixel-unshuffle 2, depth-to-space 4, fused gate and projection",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 6,
+        "gpuMaxPercent": 96,
+        "memoryMaxMiB": 1502,
+        "gpuMeanPercent": 54.666666666666664
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-3050-performance-1080-1440",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "model": "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16",
+      "source": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 1440,
+      "nativeScale": 2,
+      "code": 0,
+      "wallMs": 2245,
+      "firstBuildEndMs": 129,
+      "firstEncodeMs": 925,
+      "processingFps": 52.41,
+      "output": {
+        "codec_name": "hevc",
+        "width": 2560,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "17 kernels, 48 ch, pixel-unshuffle 2, depth-to-space 4, fused gate and projection",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 8,
+        "gpuMaxPercent": 98,
+        "memoryMaxMiB": 1664,
+        "gpuMeanPercent": 65.625
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-3050-performance-1080-2160",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "model": "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16",
+      "source": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 2160,
+      "nativeScale": 2,
+      "code": 0,
+      "wallMs": 2442,
+      "firstBuildEndMs": 120,
+      "firstEncodeMs": 978,
+      "processingFps": 47.9,
+      "output": {
+        "codec_name": "hevc",
+        "width": 3840,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "17 kernels, 48 ch, pixel-unshuffle 2, depth-to-space 4, fused gate and projection",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 9,
+        "gpuMaxPercent": 98,
+        "memoryMaxMiB": 2172,
+        "gpuMeanPercent": 59.666666666666664
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-3050-balanced-240-1440",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "model": "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16",
+      "source": {
+        "width": 426,
+        "height": 240,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 1440,
+      "nativeScale": 2,
+      "code": 0,
+      "wallMs": 778,
+      "firstBuildEndMs": 134,
+      "firstEncodeMs": 379,
+      "processingFps": 215.88,
+      "output": {
+        "codec_name": "hevc",
+        "width": 2556,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "26 kernels, 64 ch, pixel-unshuffle 2, depth-to-space 4, fused gate and projection",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 4,
+        "gpuMaxPercent": 74,
+        "memoryMaxMiB": 558,
+        "gpuMeanPercent": 24
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-3050-balanced-240-2160",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "model": "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16",
+      "source": {
+        "width": 426,
+        "height": 240,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 2160,
+      "nativeScale": 2,
+      "code": 0,
+      "wallMs": 1296,
+      "firstBuildEndMs": 137,
+      "firstEncodeMs": 537,
+      "processingFps": 103.37,
+      "output": {
+        "codec_name": "hevc",
+        "width": 3834,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "26 kernels, 64 ch, pixel-unshuffle 2, depth-to-space 4, fused gate and projection",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 6,
+        "gpuMaxPercent": 59,
+        "memoryMaxMiB": 1040,
+        "gpuMeanPercent": 30
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-3050-balanced-360-1440",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "model": "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16",
+      "source": {
+        "width": 640,
+        "height": 360,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 1440,
+      "nativeScale": 2,
+      "code": 0,
+      "wallMs": 1035,
+      "firstBuildEndMs": 126,
+      "firstEncodeMs": 471,
+      "processingFps": 136.13,
+      "output": {
+        "codec_name": "hevc",
+        "width": 2560,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "26 kernels, 64 ch, pixel-unshuffle 2, depth-to-space 4, fused gate and projection",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 5,
+        "gpuMaxPercent": 94,
+        "memoryMaxMiB": 654,
+        "gpuMeanPercent": 34.4
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-3050-balanced-360-2160",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "model": "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16",
+      "source": {
+        "width": 640,
+        "height": 360,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 2160,
+      "nativeScale": 2,
+      "code": 0,
+      "wallMs": 1326,
+      "firstBuildEndMs": 126,
+      "firstEncodeMs": 552,
+      "processingFps": 101.29,
+      "output": {
+        "codec_name": "hevc",
+        "width": 3840,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "26 kernels, 64 ch, pixel-unshuffle 2, depth-to-space 4, fused gate and projection",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 6,
+        "gpuMaxPercent": 93,
+        "memoryMaxMiB": 1141,
+        "gpuMeanPercent": 30.333333333333332
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-3050-balanced-480-1440",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "model": "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16",
+      "source": {
+        "width": 854,
+        "height": 480,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 1440,
+      "nativeScale": 2,
+      "code": 0,
+      "wallMs": 1471,
+      "firstBuildEndMs": 134,
+      "firstEncodeMs": 633,
+      "processingFps": 86.04,
+      "output": {
+        "codec_name": "hevc",
+        "width": 2562,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "26 kernels, 64 ch, pixel-unshuffle 2, depth-to-space 4, fused gate and projection",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 6,
+        "gpuMaxPercent": 96,
+        "memoryMaxMiB": 913,
+        "gpuMeanPercent": 40.166666666666664
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-3050-balanced-480-2160",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "model": "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16",
+      "source": {
+        "width": 854,
+        "height": 480,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 2160,
+      "nativeScale": 2,
+      "code": 0,
+      "wallMs": 1688,
+      "firstBuildEndMs": 127,
+      "firstEncodeMs": 693,
+      "processingFps": 73.59,
+      "output": {
+        "codec_name": "hevc",
+        "width": 3842,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "26 kernels, 64 ch, pixel-unshuffle 2, depth-to-space 4, fused gate and projection",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 7,
+        "gpuMaxPercent": 97,
+        "memoryMaxMiB": 1330,
+        "gpuMeanPercent": 58.285714285714285
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-3050-balanced-576-1440",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "model": "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16",
+      "source": {
+        "width": 1024,
+        "height": 576,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 1440,
+      "nativeScale": 2,
+      "code": 0,
+      "wallMs": 1859,
+      "firstBuildEndMs": 151,
+      "firstEncodeMs": 783,
+      "processingFps": 65.38,
+      "output": {
+        "codec_name": "hevc",
+        "width": 2560,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "26 kernels, 64 ch, pixel-unshuffle 2, depth-to-space 4, fused gate and projection",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 6,
+        "gpuMaxPercent": 98,
+        "memoryMaxMiB": 858,
+        "gpuMeanPercent": 57.5
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-3050-balanced-576-2160",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "model": "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16",
+      "source": {
+        "width": 1024,
+        "height": 576,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 2160,
+      "nativeScale": 2,
+      "code": 0,
+      "wallMs": 2079,
+      "firstBuildEndMs": 137,
+      "firstEncodeMs": 847,
+      "processingFps": 57.59,
+      "output": {
+        "codec_name": "hevc",
+        "width": 3840,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "26 kernels, 64 ch, pixel-unshuffle 2, depth-to-space 4, fused gate and projection",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 9,
+        "gpuMaxPercent": 98,
+        "memoryMaxMiB": 1352,
+        "gpuMeanPercent": 50.666666666666664
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-3050-balanced-720-1440",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "model": "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16",
+      "source": {
+        "width": 1280,
+        "height": 720,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 1440,
+      "nativeScale": 2,
+      "code": 0,
+      "wallMs": 2597,
+      "firstBuildEndMs": 127,
+      "firstEncodeMs": 1039,
+      "processingFps": 44.08,
+      "output": {
+        "codec_name": "hevc",
+        "width": 2560,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "26 kernels, 64 ch, pixel-unshuffle 2, depth-to-space 4, fused gate and projection",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 8,
+        "gpuMaxPercent": 98,
+        "memoryMaxMiB": 1075,
+        "gpuMeanPercent": 73.375
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-3050-balanced-720-2160",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "model": "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16",
+      "source": {
+        "width": 1280,
+        "height": 720,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 2160,
+      "nativeScale": 2,
+      "code": 0,
+      "wallMs": 2845,
+      "firstBuildEndMs": 144,
+      "firstEncodeMs": 1123,
+      "processingFps": 40.46,
+      "output": {
+        "codec_name": "hevc",
+        "width": 3840,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "26 kernels, 64 ch, pixel-unshuffle 2, depth-to-space 4, fused gate and projection",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 11,
+        "gpuMaxPercent": 98,
+        "memoryMaxMiB": 1572,
+        "gpuMeanPercent": 59.72727272727273
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-3050-balanced-1080-1440",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "model": "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16",
+      "source": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 1440,
+      "nativeScale": 2,
+      "code": 0,
+      "wallMs": 5200,
+      "firstBuildEndMs": 164,
+      "firstEncodeMs": 2017,
+      "processingFps": 20.82,
+      "output": {
+        "codec_name": "hevc",
+        "width": 2560,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "26 kernels, 64 ch, pixel-unshuffle 2, depth-to-space 4, fused gate and projection",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 15,
+        "gpuMaxPercent": 100,
+        "memoryMaxMiB": 1810,
+        "gpuMeanPercent": 89.13333333333334
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-3050-balanced-1080-2160",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "model": "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16",
+      "source": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 2160,
+      "nativeScale": 2,
+      "code": 0,
+      "wallMs": 5357,
+      "firstBuildEndMs": 129,
+      "firstEncodeMs": 2052,
+      "processingFps": 20.03,
+      "output": {
+        "codec_name": "hevc",
+        "width": 3840,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "26 kernels, 64 ch, pixel-unshuffle 2, depth-to-space 4, fused gate and projection",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 17,
+        "gpuMaxPercent": 99,
+        "memoryMaxMiB": 2318,
+        "gpuMeanPercent": 83.41176470588235
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-3050-esrgan-anime-240-1440",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "model": "4x_realesr-animevideov3_fp16",
+      "source": {
+        "width": 426,
+        "height": 240,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 1440,
+      "nativeScale": 4,
+      "code": 0,
+      "wallMs": 1191,
+      "firstBuildEndMs": 146,
+      "firstEncodeMs": 538,
+      "processingFps": 116.26,
+      "output": {
+        "codec_name": "hevc",
+        "width": 2556,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "18 kernels, 64 ch, depth-to-space 4",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 5,
+        "gpuMaxPercent": 95,
+        "memoryMaxMiB": 746,
+        "gpuMeanPercent": 47
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-3050-esrgan-anime-240-2160",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "model": "4x_realesr-animevideov3_fp16",
+      "source": {
+        "width": 426,
+        "height": 240,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 2160,
+      "nativeScale": 4,
+      "code": 0,
+      "wallMs": 1387,
+      "firstBuildEndMs": 118,
+      "firstEncodeMs": 591,
+      "processingFps": 94.9,
+      "output": {
+        "codec_name": "hevc",
+        "width": 3834,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "18 kernels, 64 ch, depth-to-space 4",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 7,
+        "gpuMaxPercent": 96,
+        "memoryMaxMiB": 1236,
+        "gpuMeanPercent": 35.714285714285715
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-3050-esrgan-anime-360-1440",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "model": "4x_realesr-animevideov3_fp16",
+      "source": {
+        "width": 640,
+        "height": 360,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 1440,
+      "nativeScale": 4,
+      "code": 0,
+      "wallMs": 1927,
+      "firstBuildEndMs": 121,
+      "firstEncodeMs": 792,
+      "processingFps": 61.65,
+      "output": {
+        "codec_name": "hevc",
+        "width": 2560,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "18 kernels, 64 ch, depth-to-space 4",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 7,
+        "gpuMaxPercent": 98,
+        "memoryMaxMiB": 926,
+        "gpuMeanPercent": 60.42857142857143
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-3050-esrgan-anime-360-2160",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "model": "4x_realesr-animevideov3_fp16",
+      "source": {
+        "width": 640,
+        "height": 360,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 2160,
+      "nativeScale": 4,
+      "code": 0,
+      "wallMs": 2171,
+      "firstBuildEndMs": 124,
+      "firstEncodeMs": 870,
+      "processingFps": 54.58,
+      "output": {
+        "codec_name": "hevc",
+        "width": 3840,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "18 kernels, 64 ch, depth-to-space 4",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 9,
+        "gpuMaxPercent": 98,
+        "memoryMaxMiB": 1423,
+        "gpuMeanPercent": 55
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-3050-esrgan-anime-480-1440",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "model": "4x_realesr-animevideov3_fp16",
+      "source": {
+        "width": 854,
+        "height": 480,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 1440,
+      "nativeScale": 4,
+      "code": 0,
+      "wallMs": 3057,
+      "firstBuildEndMs": 121,
+      "firstEncodeMs": 1209,
+      "processingFps": 36.43,
+      "output": {
+        "codec_name": "hevc",
+        "width": 2562,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "18 kernels, 64 ch, depth-to-space 4",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 10,
+        "gpuMaxPercent": 99,
+        "memoryMaxMiB": 1327,
+        "gpuMeanPercent": 81.6
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-3050-esrgan-anime-480-2160",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "model": "4x_realesr-animevideov3_fp16",
+      "source": {
+        "width": 854,
+        "height": 480,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 2160,
+      "nativeScale": 4,
+      "code": 0,
+      "wallMs": 3286,
+      "firstBuildEndMs": 123,
+      "firstEncodeMs": 1279,
+      "processingFps": 34.13,
+      "output": {
+        "codec_name": "hevc",
+        "width": 3842,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "18 kernels, 64 ch, depth-to-space 4",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 11,
+        "gpuMaxPercent": 99,
+        "memoryMaxMiB": 1758,
+        "gpuMeanPercent": 64.27272727272727
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-3050-esrgan-anime-576-1440",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "model": "4x_realesr-animevideov3_fp16",
+      "source": {
+        "width": 1024,
+        "height": 576,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 1440,
+      "nativeScale": 4,
+      "code": 0,
+      "wallMs": 4160,
+      "firstBuildEndMs": 133,
+      "firstEncodeMs": 1619,
+      "processingFps": 26.09,
+      "output": {
+        "codec_name": "hevc",
+        "width": 2560,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "18 kernels, 64 ch, depth-to-space 4",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 13,
+        "gpuMaxPercent": 99,
+        "memoryMaxMiB": 1528,
+        "gpuMeanPercent": 79.38461538461539
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-3050-esrgan-anime-576-2160",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "model": "4x_realesr-animevideov3_fp16",
+      "source": {
+        "width": 1024,
+        "height": 576,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 2160,
+      "nativeScale": 4,
+      "code": 0,
+      "wallMs": 4427,
+      "firstBuildEndMs": 138,
+      "firstEncodeMs": 1712,
+      "processingFps": 24.66,
+      "output": {
+        "codec_name": "hevc",
+        "width": 3840,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "18 kernels, 64 ch, depth-to-space 4",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 15,
+        "gpuMaxPercent": 99,
+        "memoryMaxMiB": 2038,
+        "gpuMeanPercent": 73.4
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-3050-esrgan-anime-720-1440",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "model": "4x_realesr-animevideov3_fp16",
+      "source": {
+        "width": 1280,
+        "height": 720,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 1440,
+      "nativeScale": 4,
+      "code": 0,
+      "wallMs": 6184,
+      "firstBuildEndMs": 124,
+      "firstEncodeMs": 2355,
+      "processingFps": 17.13,
+      "output": {
+        "codec_name": "hevc",
+        "width": 2560,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "18 kernels, 64 ch, depth-to-space 4",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 18,
+        "gpuMaxPercent": 100,
+        "memoryMaxMiB": 2125,
+        "gpuMeanPercent": 86.05555555555556
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-3050-esrgan-anime-720-2160",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "model": "4x_realesr-animevideov3_fp16",
+      "source": {
+        "width": 1280,
+        "height": 720,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 2160,
+      "nativeScale": 4,
+      "code": 0,
+      "wallMs": 6420,
+      "firstBuildEndMs": 133,
+      "firstEncodeMs": 2435,
+      "processingFps": 16.52,
+      "output": {
+        "codec_name": "hevc",
+        "width": 3840,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "18 kernels, 64 ch, depth-to-space 4",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 20,
+        "gpuMaxPercent": 100,
+        "memoryMaxMiB": 2644,
+        "gpuMeanPercent": 83.55
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-3050-esrgan-anime-1080-1440",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "model": "4x_realesr-animevideov3_fp16",
+      "source": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 1440,
+      "nativeScale": 4,
+      "code": 0,
+      "wallMs": 13339,
+      "firstBuildEndMs": 131,
+      "firstEncodeMs": 4983,
+      "processingFps": 7.73,
+      "output": {
+        "codec_name": "hevc",
+        "width": 2560,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "18 kernels, 64 ch, depth-to-space 4",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 39,
+        "gpuMaxPercent": 100,
+        "memoryMaxMiB": 4050,
+        "gpuMeanPercent": 91
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-3050-esrgan-anime-1080-2160",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "model": "4x_realesr-animevideov3_fp16",
+      "source": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 2160,
+      "nativeScale": 4,
+      "code": 0,
+      "wallMs": 13555,
+      "firstBuildEndMs": 133,
+      "firstEncodeMs": 5069,
+      "processingFps": 7.63,
+      "output": {
+        "codec_name": "hevc",
+        "width": 3840,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "18 kernels, 64 ch, depth-to-space 4",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 40,
+        "gpuMaxPercent": 100,
+        "memoryMaxMiB": 4588,
+        "gpuMeanPercent": 90.475
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-3050-esrgan-general-240-1440",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "model": "4x_realesr-general-x4v3_fp16",
+      "source": {
+        "width": 426,
+        "height": 240,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 1440,
+      "nativeScale": 4,
+      "code": 0,
+      "wallMs": 1711,
+      "firstBuildEndMs": 138,
+      "firstEncodeMs": 724,
+      "processingFps": 71.52,
+      "output": {
+        "codec_name": "hevc",
+        "width": 2556,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "34 kernels, 64 ch, depth-to-space 4",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 6,
+        "gpuMaxPercent": 97,
+        "memoryMaxMiB": 748,
+        "gpuMeanPercent": 77.16666666666667
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-3050-esrgan-general-240-2160",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "model": "4x_realesr-general-x4v3_fp16",
+      "source": {
+        "width": 426,
+        "height": 240,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 2160,
+      "nativeScale": 4,
+      "code": 0,
+      "wallMs": 1949,
+      "firstBuildEndMs": 134,
+      "firstEncodeMs": 806,
+      "processingFps": 62.65,
+      "output": {
+        "codec_name": "hevc",
+        "width": 3834,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "34 kernels, 64 ch, depth-to-space 4",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 9,
+        "gpuMaxPercent": 98,
+        "memoryMaxMiB": 1238,
+        "gpuMeanPercent": 46.44444444444444
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-3050-esrgan-general-360-1440",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "model": "4x_realesr-general-x4v3_fp16",
+      "source": {
+        "width": 640,
+        "height": 360,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 1440,
+      "nativeScale": 4,
+      "code": 0,
+      "wallMs": 3146,
+      "firstBuildEndMs": 139,
+      "firstEncodeMs": 1245,
+      "processingFps": 35.4,
+      "output": {
+        "codec_name": "hevc",
+        "width": 2560,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "34 kernels, 64 ch, depth-to-space 4",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 10,
+        "gpuMaxPercent": 99,
+        "memoryMaxMiB": 928,
+        "gpuMeanPercent": 76.6
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-3050-esrgan-general-360-2160",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "model": "4x_realesr-general-x4v3_fp16",
+      "source": {
+        "width": 640,
+        "height": 360,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 2160,
+      "nativeScale": 4,
+      "code": 0,
+      "wallMs": 3372,
+      "firstBuildEndMs": 137,
+      "firstEncodeMs": 1316,
+      "processingFps": 33,
+      "output": {
+        "codec_name": "hevc",
+        "width": 3840,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "34 kernels, 64 ch, depth-to-space 4",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 12,
+        "gpuMaxPercent": 99,
+        "memoryMaxMiB": 1425,
+        "gpuMeanPercent": 70.08333333333333
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-3050-esrgan-general-480-1440",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "model": "4x_realesr-general-x4v3_fp16",
+      "source": {
+        "width": 854,
+        "height": 480,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 1440,
+      "nativeScale": 4,
+      "code": 0,
+      "wallMs": 5212,
+      "firstBuildEndMs": 135,
+      "firstEncodeMs": 1998,
+      "processingFps": 20.49,
+      "output": {
+        "codec_name": "hevc",
+        "width": 2562,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "34 kernels, 64 ch, depth-to-space 4",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 16,
+        "gpuMaxPercent": 99,
+        "memoryMaxMiB": 1329,
+        "gpuMeanPercent": 86.5
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-3050-esrgan-general-480-2160",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "model": "4x_realesr-general-x4v3_fp16",
+      "source": {
+        "width": 854,
+        "height": 480,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 2160,
+      "nativeScale": 4,
+      "code": 0,
+      "wallMs": 5483,
+      "firstBuildEndMs": 139,
+      "firstEncodeMs": 2115,
+      "processingFps": 19.72,
+      "output": {
+        "codec_name": "hevc",
+        "width": 3842,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "34 kernels, 64 ch, depth-to-space 4",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 18,
+        "gpuMaxPercent": 99,
+        "memoryMaxMiB": 1760,
+        "gpuMeanPercent": 77.5
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-3050-esrgan-general-576-1440",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "model": "4x_realesr-general-x4v3_fp16",
+      "source": {
+        "width": 1024,
+        "height": 576,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 1440,
+      "nativeScale": 4,
+      "code": 0,
+      "wallMs": 7220,
+      "firstBuildEndMs": 136,
+      "firstEncodeMs": 2736,
+      "processingFps": 14.52,
+      "output": {
+        "codec_name": "hevc",
+        "width": 2560,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "34 kernels, 64 ch, depth-to-space 4",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 22,
+        "gpuMaxPercent": 100,
+        "memoryMaxMiB": 1528,
+        "gpuMeanPercent": 87.95454545454545
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-3050-esrgan-general-576-2160",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "model": "4x_realesr-general-x4v3_fp16",
+      "source": {
+        "width": 1024,
+        "height": 576,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 2160,
+      "nativeScale": 4,
+      "code": 0,
+      "wallMs": 7478,
+      "firstBuildEndMs": 130,
+      "firstEncodeMs": 2810,
+      "processingFps": 14.06,
+      "output": {
+        "codec_name": "hevc",
+        "width": 3840,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "34 kernels, 64 ch, depth-to-space 4",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 23,
+        "gpuMaxPercent": 100,
+        "memoryMaxMiB": 2038,
+        "gpuMeanPercent": 86.08695652173913
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-3050-esrgan-general-720-1440",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "model": "4x_realesr-general-x4v3_fp16",
+      "source": {
+        "width": 1280,
+        "height": 720,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 1440,
+      "nativeScale": 4,
+      "code": 0,
+      "wallMs": 10936,
+      "firstBuildEndMs": 135,
+      "firstEncodeMs": 4097,
+      "processingFps": 9.46,
+      "output": {
+        "codec_name": "hevc",
+        "width": 2560,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "34 kernels, 64 ch, depth-to-space 4",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 31,
+        "gpuMaxPercent": 100,
+        "memoryMaxMiB": 2125,
+        "gpuMeanPercent": 93.48387096774194
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-3050-esrgan-general-720-2160",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "model": "4x_realesr-general-x4v3_fp16",
+      "source": {
+        "width": 1280,
+        "height": 720,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 2160,
+      "nativeScale": 4,
+      "code": 0,
+      "wallMs": 11175,
+      "firstBuildEndMs": 134,
+      "firstEncodeMs": 4172,
+      "processingFps": 9.27,
+      "output": {
+        "codec_name": "hevc",
+        "width": 3840,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "34 kernels, 64 ch, depth-to-space 4",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 34,
+        "gpuMaxPercent": 100,
+        "memoryMaxMiB": 2644,
+        "gpuMeanPercent": 89.94117647058823
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-3050-esrgan-general-1080-1440",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "model": "4x_realesr-general-x4v3_fp16",
+      "source": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 1440,
+      "nativeScale": 4,
+      "code": 0,
+      "wallMs": 24105,
+      "firstBuildEndMs": 144,
+      "firstEncodeMs": 8908,
+      "processingFps": 4.22,
+      "output": {
+        "codec_name": "hevc",
+        "width": 2560,
+        "height": 1440,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "34 kernels, 64 ch, depth-to-space 4",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 68,
+        "gpuMaxPercent": 100,
+        "memoryMaxMiB": 4050,
+        "gpuMeanPercent": 97.70588235294117
+      },
+      "error": null
+    },
+    {
+      "key": "RTX-3050-esrgan-general-1080-2160",
+      "gpu": "RTX 3050",
+      "deviceId": "9223372036854777344",
+      "backend": "cuda",
+      "model": "4x_realesr-general-x4v3_fp16",
+      "source": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 24,
+        "frames": 96,
+        "codec": "h264",
+        "crf": 30
+      },
+      "targetHeight": 2160,
+      "nativeScale": 4,
+      "code": 0,
+      "wallMs": 24344,
+      "firstBuildEndMs": 144,
+      "firstEncodeMs": 8986,
+      "processingFps": 4.19,
+      "output": {
+        "codec_name": "hevc",
+        "width": 3840,
+        "height": 2160,
+        "avg_frame_rate": "24/1",
+        "nb_read_frames": "96"
+      },
+      "native": "34 kernels, 64 ch, depth-to-space 4",
+      "modelApplied": true,
+      "telemetry": {
+        "scope": "entire GPU, includes other applications",
+        "samples": 69,
+        "gpuMaxPercent": 100,
+        "memoryMaxMiB": 4588,
+        "gpuMeanPercent": 95.69565217391305
+      },
+      "error": null
+    }
+  ]
+}

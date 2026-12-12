@@ -305,8 +305,17 @@ const ANIMEJANAI = {
   },
   // Stufe -> Steckplatz in animejanai.conf und Modell.
   stufen: {
-    performance: { slot: 1, titel: "Performance", modell: "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16" },
-    balanced: { slot: 2, titel: "Balanced", modell: "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16" }
+    sharp: { slot: 6, titel: "Sharp Balanced", modell: "2x_AnimeJaNai_HD_V3.1Sharp1_Balanced_SPANF3_b8f64_unshuffle_fp16",
+      sha256: "dde763c8202cfebac5ec030ea6644f3ee339ea35bbda8a76e257405399552f0f", faktor: 2 },
+    performance: { slot: 1, titel: "Performance", modell: "2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16",
+      sha256: "7b804d87320f37b7269d6e27796046fbd975e95e2aa1f65d5557f52a36282716", faktor: 2 },
+    balanced: { slot: 2, titel: "Balanced", modell: "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16",
+      sha256: "b308e93c3dda3c4f9f968295b2b7b8d1c0583a711bca53a08d51134d9d1cbd5c", faktor: 2 }
+  },
+  // Im selben offiziellen Archiv, beim bisherigen HD-Download nicht erforderlich.
+  optional: {
+    sd: { slot: 5, titel: "SD V1 beta34", modell: "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+      sha256: "ded46591ddfaeb22b3daaf84ad7b36838335aa3efca66acfa36177ce4ab21eb5", faktor: 2 }
   }
 };
 /*
@@ -338,6 +347,7 @@ function verfahrenNormalisieren(wert) {
 }
 
 function ajiStufe(wert) {
+  if (wert === "sdhd") return wert;
   return ANIMEJANAI.stufen[wert] ? wert : "balanced";
 }
 
@@ -351,6 +361,7 @@ function esrganModell(wert) {
  * "esrgan-anime"/"esrgan-allgemein" (Real-ESRGAN) -> Steckplatz in der conf.
  */
 function ajiSlot(stufe) {
+  if (stufe === "sdhd") throw new Error("SD→HD braucht die vor dem Start erzeugte Sitzungs-Konfiguration");
   const esrgan = /^esrgan-(.+)$/.exec(String(stufe || ""));
   if (esrgan) return REALESRGAN.modelle[esrganModell(esrgan[1])].slot;
   return ANIMEJANAI.stufen[ajiStufe(stufe)].slot;
@@ -368,6 +379,68 @@ function ajiKonfiguration() {
       `chain_1_model_1_resize_height_before_upscale=${REALESRGAN.vorHoehe}`, `chain_1_model_1_name=${modell.modell}`);
   }
   return `${zeilen.join("\n")}\n`;
+}
+
+/** Die geprueften ONNX-Dateien des installierbaren Modellbestands. */
+function ajiModell(id) {
+  if (Object.hasOwn(ANIMEJANAI.stufen, id)) return ANIMEJANAI.stufen[id];
+  if (Object.hasOwn(ANIMEJANAI.optional, id)) return ANIMEJANAI.optional[id];
+  const esrgan = /^esrgan-(anime|allgemein)$/.exec(String(id));
+  return esrgan ? { ...REALESRGAN.modelle[esrgan[1]], faktor: REALESRGAN.faktor } : null;
+}
+
+/** Ein kompletter, von spaeteren Einstellungen unabhaengiger Inferenzplan. */
+function ajiModellPlan({ breite, hoehe, zielBreite, zielHoehe, modelle, vorHoehen = [] }) {
+  const groessen = [breite, hoehe, zielBreite, zielHoehe];
+  if (!groessen.every(n => Number.isSafeInteger(n) && n >= 2)) throw new Error("Ungueltige Bildgroesse fuer den KI-Plan");
+  if (!Array.isArray(modelle) || !modelle.length || !Array.isArray(vorHoehen) || vorHoehen.length > modelle.length) {
+    throw new Error("Ungueltige KI-Modellkette");
+  }
+  const eingang = Object.freeze({ breite, hoehe });
+  let groesse = eingang;
+  const kette = modelle.map((id, index) => {
+    const modell = ajiModell(id);
+    if (!modell) throw new Error(`Unbekanntes KI-Modell: ${String(id)}`);
+    const vorHoehe = vorHoehen[index] ?? 0;
+    if (!Number.isSafeInteger(vorHoehe) || vorHoehe < 0 || vorHoehe > groesse.hoehe || vorHoehe === 1) {
+      throw new Error("Die KI-Vorskalierung muss im Bereich der vorhandenen Bildhoehe liegen");
+    }
+    const vorherigeHoehe = groesse.hoehe;
+    const modellEingang = vorHoehe
+      ? Object.freeze(zielGroesse(groesse.breite, groesse.hoehe, groesse.breite, vorHoehe)) : groesse;
+    groesse = Object.freeze({ breite: modellEingang.breite * modell.faktor, hoehe: modellEingang.hoehe * modell.faktor });
+    return Object.freeze({ id, modell: modell.modell, sha256: modell.sha256, faktor: modell.faktor,
+      vorHoehe: modellEingang.hoehe === vorherigeHoehe ? 0 : vorHoehe,
+      eingang: modellEingang, ausgang: groesse });
+  });
+  const ausgang = Object.freeze(zielGroesse(breite, hoehe, zielBreite, zielHoehe));
+  return Object.freeze({ eingang, kette: Object.freeze(kette),
+    zwischen: Object.freeze(kette.map(stufe => stufe.ausgang)), ausgang,
+    finalHoehe: ausgang.breite === groesse.breite && ausgang.hoehe === groesse.hoehe ? 0 : ausgang.hoehe });
+}
+
+/** Exakte libaji-v0.35.1-Schluessel fuer eine Kette in einem einzigen Encoder. */
+function ajiPlanKonfiguration(plan, slot = 1) {
+  if (!Number.isSafeInteger(slot) || slot < 1 || !plan?.kette?.length) throw new Error("Ungueltiger KI-Steckplatz");
+  const zeilen = ["[global]", "config_version=2", "backend=cuda", "logging=no", `[slot_${slot}]`, "profile_name=ELFIX KI-Plan"];
+  for (const [index, stufe] of plan.kette.entries()) {
+    const modell = ajiModell(stufe.id);
+    if (!modell || modell.modell !== stufe.modell || modell.sha256 !== stufe.sha256) throw new Error("KI-Plan passt nicht zum Modellbestand");
+    const name = `chain_1_model_${index + 1}`;
+    zeilen.push(`${name}_name=${modell.modell}`);
+    if (stufe.vorHoehe) zeilen.push(`${name}_resize_height_before_upscale=${stufe.eingang.hoehe}`);
+  }
+  return `${zeilen.join("\n")}\n`;
+}
+
+/** Die SD→HD-Wahl gilt nur, wenn beide Stufen zur Quelle und zum Ziel passen. */
+function ajiSdHdPlan(breite, hoehe, zielBreite, zielHoehe, hdStufe = "balanced") {
+  if (!Number.isSafeInteger(breite) || !Number.isSafeInteger(hoehe) || hoehe < 2 || hoehe > 576
+    || !Number.isSafeInteger(zielHoehe) || zielHoehe < hoehe * 2
+    || hoehe > (zielHoehe <= 1080 ? 480 : 360)) return null;
+  if (!["performance", "balanced"].includes(hdStufe)) throw new Error("Unbekannte HD-Stufe der SD→HD-Kette");
+  return ajiModellPlan({ breite, hoehe, zielBreite, zielHoehe, modelle: ["sd", hdStufe],
+    vorHoehen: [0, Math.min(hoehe * 2, Math.floor(zielHoehe / 2))] });
 }
 
 /** "24000/1001" oder "25" -> Bilder je Sekunde; Unsinn -> 0. */
@@ -624,5 +697,6 @@ module.exports = {
   besteVariante, masterMitTon, laufzeit, playlist, ffmpegArgumente, encoderArgumente, hersteller, ENCODER_JE_HERSTELLER,
   zugangPruefen, istHeimnetz, suchAntwort,
   hosterAusSeite, hosterWaehlen,
-  ANIMEJANAI, REALESRGAN, VERFAHREN, verfahrenNormalisieren, ajiStufe, esrganModell, ajiSlot, esrganZiel, ajiKonfiguration, bildrate, ajiZiel, ajiArgumente, abdunkelnGlsl, linienFilter
+  ANIMEJANAI, REALESRGAN, VERFAHREN, verfahrenNormalisieren, ajiStufe, esrganModell, ajiSlot, esrganZiel, ajiKonfiguration,
+  ajiModellPlan, ajiPlanKonfiguration, ajiSdHdPlan, bildrate, ajiZiel, ajiArgumente, abdunkelnGlsl, linienFilter
 };

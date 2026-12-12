@@ -30,13 +30,17 @@ const AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHT
 const FFMPEG_DATEI = /^ffmpeg-n9\.1-latest-win64-gpl-shared-9\.1\.zip$/;
 const LEERLAUF_MS = 90 * 1000;
 const WARTEN_MS = 45 * 1000;
-// Lief ffmpeg schon und kommt so lange kein neues Stueck, haengt er: neu ab dem
-// gewuenschten Stueck. 8 s plus ~6 s Anlauf bleiben unter den 20 s, nach denen
-// der Fernseher aufgibt (gemessen: mit 12 s kam das Stueck nach 18,7 s).
+// Ausbleibender Fortschritt wird gemeldet. Die laufende Sitzung behält ihr
+// Modell und ihre Karte, bis der Zuschauer selbst ein anderes Profil wählt.
 const STILLSTAND_MS = 8 * 1000;
 // Ab hier traegt AnimeJaNai 24-Bilder-Material mit Luft (Messung je Karte, ajiProbe).
 const AJI_MIN_FPS = 30;
 const GRAFIKSPEICHER_FEHLER = /VK_ERROR_OUT_OF_DEVICE_MEMORY|No slab to serve request|Failed mapping frame/;
+const SPEICHERPLATZ_FEHLER = /ENOSPC|EDQUOT|No space left on device|not enough space|insufficient disk space/i;
+const SPEICHERPLATZ_HINWEIS = "Kein freier Speicherplatz für das Hochrechnen. Bitte Platz auf dem PC freigeben und die Folge erneut starten.";
+function speicherplatzFehler(fehler) {
+  return ["ENOSPC", "EDQUOT"].includes(fehler?.code) || SPEICHERPLATZ_FEHLER.test(String(fehler?.message || fehler));
+}
 
 function ausfuehren(datei, argumente, zeitMs = 20000) {
   return new Promise((fertig) => {
@@ -123,10 +127,10 @@ async function paketLaden(abruf, paket, datei, fortschritt, name) {
 function animejanaiVorhanden(ordner) {
   const { laufzeit, stufen } = regeln.ANIMEJANAI;
   return laufzeit.dateien.every((n) => fs.existsSync(path.join(ordner, "bin", n)))
-    && Object.values(stufen).every((s) => fs.existsSync(path.join(ordner, "onnx", `${s.modell}.onnx`)));
+    && [stufen.performance, stufen.balanced].every((s) => fs.existsSync(path.join(ordner, "onnx", `${s.modell}.onnx`)));
 }
 
-async function animejanaiBereitstellen(ordner, { abruf = fetch, fortschritt = () => {}, ffmpegExe } = {}) {
+async function animejanaiBereitstellen(ordner, { abruf = fetch, fortschritt = () => {}, ffmpegExe, automatisch = false } = {}) {
   const bin = path.join(ordner, "bin");
   const onnx = path.join(ordner, "onnx");
   const tmp = path.join(ordner, "entpackt");
@@ -146,21 +150,37 @@ async function animejanaiBereitstellen(ordner, { abruf = fetch, fortschritt = ()
     fs.rmSync(tmp, { recursive: true, force: true });
     fs.rmSync(zip, { force: true });
   }
-  const modellDateien = Object.values(stufen).map((s) => `${s.modell}.onnx`);
-  if (!modellDateien.every((n) => fs.existsSync(path.join(onnx, n)))) {
+  const fehlt = (s) => !fs.existsSync(path.join(onnx, s.modell + ".onnx"));
+  const basisFehlt = fehlt(stufen.performance) || fehlt(stufen.balanced);
+  if (basisFehlt || (automatisch && fehlt(stufen.sharp))) {
+    const modelleFehlend = [...Object.values(stufen), regeln.ANIMEJANAI.optional.sd].filter(fehlt);
+    const modellDateien = modelleFehlend.map(s => s.modell + ".onnx");
     const archiv = path.join(ordner, "modelle.7z");
-    await paketLaden(abruf, modelle, archiv, fortschritt, "die AnimeJaNai-Modelle");
-    fortschritt("Entpacke die Modelle …");
-    fs.rmSync(tmp, { recursive: true, force: true });
-    fs.mkdirSync(tmp, { recursive: true });
-    // Das tar von Windows (libarchive) liest 7z; nur die beiden Modelle.
-    const tar = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe");
-    const aus = await ausfuehren(tar, ["-xf", archiv, "-C", tmp, ...modellDateien.map((n) => `${modelle.innen}${n}`)], 180000);
-    if (aus.fehler) throw new Error("AnimeJaNai-Modelle: Entpacken fehlgeschlagen");
-    fs.mkdirSync(onnx, { recursive: true });
-    for (const name of modellDateien) fs.renameSync(path.join(tmp, modelle.innen, name), path.join(onnx, name));
-    fs.rmSync(tmp, { recursive: true, force: true });
-    fs.rmSync(archiv, { force: true });
+    try {
+      await paketLaden(abruf, modelle, archiv, fortschritt, "die AnimeJaNai-Modelle");
+      fortschritt("Entpacke die Modelle …");
+      fs.rmSync(tmp, { recursive: true, force: true });
+      fs.mkdirSync(tmp, { recursive: true });
+      // Alle fehlenden Modelle aus demselben geprüften Archiv entnehmen.
+      const tar = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe");
+      const aus = await ausfuehren(tar, ["-xf", archiv, "-C", tmp, ...modellDateien.map((n) => `${modelle.innen}${n}`)], 180000);
+      if (aus.fehler) throw new Error("AnimeJaNai-Modelle: Entpacken fehlgeschlagen");
+      fs.mkdirSync(onnx, { recursive: true });
+      for (const m of modelleFehlend) {
+        const name = m.modell + ".onnx";
+        const datei = path.join(tmp, modelle.innen, name);
+        if (crypto.createHash("sha256").update(fs.readFileSync(datei)).digest("hex") !== m.sha256) {
+          throw new Error("AnimeJaNai: Modell-Prüfsumme stimmt nicht für " + m.titel);
+        }
+        fs.renameSync(datei, path.join(onnx, name));
+      }
+    } catch (fehler) {
+      if (basisFehlt || speicherplatzFehler(fehler)) throw fehler;
+      fortschritt("Sharp konnte nicht geladen werden. ELFIX prüft die vorhandenen HD-Modelle.");
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+      fs.rmSync(archiv, { force: true });
+    }
   }
   fs.writeFileSync(path.join(ordner, "animejanai.conf"), regeln.ajiKonfiguration());
   const exe = path.join(bin, "aji_encode.exe");
@@ -168,7 +188,44 @@ async function animejanaiBereitstellen(ordner, { abruf = fetch, fortschritt = ()
   fortschritt("Probelauf AnimeJaNai …");
   const probe = await ajiProbe(exe, ffmpegExe, ordner, umgebung, fortschritt);
   if (!probe.ok) throw new Error(probe.grund);
-  return { exe, ordner, umgebung, karte: probe.karte, tempo: probe.tempo };
+  const geraete = await new Promise((fertig) => {
+    execFile(exe, ["--probe-encoders"], { timeout: 20000, windowsHide: true, env: umgebung, maxBuffer: 1024 * 1024 },
+      (fehler, aus) => fertig(fehler ? "" : String(aus || "")));
+  });
+  const geraet = [...geraete.matchAll(/^GPU index=(\d+) vendor=(\S+) default=\d+ integrated=\d+ id=(\d+) name=(.+)$/gm)]
+    .map((t) => ({ id: t[3], name: t[4].trim() })).find((g) => g.name === probe.karte);
+  if (!geraet) throw new Error("Die beim Probelauf verwendete GPU konnte nicht eindeutig zugeordnet werden.");
+  return { exe, ordner, umgebung, karte: probe.karte, geraet: Object.freeze(geraet), tempo: probe.tempo };
+}
+
+/** Das SD-Modell nur bei einer ausdrücklich gewählten SD→HD-Sitzung holen. */
+async function animejanaiSdBereitstellen(aji, { abruf = fetch, fortschritt = () => {} } = {}) {
+  const modell = regeln.ANIMEJANAI.optional.sd;
+  const paket = regeln.ANIMEJANAI.modelle;
+  const ziel = path.join(aji.ordner, "onnx", `${modell.modell}.onnx`);
+  const gueltig = () => fs.existsSync(ziel)
+    && crypto.createHash("sha256").update(fs.readFileSync(ziel)).digest("hex") === modell.sha256;
+  if (gueltig()) return ziel;
+  const archiv = path.join(aji.ordner, "sd-modelle.7z");
+  const tmp = path.join(aji.ordner, "sd-entpackt");
+  try {
+    await paketLaden(abruf, paket, archiv, fortschritt, "AnimeJaNai SD V1");
+    fs.mkdirSync(tmp, { recursive: true });
+    const tar = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe");
+    const datei = `${paket.innen}${modell.modell}.onnx`;
+    const aus = await ausfuehren(tar, ["-xf", archiv, "-C", tmp, datei], 180000);
+    if (aus.fehler) throw new Error("AnimeJaNai SD V1: Entpacken fehlgeschlagen");
+    const entpackt = path.join(tmp, datei);
+    if (crypto.createHash("sha256").update(fs.readFileSync(entpackt)).digest("hex") !== modell.sha256) {
+      throw new Error("AnimeJaNai SD V1: Modell-Prüfsumme stimmt nicht");
+    }
+    fs.rmSync(ziel, { force: true });
+    fs.renameSync(entpackt, ziel);
+    return ziel;
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(archiv, { force: true });
+  }
 }
 
 /*
@@ -275,7 +332,8 @@ async function ajiProbe(exe, ffmpegExe, ordner, umgebung, fortschritt = () => {}
         "-i", "testsrc2=s=1920x1080:r=24", "-frames:v", String(n), "-c:v", "ffv1", eingaenge[i]], 60000);
       if (bild.fehler) return { ok: false, grund: "AnimeJaNai-Probe: kein Testbild" };
     }
-    const { stufen } = regeln.ANIMEJANAI;
+    const stufen = { ...regeln.ANIMEJANAI.stufen };
+    if (!fs.existsSync(path.join(ordner, "onnx", stufen.sharp.modell + ".onnx"))) delete stufen.sharp;
     // Erst: laeuft es ueberhaupt, und auf welcher Karte (aji nennt sie selbst)?
     const erster = await ajiAufrufen(exe, ordner, umgebung, eingaenge[0], ausgang, stufen.performance.slot);
     if (!erster.ok) {
@@ -283,7 +341,7 @@ async function ajiProbe(exe, ffmpegExe, ordner, umgebung, fortschritt = () => {}
       return { ok: false, grund: `AnimeJaNai laeuft auf dieser Karte nicht (braucht NVIDIA ab RTX 30)${zeile ? `: ${zeile.slice(0, 160)}` : ""}` };
     }
     const karte = (/^GPU: (.+)$/m.exec(erster.text)?.[1] || "").trim();
-    const schluessel = [regeln.ANIMEJANAI.laufzeit.sha256, regeln.ANIMEJANAI.modelle.sha256, karte].join("|");
+    const schluessel = [regeln.ANIMEJANAI.laufzeit.sha256, regeln.ANIMEJANAI.modelle.sha256, karte, ...Object.values(stufen).map(s => s.sha256)].join("|");
     const ablage = path.join(ordner, "tempo.json");
     let gemerkt = null;
     try {
@@ -481,6 +539,8 @@ class Hochrechner {
     this.aji = null;
     this.ajiGrund = "";
     this.ajiLaeuft = null;
+    this.sdLaeuft = null;
+    this.sdGrund = "";
     this.esrgan = null;
     this.esrganGrund = "";
     this.esrganLaeuft = null;
@@ -506,70 +566,66 @@ class Hochrechner {
   }
 
   verfahrenAktiv() {
-    if (this.wunsch.verfahren === "realesrgan" && this.esrgan && this.esrganModellWaehlen(this.wunsch.stufe)) return "realesrgan";
-    return this.wunsch.verfahren === "animejanai" && this.aji && this.ajiStufeWaehlen(this.wunsch.stufe) ? "animejanai" : "anime4k";
+    return this.wunsch.verfahren;
   }
 
-  /*
-   * Das gewuenschte Real-ESRGAN-Modell, wenn diese Karte es sicher in
-   * Echtzeit schafft; sonst das schnellere Anime-Modell; sonst keins.
-   */
-  esrganModellWaehlen(wunsch, ohneModellwechsel = false) {
+  /** Das gewuenschte Real-ESRGAN-Modell oder ein sichtbarer Geschwindigkeitsfehler. */
+  esrganModellWaehlen(wunsch) {
     const modell = regeln.esrganModell(wunsch);
     const tempo = this.esrgan?.tempo;
     if (!tempo) return modell;
     if ((tempo[modell] || 0) >= AJI_MIN_FPS) return modell;
-    return !ohneModellwechsel && (tempo.anime || 0) >= AJI_MIN_FPS ? "anime" : null;
+    return null;
   }
 
-  esrganTempoGrund(wunsch, ohneModellwechsel = false) {
+  esrganTempoGrund(wunsch) {
     const tempo = this.esrgan?.tempo;
     if (!tempo) return "";
     const modell = regeln.esrganModell(wunsch);
-    const gewaehlt = this.esrganModellWaehlen(modell, ohneModellwechsel);
+    const gewaehlt = this.esrganModellWaehlen(modell);
     const karte = this.esrgan.karte || "dieser Karte";
     const titel = regeln.REALESRGAN.modelle[modell].titel;
     if (!gewaehlt) return `Real-ESRGAN ist auf ${karte} zu langsam (${titel} ${tempo[modell] || 0} Bilder/s, braucht ${AJI_MIN_FPS})`;
-    if (gewaehlt !== modell) return `Real-ESRGAN ${titel} ist auf ${karte} zu langsam (${tempo[modell] || 0} Bilder/s) – es rechnet Anime`;
     return "";
   }
 
   /*
-   * Die gewuenschte Stufe, wenn diese Karte sie sicher in Echtzeit schafft;
-   * sonst Performance; sonst keine (dann rechnet Anime4K). Ohne Messung gilt
-   * der Wunsch.
+   * Die gewuenschte Stufe bleibt die gewuenschte Stufe. Ein zu langsames
+   * Modell wird vor dem Start gemeldet und nicht heimlich ausgetauscht.
    */
   ajiStufeWaehlen(wunsch) {
+    if (wunsch === "sdhd") return this.aji ? "sdhd" : null;
     const tempo = this.aji?.tempo;
     const stufe = regeln.ajiStufe(wunsch);
     if (!tempo) return stufe;
     if ((tempo[stufe] || 0) >= AJI_MIN_FPS) return stufe;
-    return (tempo.performance || 0) >= AJI_MIN_FPS ? "performance" : null;
+    return null;
   }
 
   /** Warum nicht (ganz) wie gewuenscht - fuer die Einstellungen. */
   ajiTempoGrund(wunsch) {
+    if (wunsch === "sdhd") return "";
     const tempo = this.aji?.tempo;
     if (!tempo) return "";
     const stufe = regeln.ajiStufe(wunsch);
     const gewaehlt = this.ajiStufeWaehlen(stufe);
     const karte = this.aji.karte || "dieser Karte";
     const titel = regeln.ANIMEJANAI.stufen[stufe].titel;
-    if (!gewaehlt) {
-      return `AnimeJaNai ist auf ${karte} zu langsam (Performance ${tempo.performance || 0} Bilder/s, braucht ${AJI_MIN_FPS})`;
-    }
-    if (gewaehlt !== stufe) return `${titel} ist auf ${karte} zu langsam (${tempo[stufe] || 0} Bilder/s) – es rechnet Performance`;
+    if (!gewaehlt) return `AnimeJaNai ${titel} ist auf ${karte} zu langsam (${tempo[stufe] || 0} Bilder/s, braucht ${AJI_MIN_FPS})`;
     return "";
   }
 
   status() {
     return { zustand: this.zustand, grund: this.grund, gpu: this.gpu?.name || "", port: regeln.PORT,
       verfahren: this.verfahrenAktiv(), wunsch: this.wunsch.verfahren, stufe: this.wunsch.stufe, linien: this.wunsch.linien,
-      stufeAktiv: this.wunsch.verfahren === "animejanai" ? this.ajiStufeWaehlen(this.wunsch.stufe)
+      stufeAktiv: this.wunsch.verfahren === "animejanai"
+        ? (this.wunsch.stufe === "sdhd" && this.sdGrund ? null : this.ajiStufeWaehlen(this.wunsch.stufe))
         : this.wunsch.verfahren === "realesrgan" ? this.esrganModellWaehlen(this.wunsch.stufe) : null,
-      verfahrenGrund: this.wunsch.verfahren === "animejanai" ? (this.ajiGrund || this.ajiTempoGrund(this.wunsch.stufe))
+      verfahrenGrund: this.wunsch.verfahren === "animejanai" ? (this.ajiGrund
+        || (this.wunsch.stufe === "sdhd" ? this.sdGrund : "") || this.ajiTempoGrund(this.wunsch.stufe))
         : this.wunsch.verfahren === "realesrgan" ? (this.esrganGrund || this.esrganTempoGrund(this.wunsch.stufe)) : "",
-      sitzungen: [...this.sitzungen.values()].map((s) => ({ titel: s.titel, ab: s.lauf?.ab ?? null })) };
+      sitzungen: [...this.sitzungen.values()].map((s) => ({ titel: s.titel, ab: s.lauf?.ab ?? null,
+        plan: s.plan, warnung: s.warnung || "" })) };
   }
 
   /**
@@ -580,7 +636,13 @@ class Hochrechner {
   async verfahrenSetzen({ verfahren, stufe, linien = true } = {}, fortschritt = () => {}) {
     const art = regeln.verfahrenNormalisieren(verfahren);
     this.wunsch = { verfahren: art, stufe: art === "realesrgan" ? regeln.esrganModell(stufe) : regeln.ajiStufe(stufe), linien: linien !== false };
-    if (this.wunsch.verfahren === "animejanai" && this.zustand === "bereit") await this.ajiVorbereiten(fortschritt);
+    if (this.wunsch.verfahren === "animejanai" && this.zustand === "bereit") {
+      await this.ajiVorbereiten(fortschritt);
+      if (this.wunsch.stufe === "sdhd" && this.aji) {
+        try { await this.sdVorbereiten(fortschritt); }
+        catch (fehler) { this.log(`[ELFIX HOCHRECHNER] ${this.sdGrund}: ${String(fehler?.message || fehler)}`); }
+      }
+    }
     if (this.wunsch.verfahren === "realesrgan" && this.zustand === "bereit") await this.esrganVorbereiten(fortschritt);
     return this.status();
   }
@@ -618,7 +680,8 @@ class Hochrechner {
       this.log(`[ELFIX HOCHRECHNER] Real-ESRGAN bereit auf ${this.esrgan.karte || "?"}: Anime ${tempo.anime ?? "?"}, Allgemein ${tempo.allgemein ?? "?"} Bilder/s (1080p -> 4K)`);
       return this.esrgan;
     })().catch((fehler) => {
-      this.esrganGrund = `Real-ESRGAN nicht bereit: ${String(fehler.message || fehler)}`;
+      this.esrganGrund = speicherplatzFehler(fehler) ? SPEICHERPLATZ_HINWEIS
+        : `Real-ESRGAN nicht bereit: ${String(fehler.message || fehler)}`;
       this.log(`[ELFIX HOCHRECHNER] ${this.esrganGrund}`);
       return null;
     }).finally(() => { this.esrganLaeuft = null; });
@@ -626,23 +689,39 @@ class Hochrechner {
   }
 
   ajiVorbereiten(fortschritt = () => {}) {
-    if (this.aji) return Promise.resolve(this.aji);
     if (this.ajiLaeuft) return this.ajiLaeuft;
+    if (this.aji && (!this.automatisch || this.autoGeprueft || this.aji.tempo?.sharp != null)) return Promise.resolve(this.aji);
+    const automatisch = this.automatisch;
     this.ajiGrund = "";
     this.ajiLaeuft = (async () => {
-      // aji rechnet auf CUDA-Geraet 0 - unabhaengig von der Karte fuer Anime4K.
+      // Das beim Probelauf ermittelte CUDA-Geraet wird fuer die Sitzung fixiert.
       this.aji = await animejanaiBereitstellen(path.join(this.ordner, "animejanai"),
-        { abruf: this.abruf, fortschritt, ffmpegExe: this.exe });
+        { abruf: this.abruf, fortschritt, ffmpegExe: this.exe, automatisch });
+      this.autoGeprueft = automatisch;
       const tempo = this.aji.tempo || {};
       this.log(`[ELFIX HOCHRECHNER] AnimeJaNai bereit auf ${this.aji.karte || "?"}: Performance ${tempo.performance ?? "?"}, Balanced ${tempo.balanced ?? "?"} Bilder/s (1080p)`);
-      if (!this.ajiStufeWaehlen("performance")) this.log(`[ELFIX HOCHRECHNER] ${this.ajiTempoGrund("performance")} - weiter mit Anime4K`);
+      if (!this.ajiStufeWaehlen("performance")) this.log(`[ELFIX HOCHRECHNER] ${this.ajiTempoGrund("performance")}`);
       return this.aji;
     })().catch((fehler) => {
-      this.ajiGrund = String(fehler.message || fehler);
-      this.log(`[ELFIX HOCHRECHNER] AnimeJaNai nicht bereit: ${this.ajiGrund} - weiter mit Anime4K`);
+      this.ajiGrund = speicherplatzFehler(fehler) ? SPEICHERPLATZ_HINWEIS : String(fehler.message || fehler);
+      this.log(`[ELFIX HOCHRECHNER] AnimeJaNai nicht bereit: ${this.ajiGrund}`);
       return null;
     }).finally(() => { this.ajiLaeuft = null; });
     return this.ajiLaeuft;
+  }
+
+  sdVorbereiten(fortschritt = () => {}) {
+    if (!this.aji) return Promise.reject(new Error("AnimeJaNai ist nicht bereit"));
+    if (this.sdLaeuft) return this.sdLaeuft;
+    this.sdLaeuft = animejanaiSdBereitstellen(this.aji, { abruf: this.abruf, fortschritt })
+      .then((datei) => { this.sdGrund = ""; return datei; })
+      .catch((fehler) => {
+        this.sdGrund = speicherplatzFehler(fehler) ? SPEICHERPLATZ_HINWEIS
+          : `AnimeJaNai SD V1 nicht bereit: ${String(fehler?.message || fehler)}`;
+        throw fehler;
+      })
+      .finally(() => { this.sdLaeuft = null; });
+    return this.sdLaeuft;
   }
 
   async einschalten(fortschritt = () => {}) {
@@ -660,10 +739,16 @@ class Hochrechner {
       await this.freigabePruefen(fortschritt);
       this.log(`[ELFIX HOCHRECHNER] bereit auf Port ${regeln.PORT} mit ${this.gpu.name} (${this.gpu.encoder})${this.gpu.placebo === false ? " - ohne Anime4K, libplacebo bekommt keinen Vulkan-Speicher" : ""}`);
       // Anime4K laeuft schon; AnimeJaNai kommt dazu, sobald es geladen ist.
-      if (this.wunsch.verfahren === "animejanai") await this.ajiVorbereiten(fortschritt);
+      if (this.wunsch.verfahren === "animejanai") {
+        await this.ajiVorbereiten(fortschritt);
+        if (this.wunsch.stufe === "sdhd" && this.aji) {
+          try { await this.sdVorbereiten(fortschritt); }
+          catch (fehler) { this.log(`[ELFIX HOCHRECHNER] ${this.sdGrund}: ${String(fehler?.message || fehler)}`); }
+        }
+      }
     } catch (fehler) {
       this.zustand = "fehler";
-      this.grund = String(fehler.message || fehler);
+      this.grund = speicherplatzFehler(fehler) ? SPEICHERPLATZ_HINWEIS : String(fehler.message || fehler);
       this.log(`[ELFIX HOCHRECHNER] nicht gestartet: ${this.grund}`);
       await this.ausschalten({ behalteGrund: true });
     }
@@ -683,7 +768,9 @@ class Hochrechner {
     return new Promise((fertig, fehler) => {
       const server = http.createServer((anfrage, antwort) => {
         this.bedienen(anfrage, antwort).catch((f) => {
-          if (!antwort.headersSent) this.senden(antwort, 500, { fehler: String(f.message || f) });
+          const voll = speicherplatzFehler(f);
+          if (!antwort.headersSent) this.senden(antwort, voll ? 507 : 500,
+            { fehler: voll ? SPEICHERPLATZ_HINWEIS : String(f.message || f) });
           else antwort.destroy();
         });
       });
@@ -803,8 +890,7 @@ class Hochrechner {
     const w = wahl ? { verfahren: art, stufe: art === "realesrgan" ? regeln.esrganModell(wahl.stufe) : regeln.ajiStufe(wahl.stufe),
       linien: wahl.linien !== false, ohneModellwechsel: wahl.ohneModellwechsel === true } : this.wunsch;
     if (w.verfahren === "animejanai" && !this.aji) await this.ajiVorbereiten();
-    // Real-ESRGAN: ohne Modell, Laufzeit oder Tempo gibt es kein Ersatzverfahren
-    // hier - der Player rechnet dann selbst (FSR/RTX/Anime4K).
+    // Ein fehlendes Realfilm-Modell wird vor dem Streamstart als Fehler gemeldet.
     let esrganWahl = null;
     if (w.verfahren === "realesrgan") {
       await this.esrganVorbereiten();
@@ -812,36 +898,68 @@ class Hochrechner {
       if (!esrganWahl) throw new Error(this.esrganGrund || this.esrganTempoGrund(w.stufe, w.ohneModellwechsel) || "Real-ESRGAN nicht bereit");
     }
     const quelle = await quelleAufloesen(this.abruf, url, fassung);
+    if (vorrat && quelle.dauer > 0) {
+      // 15 Mbit/s Video, AAC und Platz für Transportstrom und laufende Schreibvorgänge.
+      const platz = await fs.promises.statfs(this.ordner);
+      if (platz.bavail * platz.bsize < quelle.dauer * 2100000 + 512 * 1024 ** 2) {
+        throw new Error("Zu wenig Speicherplatz zum Vorrechnen der nächsten Folge.");
+      }
+    }
+    const auto = wahl?.automatisch === true;
+    if (auto && (quelle.hoehe > 1080 || quelle.breite > 2048)) {
+      throw new Error("Für diese hohe Quellauflösung verwendet Automatisch das Originalbild.");
+    }
+    const autoFps = auto ? await this.bildrateHolen(quelle, 0) : 0;
+    if (auto) {
+      const minimum = Math.max(AJI_MIN_FPS, (autoFps || 24) * 1.25);
+      if (w.verfahren === "animejanai") {
+        const kandidaten = autoFps ? ["sharp", "balanced", "performance"] : ["performance"];
+        w.stufe = kandidaten.find(name => (this.aji?.tempo?.[name] || 0) >= minimum);
+        if (!w.stufe) throw new Error("AnimeJaNai hat für diese Bildrate zu wenig Leistungsreserve.");
+      } else if (esrganWahl && !(this.esrgan.tempo?.[esrganWahl] >= minimum)) {
+        throw new Error("Real-ESRGAN hat für diese Bildrate zu wenig Leistungsreserve.");
+      }
+    }
     const bildBreite = Number(bild.breite) || 3840;
     const bildHoehe = Number(bild.hoehe) || 2160;
     let ziel, namen, shaderDatei = "", verfahren;
-    /*
-     * Ohne libplacebo (eine Karte am Bildschirm, ohne Resizable BAR) gibt es
-     * kein Anime4K vom PC. Ist AnimeJaNai schon da und schnell genug, bekommt
-     * der Fernseher es als Ersatz - Performance mit dunklen Linien, die dem
-     * Anime4K-Bild am naechsten kommen. Geladen wird dafuer nichts (9.12.2026).
-     */
-    let ersatz = false;
-    if (w.verfahren === "anime4k" && this.gpu.placebo === false) {
-      if (!this.aji && animejanaiVorhanden(path.join(this.ordner, "animejanai"))) await this.ajiVorbereiten();
-      ersatz = Boolean(this.aji && this.ajiStufeWaehlen("performance"));
+    // Die einmalige Wahl vor dem Start bleibt bis zum Sitzungsende unveraendert.
+    let ajiStufe = w.verfahren === "animejanai" && this.aji ? this.ajiStufeWaehlen(w.stufe)
+      : null;
+    if (w.verfahren === "animejanai" && !ajiStufe) throw new Error(this.ajiTempoGrund(w.stufe) || "AnimeJaNai nicht bereit");
+    const sdhdFps = ajiStufe === "sdhd" ? await this.bildrateHolen(quelle, 0) : null;
+    const sdhdHdStufe = (this.aji?.tempo?.balanced || 0) >= 70 ? "balanced" : "performance";
+    const sdhdPlan = ajiStufe === "sdhd" && sdhdFps > 0 && sdhdFps <= 25
+      ? regeln.ajiSdHdPlan(quelle.breite || 1920, quelle.hoehe || 1080,
+        bildBreite, bildHoehe, sdhdHdStufe) : null;
+    if (sdhdPlan && !this.ajiStufeWaehlen(sdhdHdStufe)) {
+      throw new Error(this.ajiTempoGrund(sdhdHdStufe) || "AnimeJaNai SD→HD ist auf dieser Karte zu langsam");
     }
-    // Nur eine Stufe, die diese Karte sicher in Echtzeit schafft (ajiTempo).
-    const ajiStufe = w.verfahren === "animejanai" && this.aji ? this.ajiStufeWaehlen(w.stufe)
-      : ersatz ? this.ajiStufeWaehlen("performance") : null;
+    if (sdhdPlan) await this.sdVorbereiten();
+    else if (ajiStufe === "sdhd") {
+      ajiStufe = this.ajiStufeWaehlen(sdhdHdStufe);
+      if (!ajiStufe) throw new Error(this.ajiTempoGrund(sdhdHdStufe) || "AnimeJaNai HD nicht bereit");
+    }
     if (esrganWahl) {
       const modell = regeln.REALESRGAN.modelle[esrganWahl];
-      const fps = await this.bildrateHolen(quelle);
+      const fps = auto ? autoFps || 24 : await this.bildrateHolen(quelle);
       const esrganZiel = regeln.esrganZiel(quelle.breite || 1920, quelle.hoehe || 1080, bildBreite, bildHoehe);
       namen = [`Real-ESRGAN ${modell.titel}`];
       verfahren = { art: "animejanai", stufe: `esrgan-${esrganWahl}`, fps, zurueck: esrganZiel.zurueck || 0, titel: namen[0], linien: false };
       ziel = { breite: esrganZiel.breite, hoehe: esrganZiel.hoehe };
+    } else if (sdhdPlan) {
+      const linien = w.linien;
+      const fps = linien ? 24 : sdhdFps;
+      ziel = { ...sdhdPlan.ausgang };
+      namen = [`AnimeJaNai SD V1 + HD V3.1 ${regeln.ANIMEJANAI.stufen[sdhdHdStufe].titel}${linien ? " + dunkle Linien" : ""}`];
+      verfahren = { art: "animejanai", stufe: "performance", fps, zurueck: sdhdPlan.finalHoehe,
+        titel: namen[0], linien };
     } else if (ajiStufe) {
       const stufe = regeln.ANIMEJANAI.stufen[ajiStufe];
       const linien = w.linien;
       // Mit dunklen Linien setzt das letzte Glied die Schluesselbilder selbst -
       // die Bildrate braucht es nur fuer die feste GOP ohne sie.
-      const fps = linien ? 24 : await this.bildrateHolen(quelle);
+      const fps = auto ? autoFps || 24 : linien ? 24 : (sdhdFps ?? await this.bildrateHolen(quelle)) || 24;
       ziel = regeln.ajiZiel(quelle.breite || 1920, quelle.hoehe || 1080, bildBreite, bildHoehe);
       namen = [`AnimeJaNai V3.1 ${stufe.titel}${linien ? " + dunkle Linien" : ""}`];
       verfahren = { art: "animejanai", stufe: ajiStufe, fps, zurueck: ziel.zurueck || 0, titel: namen[0], linien };
@@ -856,8 +974,14 @@ class Hochrechner {
       if (!fs.existsSync(shaderDatei)) fs.writeFileSync(shaderDatei, regeln.glsl(namen));
       verfahren = { art: "anime4k", titel: "Anime4K Qualität" };
     }
-    // Hoechstens zwei Sitzungen: eine neue Folge beendet die aelteste.
-    while (this.sitzungen.size >= 2) this.sitzungBeenden([...this.sitzungen.keys()][0]);
+    // Eine vorgerechnete Folge darf Platz machen. Eine laufende Wiedergabe
+    // wird durch eine weitere Sitzung niemals heimlich beendet.
+    while (this.sitzungen.size >= 2) {
+      const entbehrlich = [...this.sitzungen.values()].find((s) => !s.gehalten && s.vorrat)
+        || [...this.sitzungen.values()].find((s) => !s.gehalten && Date.now() - s.zuletzt > LEERLAUF_MS);
+      if (!entbehrlich) throw new Error("Der Hochrechner hat bereits zwei aktive Sitzungen. Bitte eine Wiedergabe beenden.");
+      this.sitzungBeenden(entbehrlich.id);
+    }
     const id = crypto.randomBytes(8).toString("hex");
     // ffmpeg liest die Quelle ueber den Quellenpuffer von 127.0.0.1 (siehe
     // quellenpuffer.js). Kann der Puffer sie nicht tragen, direkt wie bisher.
@@ -877,31 +1001,56 @@ class Hochrechner {
         : regeln.masterMitTon(quelle);
     const ffmpegQuelle = manifest ? `${lokal}.m3u8` : puffer ? `${lokal}/bild.m3u8` : quelle.adresse;
     const ordner = path.join(this.ordner, "sitzungen", id);
-    fs.mkdirSync(ordner, { recursive: true });
-    const sitzung = { id, ordner, quelle, ffmpegQuelle, manifest, manifestToken, puffer, ziel, shaderDatei, verfahren, titel: String(titel || url).slice(0, 120),
+    try { fs.mkdirSync(ordner, { recursive: true }); }
+    catch (fehler) { puffer?.beenden(); throw fehler; }
+    const gpu = Object.freeze({ ...this.gpu });
+    const aji = this.aji ? Object.freeze({ ...this.aji, umgebung: Object.freeze({ ...this.aji.umgebung }),
+      geraet: this.aji.geraet ? Object.freeze({ ...this.aji.geraet }) : null }) : null;
+    const laufzeit = Object.freeze({ exe: this.exe, gpu, aji, vergleich: this.vergleich === true });
+    const modell = verfahren.art === "animejanai"
+      ? /^esrgan-/.test(verfahren.stufe) ? regeln.REALESRGAN.modelle[verfahren.stufe.slice(7)].modell
+        : regeln.ANIMEJANAI.stufen[verfahren.stufe].modell : "Anime4K";
+    const plan = Object.freeze({ verfahren: verfahren.titel, modell: sdhdPlan ? sdhdPlan.kette.map((s) => s.modell).join(" + ") : modell,
+      kette: Object.freeze(sdhdPlan ? sdhdPlan.kette.map((s) => s.modell) : [modell]),
+      eingang: Object.freeze({ breite: quelle.breite, hoehe: quelle.hoehe }), ausgang: Object.freeze({ ...ziel }),
+      zwischen: sdhdPlan?.zwischen || Object.freeze([]),
+      gpu: verfahren.art === "animejanai" ? aji?.karte || gpu.name || "" : gpu.name || "",
+      geraet: verfahren.art === "animejanai" ? aji?.geraet?.id || null : gpu.vulkan,
+      backend: verfahren.art === "animejanai" ? "cuda" : "vulkan", quellFps: auto ? autoFps || null : verfahren.fps || null });
+    if (aji && fs.existsSync(path.join(aji.ordner, "animejanai.conf"))) {
+      try {
+        if (sdhdPlan) fs.writeFileSync(path.join(ordner, "animejanai.conf"), regeln.ajiPlanKonfiguration(sdhdPlan));
+        else fs.copyFileSync(path.join(aji.ordner, "animejanai.conf"), path.join(ordner, "animejanai.conf"));
+      }
+      catch (fehler) { puffer?.beenden(); fs.rm(ordner, { recursive: true, force: true }, () => {}); throw fehler; }
+    }
+    const sitzung = { id, ordner, quelle, ffmpegQuelle, manifest, manifestToken, puffer, ziel: Object.freeze(ziel), shaderDatei,
+      verfahren: Object.freeze(verfahren), plan, laufzeit, titel: String(titel || url).slice(0, 120),
       lauf: null, zuletzt: Date.now(), vorrat: vorrat === true };
     this.sitzungen.set(id, sitzung);
     this.laufStarten(sitzung, Math.max(0, Math.floor((Number(start) || 0) / regeln.STUECK_S)));
     sitzung.leerlauf = setInterval(() => {
-      // Vorgerechnete naechste Folge: bis zu fuenf Minuten ohne Abruf (Abspann, Countdown).
-      if (Date.now() - sitzung.zuletzt > (sitzung.vorrat ? 5 * 60 * 1000 : LEERLAUF_MS)) this.sitzungBeenden(id);
+      if (this.sitzungAbgelaufen(sitzung)) {
+        this.log(`[ELFIX HOCHRECHNER] Sitzung nach ${Math.round((Date.now() - sitzung.zuletzt) / 1000)} s ohne Abruf beendet`);
+        this.sitzungBeenden(id);
+      }
     }, 15000);
     this.log(`[ELFIX HOCHRECHNER] ${sitzung.titel}: ${quelle.hoster} ${quelle.breite}x${quelle.hoehe} -> ${ziel.breite}x${ziel.hoehe} (${namen.join(" + ")})`);
     return { id, playlist: `/s/${id}/index.m3u8`, dauer: quelle.dauer, ziel, quelle: { breite: quelle.breite, hoehe: quelle.hoehe },
-      hoster: quelle.hoster, sprache: quelle.sprache, stufen: namen, verfahren: verfahren.titel };
+      hoster: quelle.hoster, sprache: quelle.sprache, stufen: namen, verfahren: verfahren.titel, plan };
   }
 
-  /** Bildrate der Quelle fuer die feste GOP der AnimeJaNai-Kette; 24, wenn unbekannt. */
-  async bildrateHolen(quelle) {
+  /** Bildrate der Quelle; fuer die GOP gilt bei unbekanntem Wert weiterhin 24. */
+  async bildrateHolen(quelle, unbekannt = 24) {
     const ffprobe = path.join(path.dirname(this.exe), "ffprobe.exe");
     const kopf = `Referer: ${quelle.referer}\r\nUser-Agent: ${AGENT}\r\n`;
     const aus = await ausfuehren(ffprobe, ["-v", "error", "-headers", kopf, "-rw_timeout", "6000000",
       "-select_streams", "v:0", "-show_entries", "stream=avg_frame_rate,r_frame_rate", "-of", "json", quelle.adresse], 20000);
     try {
       const strom = JSON.parse(aus.text.slice(aus.text.indexOf("{"))).streams?.[0] || {};
-      return regeln.bildrate(strom.avg_frame_rate) || regeln.bildrate(strom.r_frame_rate) || 24;
+      return regeln.bildrate(strom.avg_frame_rate) || regeln.bildrate(strom.r_frame_rate) || unbekannt;
     } catch {
-      return 24;
+      return unbekannt;
     }
   }
 
@@ -910,29 +1059,44 @@ class Hochrechner {
     if (sitzung.verfahren?.art === "animejanai") return this.ajiLaufStarten(sitzung, ab);
     // Anime4K (Fernseher) wie in 2.1.6 direkt vom Hoster: eine Liste ueber
     // 127.0.0.1 braeche hier ab und zu ab (siehe quellenpuffer.js).
+    const laufzeit = sitzung.laufzeit || { exe: this.exe, gpu: this.gpu, vergleich: this.vergleich === true };
     const argumente = regeln.ffmpegArgumente({ quelle: sitzung.quelle.adresse, referer: sitzung.quelle.referer,
       agent: AGENT, ab, ziel: sitzung.ziel, shaderDatei: sitzung.shaderDatei, ordner: sitzung.ordner,
-      gpu: this.gpu.nvenc, vulkan: this.gpu.vulkan, encoder: this.gpu.encoder, vergleich: this.vergleich === true });
-    const prozess = spawn(this.exe, argumente, { windowsHide: true });
+      gpu: laufzeit.gpu.nvenc, vulkan: laufzeit.gpu.vulkan, encoder: laufzeit.gpu.encoder, vergleich: laufzeit.vergleich });
+    const prozess = spawn(laufzeit.exe, argumente, { windowsHide: true });
     const lauf = { ab, prozess, fehler: "", ende: false, bilder: 0, bilderAm: Date.now() };
     prozess.stderr.on("data", (teil) => { lauf.fehler = `${lauf.fehler}${teil}`.slice(-2000); });
+    prozess.on("error", (fehler) => {
+      lauf.fehler = `${lauf.fehler}\n${fehler.message}`.slice(-2000);
+      lauf.ende = true;
+      lauf.code = 1;
+      if (sitzung.lauf === lauf && SPEICHERPLATZ_FEHLER.test(lauf.fehler)) sitzung.warnung = SPEICHERPLATZ_HINWEIS;
+    });
     // -progress meldet alle 2 s den Bildzaehler - auch wenn er steht. Er ist
     // das Lebenszeichen: ein langsamer ffmpeg zaehlt weiter, ein haengender nicht.
     prozess.stdout.on("data", (teil) => {
       const zaehler = /frame=(\d+)/g;
       let treffer, bilder = lauf.bilder;
       while ((treffer = zaehler.exec(String(teil)))) bilder = Number(treffer[1]);
-      if (bilder > lauf.bilder) { lauf.bilder = bilder; lauf.bilderAm = Date.now(); }
+      if (bilder > lauf.bilder) {
+        if (!lauf.bilderErstAm) { lauf.bilderErstAm = Date.now(); lauf.ersteBilder = bilder; }
+        lauf.bilder = bilder; lauf.bilderAm = Date.now();
+      }
+      if (Date.now() - lauf.bilderAm < STILLSTAND_MS && lauf.stillstandGemeldet) {
+        lauf.stillstandGemeldet = false;
+        if (sitzung.warnung === lauf.warnung) delete sitzung.warnung;
+      }
     });
     prozess.on("exit", (code) => {
       lauf.ende = true;
-      lauf.code = code;
-      // Kein Grafikspeicher fuer libplacebo: eine andere Karte versuchen.
-      if (code && sitzung.lauf === lauf && GRAFIKSPEICHER_FEHLER.test(lauf.fehler)) {
-        lauf.grafikspeicher = true;
-        this.gpuAusweichen();
+      lauf.code = code ?? lauf.code ?? 1;
+      // Ein Fehler ändert die vor dem Start gewählte GPU nicht.
+      if (lauf.code && sitzung.lauf === lauf && GRAFIKSPEICHER_FEHLER.test(lauf.fehler)) {
+        sitzung.warnung = "Grafikspeicher reicht nicht. Ein schnelleres Profil wählen oder die Zielauflösung verringern.";
+        this.log(`[ELFIX HOCHRECHNER] ${sitzung.warnung}`);
       }
-      if (code && sitzung.lauf === lauf) this.log(`[ELFIX HOCHRECHNER] ffmpeg endete mit ${code}: ${lauf.fehler.split("\n").slice(-3).join(" | ")}`);
+      if (lauf.code && sitzung.lauf === lauf && SPEICHERPLATZ_FEHLER.test(lauf.fehler)) sitzung.warnung = SPEICHERPLATZ_HINWEIS;
+      if (lauf.code && sitzung.lauf === lauf) this.log(`[ELFIX HOCHRECHNER] ffmpeg endete mit ${lauf.code}: ${lauf.fehler.split("\n").slice(-3).join(" | ")}`);
     });
     sitzung.lauf = lauf;
   }
@@ -946,9 +1110,10 @@ class Hochrechner {
    */
   ajiLaufStarten(sitzung, ab) {
     const v = sitzung.verfahren;
+    const laufzeit = sitzung.laufzeit || { exe: this.exe, aji: this.aji };
     const rohr = path.join("\\\\.\\pipe\\", `elfix-aji-${sitzung.id}-${ab}-${Date.now()}.mkv`);
     const argumenteFuer = (eingang) => regeln.ajiArgumente({ quelle: sitzung.ffmpegQuelle, referer: sitzung.quelle.referer, agent: AGENT,
-      ab, rohr, ordner: sitzung.ordner, ajiOrdner: this.aji.ordner, stufe: v.stufe, fps: v.fps, zurueck: v.zurueck,
+      ab, rohr, ordner: sitzung.ordner, ajiOrdner: laufzeit.aji.ordner, stufe: v.stufe, fps: v.fps, zurueck: v.zurueck,
       linien: v.linien ? { ziel: sitzung.ziel } : null, eingang });
     const glieder = [];
     let server = null;
@@ -983,10 +1148,13 @@ class Hochrechner {
         if (lauf.abgebrochen) { alleBeenden(); return; }
       }
       const argumente = argumenteFuer(eingang);
-      const holen = spawn(this.exe, argumente.holen, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
-      const rechnen = spawn(this.aji.exe, argumente.rechnen, { windowsHide: true, env: this.aji.umgebung,
+      const conf = path.join(sitzung.ordner, "animejanai.conf");
+      if (fs.existsSync(conf)) argumente.rechnen[argumente.rechnen.indexOf("--conf") + 1] = conf;
+      if (laufzeit.aji.geraet) argumente.rechnen.push("--device", laufzeit.aji.geraet.id);
+      const holen = spawn(laufzeit.exe, argumente.holen, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+      const rechnen = spawn(laufzeit.aji.exe, argumente.rechnen, { windowsHide: true, env: laufzeit.aji.umgebung,
         stdio: [holen.stdout, "ignore", "pipe"] });
-      const stuecke = spawn(this.exe, argumente.stuecke, { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+      const stuecke = spawn(laufzeit.exe, argumente.stuecke, { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
       glieder.push(holen, rechnen, stuecke);
       holen.stderr.on("data", (t) => merken("quelle", t));
       rechnen.stderr.on("data", (t) => merken("animejanai", t));
@@ -995,18 +1163,26 @@ class Hochrechner {
         const zaehler = /frame=(\d+)/g;
         let treffer, bilder = lauf.bilder;
         while ((treffer = zaehler.exec(String(teil)))) bilder = Number(treffer[1]);
-        if (bilder > lauf.bilder) { lauf.bilder = bilder; lauf.bilderAm = Date.now(); }
+        if (bilder > lauf.bilder) {
+          if (!lauf.bilderErstAm) { lauf.bilderErstAm = Date.now(); lauf.ersteBilder = bilder; }
+          lauf.bilder = bilder; lauf.bilderAm = Date.now();
+        }
+        if (Date.now() - lauf.bilderAm < STILLSTAND_MS && lauf.stillstandGemeldet) {
+          lauf.stillstandGemeldet = false;
+          if (sitzung.warnung === lauf.warnung) delete sitzung.warnung;
+        }
       });
       for (const p of [holen, rechnen]) {
-        p.on("error", (f) => { merken("start", f.message); alleBeenden(); });
+        p.on("error", (f) => { lauf.fehlerhaft = true; merken("start", f.message); alleBeenden(); });
         p.on("exit", (code) => { if (code && !lauf.abgebrochen) alleBeenden(); });
       }
-      stuecke.on("error", (f) => { merken("start", f.message); alleBeenden(); });
+      stuecke.on("error", (f) => { lauf.fehlerhaft = true; merken("start", f.message); alleBeenden(); });
       stuecke.on("exit", (code) => {
         lauf.ende = true;
-        lauf.code = code;
-        const fehlerhaft = code || glieder.some((p) => p.exitCode);
+        const fehlerhaft = lauf.fehlerhaft || code || glieder.some((p) => p.exitCode);
+        lauf.code = fehlerhaft ? code || 1 : 0;
         alleBeenden();
+        if (fehlerhaft && sitzung.lauf === lauf && SPEICHERPLATZ_FEHLER.test(lauf.fehler)) sitzung.warnung = SPEICHERPLATZ_HINWEIS;
         if (fehlerhaft && sitzung.lauf === lauf) {
           this.log(`[ELFIX HOCHRECHNER] AnimeJaNai-Kette endete: ${lauf.fehler.split("\n").slice(-3).join(" | ")}`);
         }
@@ -1056,84 +1232,80 @@ class Hochrechner {
     const sitzung = this.sitzungen.get(id);
     if (!sitzung?.lauf) return null;
     const bis = this.fertigBis(sitzung);
-    if (bis < sitzung.lauf.ab) return null;
-    return { von: sitzung.lauf.ab * regeln.STUECK_S,
-      bis: Math.min(sitzung.quelle.dauer, (bis + 1) * regeln.STUECK_S) };
+    const lauf = sitzung.lauf;
+    const sekunden = lauf.bilderErstAm ? (Date.now() - lauf.bilderErstAm) / 1000 : 0;
+    const verarbeitungFps = sekunden >= 5 ? Math.round((lauf.bilder - lauf.ersteBilder) / sekunden * 10) / 10 : null;
+    return { plan: sitzung.plan, fertig: lauf.ende === true && lauf.code === 0, verarbeitungFps, ...(sitzung.warnung ? { warnung: sitzung.warnung } : {}),
+      ...(bis >= lauf.ab ? { von: lauf.ab * regeln.STUECK_S,
+        bis: Math.min(sitzung.quelle.dauer, (bis + 1) * regeln.STUECK_S) } : {}) };
   }
 
   async stueckSenden(sitzung, nummer, antwort) {
+    const geschlossen = () => antwort.destroyed || antwort.writableEnded || sitzung.beendet;
+    if (geschlossen()) return;
     const datei = this.stueckDatei(sitzung, nummer);
     if (!fs.existsSync(datei)) {
-      const lauf = sitzung.lauf;
+      let lauf = sitzung.lauf;
+      if (lauf?.ende && lauf.code) {
+        return this.senden(antwort, 502, { fehler: sitzung.warnung || `ffmpeg: ${lauf.fehler.split("\n").slice(-2).join(" ")}` });
+      }
       const bis = this.fertigBis(sitzung);
       const abgedeckt = lauf && !lauf.ende && nummer >= lauf.ab && nummer <= bis + regeln.NEUSTART_AB;
       if (!abgedeckt) this.laufStarten(sitzung, nummer);
+      lauf = sitzung.lauf;
       const beginn = Date.now();
-      let nochmal = false;
       while (!fs.existsSync(datei)) {
+        if (geschlossen()) return;
+        // Ein neuer Seek besitzt den neuen Lauf. Die alte HTTP-Anfrage darf
+        // ihn weder zurücksetzen noch einen Fehler der neuen Stelle melden.
+        if (sitzung.lauf !== lauf) return this.senden(antwort, 409, { fehler: "Eine neuere Wiedergabeposition wird vorbereitet" });
         if (Date.now() - beginn > WARTEN_MS) return this.senden(antwort, 503, { fehler: "Stueck nicht rechtzeitig fertig" });
-        this.stillstandPruefen(sitzung, nummer);
-        if (sitzung.lauf?.ende && !fs.existsSync(datei) && sitzung.lauf.grafikspeicher && !nochmal) {
-          // Einmal neu auf der anderen Karte, statt dem Fernseher einen Fehler zu schicken.
-          nochmal = true;
-          await this.gpuWechsel;
-          this.laufStarten(sitzung, nummer);
-          continue;
-        }
-        if (sitzung.lauf?.ende && !fs.existsSync(datei)) {
-          return this.senden(antwort, 502, { fehler: `ffmpeg: ${sitzung.lauf.fehler.split("\n").slice(-2).join(" ")}` });
+        this.stillstandPruefen(sitzung);
+        if (lauf?.ende && !fs.existsSync(datei)) {
+          return this.senden(antwort, 502, { fehler: sitzung.warnung || `ffmpeg: ${lauf.fehler.split("\n").slice(-2).join(" ")}` });
         }
         await new Promise((r) => setTimeout(r, 150));
       }
     }
+    if (geschlossen()) return;
     const groesse = fs.statSync(datei).size;
     antwort.writeHead(200, { "content-type": "video/mp2t", "content-length": groesse, "cache-control": "no-store" });
     fs.createReadStream(datei).pipe(antwort);
   }
 
-  /*
-   * Eine andere Grafikkarte waehlen, wenn libplacebo auf der jetzigen keinen
-   * Speicher bekommt. Laeuft nur einmal gleichzeitig; findet sich keine,
-   * bleibt es bei der bisherigen (vielleicht ist der Engpass bald vorbei).
-   */
-  gpuAusweichen() {
-    if (this.gpuWechsel || !this.gpu) return this.gpuWechsel;
-    const bisher = this.gpu;
-    this.gpuWechsel = gpuWaehlen(this.exe, { ausser: [bisher.vulkan] }).then((neu) => {
-      if (neu) {
-        this.log(`[ELFIX HOCHRECHNER] ${bisher.name}: kein Grafikspeicher fuer libplacebo - weiter mit ${neu.name}`);
-        this.gpu = neu;
-      } else {
-        this.log(`[ELFIX HOCHRECHNER] ${bisher.name}: kein Grafikspeicher fuer libplacebo, keine andere Karte`);
-      }
-      return neu;
-    }).catch(() => null).finally(() => { this.gpuWechsel = null; });
-    return this.gpuWechsel;
-  }
-
-  /*
-   * Die zweite Sicherung neben -rw_timeout (8.12.2026): ffmpeg blieb nach
-   * einigen Stuecken stumm stehen - 0 % CPU, keine Meldung -, und der
-   * Fernseher wartete vergeblich. Hat der laufende ffmpeg schon Bilder
-   * gerechnet und zaehlt seit STILLSTAND_MS kein weiteres, wird er ab dem
-   * gewuenschten Stueck neu gestartet. Gemessen wird am Bildzaehler, nicht an
-   * fertigen Stuecken: eine langsamere Karte (RTX 3050) braucht laenger je
-   * Stueck und wurde sonst faelschlich neu gestartet. Ein Anlauf ohne ein
-   * einziges Bild zaehlt nicht.
-   */
-  stillstandPruefen(sitzung, nummer) {
+  /** Ein ausbleibender Bildzähler wird einmal je Lauf gemeldet. */
+  stillstandPruefen(sitzung) {
     const lauf = sitzung.lauf;
-    if (!lauf || lauf.ende || lauf.bilder === 0) return;
+    if (!lauf || lauf.ende || lauf.bilder === 0 || lauf.stillstandGemeldet) return;
     if (Date.now() - lauf.bilderAm < STILLSTAND_MS) return;
-    this.log(`[ELFIX HOCHRECHNER] ffmpeg rechnet seit ${Math.round((Date.now() - lauf.bilderAm) / 1000)} s kein Bild (bei ${lauf.bilder}) - neu ab ${nummer}`);
-    this.laufStarten(sitzung, nummer);
+    lauf.stillstandGemeldet = true;
+    lauf.warnung = "Der Hochrechner liefert gerade keine neuen Bilder. Ein schnelleres Profil wählen, wenn der Puffer nicht reicht.";
+    sitzung.warnung = lauf.warnung;
+    this.log(`[ELFIX HOCHRECHNER] ${sitzung.warnung} (${Math.round((Date.now() - lauf.bilderAm) / 1000)} s, Bild ${lauf.bilder})`);
   }
 
+
+  /** Volle HLS-Puffer und Pausen sind keine verwaisten Desktop-Sitzungen. */
+  sitzungAbgelaufen(sitzung, jetzt = Date.now()) {
+    // Ein voller HLS-Puffer erzeugt keine GETs. Auch eine Pause darf die aktive
+    // Sitzung samt fertig gerechneter Segmente nicht nach 90 s verschwinden lassen.
+    return !sitzung.gehalten && jetzt - sitzung.zuletzt > (sitzung.vorrat ? 5 * 60 * 1000 : LEERLAUF_MS);
+  }
+
+  /** Der eigene Player gibt diese Sitzung beim Quellenwechsel explizit frei. */
+  sitzungHalten(id) {
+    const sitzung = this.sitzungen.get(id);
+    if (!sitzung || sitzung.beendet) return false;
+    sitzung.gehalten = true;
+    sitzung.vorrat = false;
+    return true;
+  }
 
   sitzungBeenden(id) {
     const sitzung = this.sitzungen.get(id);
     if (!sitzung) return;
     this.sitzungen.delete(id);
+    sitzung.beendet = true;
     clearInterval(sitzung.leerlauf);
     try { sitzung.lauf?.prozess?.kill("SIGKILL"); } catch { /* schon weg */ }
     sitzung.puffer?.beenden();

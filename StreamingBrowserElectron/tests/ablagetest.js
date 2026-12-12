@@ -37,6 +37,21 @@ try {
     geworfen && fs.readFileSync(datei, "utf8") === alt);
   pruefe("und hinterlaesst keine halbe Zwischendatei", fs.readdirSync(wurzel).length === 1, fs.readdirSync(wurzel).join(","));
 
+  const keinPlatz = () => { const fehler = new Error("disk full"); fehler.code = "ENOSPC"; throw fehler; };
+  for (const [phase, methode] of [["Schreiben", "writeSync"], ["Abschluss", "fsyncSync"], ["Umbenennen", "renameSync"]]) {
+    let fehlgeschlagen = false;
+    try { ablage.sicherSchreiben(datei, '[{"id":"neu"}]', { fs: { ...fs, [methode]: keinPlatz } }); }
+    catch (fehler) { fehlgeschlagen = fehler.code === "ENOSPC"; }
+    pruefe(`Platzmangel beim ${phase} behaelt die alte Datei`, fehlgeschlagen && fs.readFileSync(datei, "utf8") === alt);
+    pruefe(`Platzmangel beim ${phase} hinterlaesst keine Zwischendatei`, fs.readdirSync(wurzel).length === 1);
+  }
+  const kurzGeschrieben = { ...fs, writeSync: (handle, text) => fs.writeSync(handle, String(text).slice(0, 5)) };
+  let erkannt = false;
+  try { ablage.sicherSchreiben(datei, '[{"id":"neu"}]', { fs: kurzGeschrieben }); }
+  catch (fehler) { erkannt = fehler.code === "ENOSPC"; }
+  pruefe("Eine unvollstaendige Schreiboperation wird erkannt und bewahrt die alte Datei",
+    erkannt && fs.readFileSync(datei, "utf8") === alt && fs.readdirSync(wurzel).length === 1);
+
   // Unter Windows haelt manchmal ein Virenscanner das Ziel kurz fest.
   let versuche = 0;
   const festgehalten = { ...fs, renameSync: (von, nach) => {
@@ -47,6 +62,12 @@ try {
   ablage.sicherSchreiben(datei, "[1]", { fs: festgehalten });
   pruefe("Ein kurz festgehaltenes Ziel wird nach einem Moment ersetzt",
     versuche === 3 && fs.readFileSync(datei, "utf8") === "[1]");
+  const dauerhaftGesperrt = { ...fs, renameSync: () => { const fehler = new Error("busy"); fehler.code = "EBUSY"; throw fehler; } };
+  let nichtUeberschrieben = false;
+  try { ablage.sicherSchreiben(datei, "[2]", { fs: dauerhaftGesperrt }); }
+  catch (fehler) { nichtUeberschrieben = fehler.code === "EBUSY"; }
+  pruefe("Dauerhaft gesperrtes Ziel wird nicht unsicher direkt ueberschrieben",
+    nichtUeberschrieben && fs.readFileSync(datei, "utf8") === "[1]" && fs.readdirSync(wurzel).length === 1);
 
   // Alte eigene Zwischendateien raeumt der Start weg, fremde bleiben.
   const eigene = path.join(wurzel, `.favorites.json${ablage.ZWISCHEN_MARKE}1-1-x.tmp`);

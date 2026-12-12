@@ -338,8 +338,8 @@ async function gemeinsamStarten(host, gast) {
     /if \(urteil\.tun === "tempo"\)[\s\S]{0,200}if \(urteil\.tun === "fassung"\)/.test(main));
   pruefe("Wer in einer Runde startet, nimmt deren Fassung",
     /rundenFassungFuer\(url\)/.test(main) && /linkFuerFassung\(gelesen\.links/.test(main));
-  pruefe("Gibt sie nichts her, bleibt es nicht schwarz",
-    /zurueck zur freien Wahl/.test(main));
+  pruefe("Bei Hosterfehlern bleiben Alternativen in der Fassung der Runde",
+    main.includes("link.adresse !== rundenLink.adresse && passt(link)") && main.includes("...quellenOptionen, links: andere"));
   pruefe("Als Host wird die eigene Fassungswahl gemeldet",
     /meldeFassungInDieRunde\(gewaehlt\)/.test(main));
 

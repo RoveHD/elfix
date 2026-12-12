@@ -122,7 +122,7 @@ function pruefe(name, bedingung, detail) {
       abruf: async (url) => new Response(quellen.get(url) || null, { status: quellen.has(url) ? 200 : 404 }) });
     h.zustand = "bereit";
     h.wunsch = { verfahren: "animejanai", stufe: "balanced", linien: true };
-    h.aji = { tempo: { balanced: 70, performance: 130 } };
+    h.aji = { ordner, tempo: { balanced: 70, performance: 130 } };
     h.esrgan = { tempo: { allgemein: 38, anime: 80 } };
     let vorbereitet = 0;
     h.esrganVorbereiten = async () => { vorbereitet++; return h.esrgan; };
@@ -147,9 +147,25 @@ function pruefe(name, bedingung, detail) {
       pruefe("3b. S.to-Serie bestellt Real-ESRGAN Allgemein auf dem PC",
         real.ok && serie.verfahren === "Real-ESRGAN Allgemein" && serie.hoster === "VOE" && serie.ziel?.hoehe === 2160
         && h.sitzungen.get(serie.id)?.verfahren.linien === false, JSON.stringify(serie));
+      const serienSitzung = h.sitzungen.get(serie.id);
+      h.aji.karte = "eine später gewählte Karte";
+      h.wunsch.stufe = "performance";
+      pruefe("3b.1 Der konkrete Sitzungsplan bleibt nach späteren Einstellungen erhalten",
+        serie.plan?.modell === "4x_realesr-general-x4v3_fp16" && serienSitzung.laufzeit.aji.karte !== h.aji.karte
+        && Object.isFrozen(serienSitzung.plan) && Object.isFrozen(serienSitzung.verfahren));
+      const jetzt = Date.now();
+      serienSitzung.zuletzt = jetzt - 10 * 60 * 1000;
+      pruefe("3b.2 Gepufferte oder pausierte Desktop-Sitzung bleibt auch ohne neue GETs erhalten",
+        h.sitzungHalten(serie.id) && !h.sitzungAbgelaufen(serienSitzung, jetzt)
+        && h.sitzungAbgelaufen({ zuletzt: jetzt - 6 * 60 * 1000, vorrat: true }, jetzt));
+      h.wunsch.stufe = "balanced";
       const alt = await bestellen({});
       const anime = await alt.json();
       pruefe("3c. Ältere TV-App behält ihre AnimeJaNai-Wahl", alt.ok && /AnimeJaNai V3.1 Balanced/.test(anime.verfahren));
+      const voll = await bestellen({});
+      pruefe("3c.1 Ein dritter Auftrag wirft weder aktive Sitzung noch gepufferte Folge weg",
+        !voll.ok && /zwei aktive Sitzungen/.test((await voll.json()).fehler)
+        && h.sitzungen.has(serie.id) && h.sitzungen.has(anime.id));
       h.esrgan.tempo.allgemein = 20;
       const langsam = await bestellen({ inhalt: "realfilm" });
       pruefe("3d. Zu langsames Realfilm-Modell liefert einen Rückfallgrund", !langsam.ok && /zu langsam/.test((await langsam.json()).fehler));
@@ -157,9 +173,156 @@ function pruefe(name, bedingung, detail) {
       const download = await bestellen({ inhalt: "realfilm" });
       pruefe("3e. Fehlendes Modell startet im Hintergrund und hält den TV nicht auf",
         !download.ok && /vorbereitet/.test((await download.json()).fehler) && vorbereitet === 3);
+      h.sitzungBeenden(serie.id);
+      h.sitzungBeenden(anime.id);
+      fs.writeFileSync(path.join(ordner, "animejanai.conf"), "alter Profilstand");
+      let sdVorbereitet = 0;
+      h.sdVorbereiten = async () => { sdVorbereitet++; };
+      quellen.set(master, "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1300000,RESOLUTION=854x480\n480p.m3u8\n");
+      quellen.set("https://quelle.example/480p.m3u8", quellen.get(medien));
+      const sdAntwort = await bestellen({ bild: { breite: 1920, hoehe: 1080 },
+        wahl: { verfahren: "animejanai", stufe: "sdhd", linien: false } });
+      const sd = await sdAntwort.json();
+      const sdSitzung = h.sitzungen.get(sd.id);
+      const sdConf = fs.readFileSync(path.join(sdSitzung.ordner, "animejanai.conf"), "utf8");
+      pruefe("3f. 480p→1080p aktiviert SD V1 → HD V3.1 in einer Sitzung und Encoder-Konfiguration",
+        sdAntwort.ok && sdVorbereitet === 1 && sd.plan.kette.length === 2
+        && sd.plan.zwischen[0].hoehe === 960 && sd.plan.ausgang.hoehe >= 1078
+        && sdConf.includes("chain_1_model_1_name=2x_AnimeJaNai_SD_V1")
+        && sdConf.includes("chain_1_model_2_name=2x_AnimeJaNai_HD_V3.1_Balanced"));
+      h.sitzungBeenden(sd.id);
+      const vierK = await bestellen({ wahl: { verfahren: "animejanai", stufe: "sdhd", linien: false } });
+      const vierKPlan = await vierK.json();
+      pruefe("3f.1 480p→4K nimmt vor dem Start HD allein statt der gemessen zu langsamen Kette",
+        vierK.ok && vierKPlan.plan.kette.length === 1 && sdVorbereitet === 1);
+      h.sitzungBeenden(vierKPlan.id);
+      quellen.set(master, "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2200000,RESOLUTION=1280x720\n720p.m3u8\n");
+      const hdAntwort = await bestellen({ wahl: { verfahren: "animejanai", stufe: "sdhd", linien: false } });
+      const hd = await hdAntwort.json();
+      pruefe("3g. 720p nutzt bei SD→HD-Wahl nur HD ohne zweiten Modellaufruf",
+        hdAntwort.ok && hd.plan.kette.length === 1 && sdVorbereitet === 1
+        && /V3.1 Balanced/.test(hd.verfahren));
+      h.sitzungBeenden(hd.id);
+      quellen.set(master, "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=640x360\n360p.m3u8\n");
+      quellen.set("https://quelle.example/360p.m3u8", quellen.get(medien));
+      h.aji.tempo.balanced = 25;
+      const schwacheKarte = await bestellen({ wahl: { verfahren: "animejanai", stufe: "sdhd", linien: false } });
+      const schnell = await schwacheKarte.json();
+      pruefe("3h. 360p→4K wählt vor dem Start die schnellere HD-Stufe auf der langsameren Karte",
+        schwacheKarte.ok && schnell.plan.kette.length === 2
+        && /HD_V3.1_Performance/.test(schnell.plan.kette[1]) && sdVorbereitet === 2);
+      h.sitzungBeenden(schnell.id);
+      h.bildrateHolen = async () => 30;
+      const hoheBildrate = await bestellen({ wahl: { verfahren: "animejanai", stufe: "sdhd", linien: false } });
+      const einzel = await hoheBildrate.json();
+      pruefe("3i. 30-FPS-Quelle nimmt vor dem Start eine HD-Stufe statt einer zu langsamen Kette",
+        hoheBildrate.ok && einzel.plan.kette.length === 1 && sdVorbereitet === 2
+        && /HD_V3.1_Performance/.test(einzel.plan.kette[0]));
+      h.sitzungBeenden(einzel.id);
+      h.bildrateHolen = async () => 0;
+      const unbekannteBildrate = await bestellen({ wahl: { verfahren: "animejanai", stufe: "sdhd", linien: false } });
+      const ohneFps = await unbekannteBildrate.json();
+      pruefe("3j. Unbekannte Bildrate aktiviert die nicht gemessene SD-HD-Kette nicht",
+        unbekannteBildrate.ok && ohneFps.plan.kette.length === 1 && sdVorbereitet === 2);
+      h.sitzungBeenden(ohneFps.id);
+      const auto = { wahl: { verfahren: "animejanai", automatisch: true, stufe: "performance", linien: false } };
+      h.aji.tempo = { sharp: 32, balanced: 40, performance: 65 };
+      for (const [fps, erwartet] of [[25, "sharp"], [30, "balanced"], [50, "performance"], [0, "performance"]]) {
+        h.bildrateHolen = async () => fps;
+        const a = await (await bestellen(auto)).json();
+        pruefe("Auto bei " + fps + " FPS wählt " + erwartet + " einmal vor dem Start",
+          h.sitzungen.get(a.id)?.verfahren.stufe === erwartet && a.plan.quellFps === (fps || null));
+        h.sitzungBeenden(a.id);
+      }
+      h.bildrateHolen = async () => 60;
+      const knapp = await bestellen(auto);
+      pruefe("Auto startet bei fehlender Reserve keinen Encoder", !knapp.ok && /Leistungsreserve/.test((await knapp.json()).fehler) && h.sitzungen.size === 0);
+      quellen.set(master, "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=8000000,RESOLUTION=3840x2160\n720p.m3u8\n");
+      const uhd = await bestellen(auto);
+      pruefe("Auto lässt 4K im Original", !uhd.ok && /Originalbild/.test((await uhd.json()).fehler) && h.sitzungen.size === 0);
     } finally {
       await h.ausschalten();
     }
+  }
+
+  /* Laufende Sitzungen verwenden ihre Hardware, auch nach einem Seek. */
+  {
+    const { EventEmitter } = require("node:events");
+    const datei = path.join(__dirname, "../src/hochrechner-dienst.js");
+    const moduleRequire = require("node:module").createRequire(datei);
+    const prozesse = [];
+    const modul = { exports: {} };
+    const c = vm.createContext({ module: modul, exports: modul.exports, process, console, Buffer, URL, fetch,
+      setTimeout, clearTimeout, setInterval, clearInterval,
+      require(name) {
+        if (name !== "node:child_process") return moduleRequire(name);
+        return { ...moduleRequire(name), spawn(exe, args) {
+          const prozess = new EventEmitter();
+          prozess.stdout = new EventEmitter();
+          prozess.stderr = new EventEmitter();
+          prozess.kill = () => {};
+          prozesse.push({ exe, args, prozess });
+          return prozess;
+        } };
+      } });
+    vm.runInContext(fs.readFileSync(datei, "utf8"), c, { filename: datei });
+    const h = new modul.exports.Hochrechner({ ordner: os.tmpdir(), zugang: () => "" });
+    const ordner = fs.mkdtempSync(path.join(os.tmpdir(), "elfix-session-lock-"));
+    const gpu = Object.freeze({ nvenc: 1, vulkan: "7", encoder: "hevc_nvenc", name: "feste GPU" });
+    const sitzung = { id: "test", ordner, quelle: { adresse: "https://quelle.example/video.m3u8", referer: "" },
+      ziel: { breite: 2560, hoehe: 1440 }, shaderDatei: "shader.glsl", verfahren: { art: "anime4k" },
+      laufzeit: { exe: "festes-ffmpeg.exe", gpu, vergleich: false } };
+    h.gpu = { nvenc: 0, vulkan: "0", encoder: "hevc_amf", name: "neu gewählte GPU" };
+    h.exe = "anderes-ffmpeg.exe";
+    h.laufStarten(sitzung, 12);
+    const erster = prozesse[0];
+    pruefe("4a. Ein Seek verwendet dieselbe GPU und das gespeicherte Programm",
+      erster.exe === "festes-ffmpeg.exe" && erster.args[erster.args.indexOf("-gpu") + 1] === "1"
+      && erster.args.includes("vulkan=vk:7"));
+    erster.prozess.stderr.emit("data", "VK_ERROR_OUT_OF_DEVICE_MEMORY");
+    erster.prozess.emit("exit", 1);
+    pruefe("4b. Speicherfehler wechselt weder GPU noch Stream-Prozess",
+      prozesse.length === 1 && h.gpu.name === "neu gewählte GPU" && /Grafikspeicher/.test(sitzung.warnung));
+    const antwort = () => ({ status: null, destroyed: false, writableEnded: false,
+      writeHead(status) { this.status = status; }, end(text) { this.text = text; this.writableEnded = true; } });
+    const fehlerAntwort = antwort();
+    await h.stueckSenden(sitzung, 12, fehlerAntwort);
+    pruefe("4c. Wiederholte Fragmentanfrage startet einen gescheiterten Stream nicht neu",
+      fehlerAntwort.status === 502 && prozesse.length === 1);
+    const weg = antwort();
+    weg.destroyed = true;
+    await h.stueckSenden(sitzung, 40, weg);
+    pruefe("4d. Eine abgebrochene Anfrage löst keinen Seek oder Prozessstart aus", prozesse.length === 1);
+
+    h.laufStarten(sitzung, 12);
+    const alt = antwort();
+    const wartend = h.stueckSenden(sitzung, 13, alt);
+    setTimeout(() => h.laufStarten(sitzung, 40), 20);
+    await wartend;
+    pruefe("4e. Eine alte Anfrage kann den neueren Seek nicht zurücksetzen",
+      alt.status === 409 && prozesse.length === 3 && sitzung.lauf.ab === 40);
+    const offen = antwort();
+    const abbrechend = h.stueckSenden(sitzung, 41, offen);
+    setTimeout(() => { offen.destroyed = true; }, 20);
+    await abbrechend;
+    pruefe("4f. Ein Verbindungsabbruch beendet das Warten ohne weitere Antwort", offen.status === null && prozesse.length === 3);
+    h.laufStarten(sitzung, 42);
+    const vollePlatte = prozesse.at(-1).prozess;
+    vollePlatte.stderr.emit("data", "No space left on device");
+    vollePlatte.emit("exit", 1);
+    const speicherAntwort = antwort();
+    await h.stueckSenden(sitzung, 42, speicherAntwort);
+    pruefe("4g. Volle Festplatte meldet den Grund und startet keinen neuen Encoder",
+      /Kein freier Speicherplatz/.test(sitzung.warnung) && speicherAntwort.status === 502 && prozesse.length === 4);
+    h.laufStarten(sitzung, 43);
+    const startFehler = Object.assign(new Error("spawn ENOSPC"), { code: "ENOSPC" });
+    prozesse.at(-1).prozess.emit("error", startFehler);
+    prozesse.at(-1).prozess.emit("exit", null);
+    const startAntwort = antwort();
+    await h.stueckSenden(sitzung, 43, startAntwort);
+    pruefe("4h. Auch ein Fehler beim Encoder-Start beendet die Anfrage sofort",
+      startAntwort.status === 502 && prozesse.length === 5 && /Kein freier Speicherplatz/.test(sitzung.warnung));
+    fs.rmSync(ordner, { recursive: true, force: true });
   }
 
   console.log(`${pruefungen.filter(Boolean).length}/${pruefungen.length} bestanden`);

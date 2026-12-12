@@ -53,7 +53,7 @@ function zeitstempel(datum = new Date()) {
 
 /**
  * Schreibt `text` so nach `datei`, dass dort danach entweder die alte oder die
- * neue Fassung steht. Wirft nur, wenn auch der letzte Ausweg scheitert.
+ * neue Fassung steht. Bei Platzmangel bleibt die alte Fassung unberuehrt.
  */
 function sicherSchreiben(datei, text, optionen = {}) {
   const fs = optionen.fs || require("fs");
@@ -63,16 +63,22 @@ function sicherSchreiben(datei, text, optionen = {}) {
     `.${path.basename(datei)}${ZWISCHEN_MARKE}${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.tmp`);
   const handle = fs.openSync(zwischen, "w");
   try {
-    fs.writeSync(handle, String(text));
+    const inhalt = String(text);
+    if (fs.writeSync(handle, inhalt) !== Buffer.byteLength(inhalt)) {
+      const fehler = new Error("Nicht genug Speicherplatz fuer die vollstaendige Datei");
+      fehler.code = "ENOSPC";
+      throw fehler;
+    }
     // Ohne fsync kann nach einem Stromausfall eine umbenannte, aber leere
     // Datei stehen - genau der Fall, gegen den das hier gebaut ist.
-    try { fs.fsyncSync(handle); } catch (_) {}
+    try { fs.fsyncSync(handle); }
+    catch (fehler) { if (["ENOSPC", "EDQUOT"].includes(fehler?.code)) throw fehler; }
+    fs.closeSync(handle);
   } catch (fehler) {
     try { fs.closeSync(handle); } catch (_) {}
     try { fs.rmSync(zwischen, { force: true }); } catch (_) {}
     throw fehler;
   }
-  fs.closeSync(handle);
   // Unter Windows haelt ein Virenscanner oder der Indexdienst die Zieldatei
   // manchmal einen Augenblick fest. Dann kurz warten und noch einmal.
   for (let versuch = 0; ; versuch += 1) {
@@ -84,14 +90,10 @@ function sicherSchreiben(datei, text, optionen = {}) {
         schlafenSynchron(25 * (versuch + 1));
         continue;
       }
-      // Letzter Ausweg: direkt schreiben. Nicht sicher, aber besser, als die
-      // Aenderung zu verlieren - die Zwischendatei raeumen wir so oder so weg.
-      try {
-        fs.writeFileSync(datei, String(text));
-      } finally {
-        try { fs.rmSync(zwischen, { force: true }); } catch (_) {}
-      }
-      return;
+      // Ein direkter Schreibversuch koennte die alte Datei abschneiden,
+      // falls gerade auch der Speicherplatz ausgeht. Sie bleibt erhalten.
+      try { fs.rmSync(zwischen, { force: true }); } catch (_) {}
+      throw fehler;
     }
   }
 }

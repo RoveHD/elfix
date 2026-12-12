@@ -45,3 +45,13 @@ multi.raeume.get('one').nachrichtVerarbeiten(JSON.stringify({type:'watchstate',k
 assert.equal(received[0].room,'two'); assert.equal(received[1].room,'one');
 console.log('OK Watchparty-Recovery-Transport: Capability, Statussanitisierung, Abbruch und exakte Raumzuordnung');
 
+// `ws.close()` auf einer noch nicht aufgebauten Verbindung emittiert einen
+// asynchronen Fehler. Auch nach dem Trennen muss dieser abgefangen werden.
+const WebSocket = require('../../sync-server/node_modules/ws');
+const verbindungsProbe = new Watchparty({ WebSocketKlasse: WebSocket });
+const frueherSocket = verbindungsProbe.socket = new WebSocket('ws://127.0.0.1:1');
+assert.equal(frueherSocket.readyState, WebSocket.CONNECTING);
+verbindungsProbe.trennen();
+assert.equal(typeof frueherSocket.onerror, 'function');
+setTimeout(() => console.log('OK Watchparty: Trennen waehrend Verbindungsaufbau ohne Hauptprozess-Absturz'), 50);
+

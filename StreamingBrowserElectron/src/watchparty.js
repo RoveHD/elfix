@@ -492,7 +492,9 @@ class Watchparty {
     this.aufVoice({ type: "voiceleft", reason: "disconnected" });
     socket.onopen = null;
     socket.onmessage = null;
-    socket.onerror = null;
+    // `ws` meldet close() im CONNECTING-Zustand asynchron als Fehler.
+    // Ohne Handler beendet dieses Ereignis den Electron-Hauptprozess.
+    socket.onerror = () => {};
     socket.onclose = null;
     try {
       socket.close();

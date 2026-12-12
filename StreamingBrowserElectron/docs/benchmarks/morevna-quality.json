@@ -1,0 +1,93 @@
+[
+  {
+    "label": "V2 Performance",
+    "models": [
+      "2x_AnimeJaNai_V2_SuperUltraCompact_100k"
+    ],
+    "source": "Morevna 2D anime, 12 s, 90-102 s, 854x480 H264 CRF24",
+    "reference": "1920x1080 H264 CRF10 from original AVI",
+    "target": "1920x1080",
+    "gpu": "RTX 4070",
+    "outputCodec": "FFV1 lossless",
+    "elapsedMs": 5196,
+    "ssim": 0.964838,
+    "psnr": 35.799304,
+    "outputBytes": 340836804
+  },
+  {
+    "label": "V2 Balanced",
+    "models": [
+      "2x_AnimeJaNai_V2_UltraCompact_30k"
+    ],
+    "source": "Morevna 2D anime, 12 s, 90-102 s, 854x480 H264 CRF24",
+    "reference": "1920x1080 H264 CRF10 from original AVI",
+    "target": "1920x1080",
+    "gpu": "RTX 4070",
+    "outputCodec": "FFV1 lossless",
+    "elapsedMs": 6636,
+    "ssim": 0.966899,
+    "psnr": 36.038555,
+    "outputBytes": 343139513
+  },
+  {
+    "label": "V2 Quality",
+    "models": [
+      "2x_AnimeJaNai_V2_Compact_36k"
+    ],
+    "source": "Morevna 2D anime, 12 s, 90-102 s, 854x480 H264 CRF24",
+    "reference": "1920x1080 H264 CRF10 from original AVI",
+    "target": "1920x1080",
+    "gpu": "RTX 4070",
+    "outputCodec": "FFV1 lossless",
+    "elapsedMs": 8507,
+    "ssim": 0.965666,
+    "psnr": 35.509495,
+    "outputBytes": 338919502
+  },
+  {
+    "label": "V3.1 Standard Balanced",
+    "models": [
+      "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16"
+    ],
+    "source": "Morevna 2D anime, 12 s, 90-102 s, 854x480 H264 CRF24",
+    "reference": "1920x1080 H264 CRF10 from original AVI",
+    "target": "1920x1080",
+    "gpu": "RTX 4070",
+    "outputCodec": "FFV1 lossless",
+    "elapsedMs": 5788,
+    "ssim": 0.971961,
+    "psnr": 36.336754,
+    "outputBytes": 281504888
+  },
+  {
+    "label": "V3.1 Sharp Balanced",
+    "models": [
+      "2x_AnimeJaNai_HD_V3.1Sharp1_Balanced_SPANF3_b8f64_unshuffle_fp16"
+    ],
+    "source": "Morevna 2D anime, 12 s, 90-102 s, 854x480 H264 CRF24",
+    "reference": "1920x1080 H264 CRF10 from original AVI",
+    "target": "1920x1080",
+    "gpu": "RTX 4070",
+    "outputCodec": "FFV1 lossless",
+    "elapsedMs": 6182,
+    "ssim": 0.975837,
+    "psnr": 37.877521,
+    "outputBytes": 292309474
+  },
+  {
+    "label": "SD V1 + V3.1 Balanced",
+    "models": [
+      "2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo",
+      "2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16"
+    ],
+    "source": "Morevna 2D anime, 12 s, 90-102 s, 854x480 H264 CRF24",
+    "reference": "1920x1080 H264 CRF10 from original AVI",
+    "target": "1920x1080",
+    "gpu": "RTX 4070",
+    "outputCodec": "FFV1 lossless",
+    "elapsedMs": 17022,
+    "ssim": 0.972584,
+    "psnr": 36.708626,
+    "outputBytes": 278891172
+  }
+]

@@ -64,7 +64,11 @@ app.whenReady().then(async () => {
     assert.equal(decke.getBounds().height, 52, "Erst fertige Maske gibt den Dialog frei");
     assert.equal(await lokal.executeJavaScript("document.getElementById('zurueckZumPlayer').textContent.trim()"), "Abbrechen");
     assert.equal(await lokal.executeJavaScript("Boolean(document.getElementById('anbieterSeiteAnzeigen')||document.getElementById('anbieterStatusHinweis'))"), false);
-    const maske = await seite.executeJavaScriptInIsolatedWorld(987, [{ code: tor.dialogMaskeScript() }]);
+    let maske;
+    await warte(async () => {
+      maske = await seite.executeJavaScriptInIsolatedWorld(987, [{ code: tor.dialogMaskeScript() }]).catch(() => null);
+      return maske?.width > 0 && maske?.height > 0;
+    });
     assert.ok(maske.width > 0 && maske.height > 0);
     assert.deepEqual([maske.viewportWidth, maske.viewportHeight], [view.getBounds().width, view.getBounds().height]);
     assert.equal(await seite.executeJavaScript("document.elementFromPoint(2,2)?.parentElement?.id"), "__elfixAnbieterAbdeckung", "Aussenwelt bleibt verdeckt und blockiert");
@@ -73,7 +77,8 @@ app.whenReady().then(async () => {
       seite.sendInputEvent({ type: "mouseDown", ...punkt, button: "left", clickCount: 1 });
       seite.sendInputEvent({ type: "mouseUp", ...punkt, button: "left", clickCount: 1 });
       await warte(async () => (await lokal.executeJavaScript("document.body.dataset.phase")) === "laden");
-      assert.equal(await seite.executeJavaScript("document.getElementById('__elfixAnbieterLaden').textContent"), "Video wird geladen …");
+      await warte(async () => await seite.executeJavaScript("document.getElementById('__elfixAnbieterLaden')?.textContent")
+        .catch(() => "") === "Video wird geladen …");
       assert.equal(await seite.executeJavaScript("document.elementFromPoint(innerWidth/2,innerHeight/2)?.closest('#__elfixAnbieterAbdeckung')?.id"), "__elfixAnbieterAbdeckung");
       assert.equal(decke.getBounds().height, 52);
       assert.equal(await seite.executeJavaScript("new Promise(resolve=>requestAnimationFrame(()=>resolve(document.visibilityState)))"), offscreen ? "hidden" : "visible", "Auch nach echtem Weiter laufen Originalseite und Iframe weiter; Offscreen-Fenster bleibt nativ verborgen");

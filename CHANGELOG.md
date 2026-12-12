@@ -3,6 +3,14 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.1.13 — 12. Dezember 2026
+
+- **Watchparty und Doodstream.** Der Direktplayer prüft die angeforderte Doodstream-Einbettung wie die Anbieterseite. Bei einem blockierten Hoster endet die Suche dort schneller. Alternativen bleiben in der gewählten Sprachfassung.
+- **Automatisches Upscaling.** Die Desktop-App bereitet die Modelle im Hintergrund vor. Bei Anime bevorzugt sie AnimeJaNai V3.1 Sharp Balanced, wenn die lokale Leistungsmessung genug Reserve zeigt. Für Realfilme und Serien nutzt sie Real-ESRGAN. Die Wahl bleibt während der Wiedergabe fest.
+- **SD → HD für Anime.** In den Bildqualitätseinstellungen ist die zweistufige Verarbeitung für passende SD-Quellen wählbar. Der Player zeigt Modell, GPU, Auflösungen und Renderfortschritt.
+- **Pausieren und Vorladen.** Der Desktop-Player hält die vorgerechnete Folge auch bei längerer Pause. Im Automatikmodus kann er die nächste Folge vorbereiten, sobald der Encoder fertig ist und genügend Platz frei ist.
+- **Stabilität.** ELFIX meldet Speicherplatzprobleme und behandelt das Schließen noch nicht verbundener Watchparty-Verbindungen.
+
 ## 2.1.12 — 11. Dezember 2026
 
 Der erste Build für 2.1.11 wurde vor der Veröffentlichung wegen einer Layout-Prüfung abgebrochen.

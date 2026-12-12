@@ -67,7 +67,9 @@ app.whenReady().then(async () => {
   ipcMain.handle("spieler:chat-status", () => ({ active: false, messages: [] }));
   ipcMain.handle("spieler:hochrechner-fortschritt", (_event, id) => {
     assert.equal(id, 41);
-    return { von: 2, bis: 6 };
+    return { von: 2, bis: 6, plan: { kette: ["AnimeJaNai V3.1 Balanced"], gpu: "RTX 4070",
+      eingang: { breite: 1280, hoehe: 720 }, ausgang: { breite: 3840, hoehe: 2160 }, quellFps: 24 },
+      verarbeitungFps: 34.2 };
   });
   const hochrechnerAnfragen = [];
   ipcMain.handle("spieler:hochrechner-vorrat", () => ({ bereit: false }));
@@ -162,14 +164,14 @@ app.whenReady().then(async () => {
   assert.deepEqual(toggles.at(-1), [true, "auto"]);
   assert.equal(await js("document.querySelector('#upscalingZiel .wahlText').textContent"), "Auto · Monitor (1440p)");
   assert.equal(await js("bild.paused"), true, "Changing the target preserves pause");
-  // Auf einen 4K-Monitor gezogen: Auto wechselt ohne neue Einstellung auf 4K.
+  // Das beim Videostart bestimmte Auto-Ziel bleibt auch auf einem anderen Monitor fest.
   const vorMonitor = toggles.length;
   window.webContents.enableDeviceEmulation({ screenPosition: "desktop", screenSize: { width: 3840, height: 2160 },
     viewPosition: { x: 0, y: 0 }, deviceScaleFactor: 0, viewSize: { width: 0, height: 0 }, scale: 1 });
   await until(() => js("screen.height===2160"));
   await js("window.dispatchEvent(new Event('resize'))");
-  await until(() => statuses.at(-1)?.ausgang?.breite === 3840);
-  assert.equal(await js("document.querySelector('#upscalingZiel .wahlText').textContent"), "Auto · Monitor (4K)");
+  assert.equal(statuses.at(-1)?.ausgang?.breite, 2560);
+  assert.equal(await js("document.querySelector('#upscalingZiel .wahlText').textContent"), "Auto · Monitor (1440p)");
   assert.equal(toggles.length, vorMonitor, "Monitorwechsel speichert keine neue Einstellung");
   // Ultrawide 5120 x 1440 bleibt bei 1440p.
   window.webContents.enableDeviceEmulation({ screenPosition: "desktop", screenSize: { width: 5120, height: 1440 },
@@ -187,6 +189,14 @@ app.whenReady().then(async () => {
     parseFloat(regler.style.getPropertyValue('--gerechnet-bis')) > parseFloat(regler.style.getPropertyValue('--gerechnet-von')),
     getComputedStyle(regler).backgroundImage.includes('99, 228, 186')
   ]`), [false, "Hochgerechnet 0:02–0:06", true, true, true], "Actual preload and CSS display the rendered interval on the timeline");
+  assert.match(await js("hochrechnerDetailsFeld.textContent"),
+    /Modell: AnimeJaNai V3\.1 Balanced · GPU: RTX 4070 · 1280×720 → 3840×2160 · Quelle: 24 FPS · Verarbeitung: 34\.2 FPS/);
+  assert.match(await js(`(hochrechnerFortschrittZeigen({von:2,bis:6,plan:{kette:['SD V1','HD V3.1'],
+    eingang:{breite:640,hoehe:360},zwischen:[{breite:1280,hoehe:720},{breite:2560,hoehe:1440}],
+    ausgang:{breite:3840,hoehe:2160},gpu:'RTX 4070',quellFps:24},verarbeitungFps:35.2}),
+    hochrechnerDetailsFeld.textContent)`),
+    /SD V1 → HD V3\.1 · GPU: RTX 4070 · 640×360 → 3840×2160 · Zwischen: 1280×720 → 2560×1440/);
+  assert.equal(await js("hochrechnerDetailsFeld.hidden"), false);
   assert.equal(await js(`(() => { schichtenZeigen(); const f=hochrechnerFortschrittFeld.getBoundingClientRect(), r=regler.getBoundingClientRect();
     return f.height > 0 && f.bottom <= r.top + 1 && f.right <= innerWidth; })()`), true,
     "Der hochgerechnete Bereich steht ueber der Zeitleiste (11.12.2026: \"weiter oben\")");
@@ -197,6 +207,7 @@ app.whenReady().then(async () => {
   }
   await js("hochrechnerSoll=false; hochrechnerFortschrittZeigen(null)");
   assert.equal(await js("hochrechnerFortschrittFeld.hidden"), true);
+  assert.equal(await js("hochrechnerDetailsFeld.hidden"), true);
   await js("bild.play()");
   assert.equal(await js(`(() => {
     upscalingMethodeWahl.auf();

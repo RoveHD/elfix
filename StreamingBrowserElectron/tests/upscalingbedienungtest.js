@@ -128,27 +128,26 @@ setLauf("https://s.to/serie/bad-cache/staffel-1/episode-1");
 assert.equal(context.spielerUpscalingVerfahren(), "realesrgan", "Optional metadata failure cannot prevent playback");
 brokenCache = false;
 
-// Beide echten Schreib-Hooks wechseln nur die Bildverarbeitung, dedupliziert.
+// Metadaten duerfen einen bereits festgelegten Stream nicht neu starten.
 const late = "https://s.to/serie/spaete-daten";
 setLauf(late + "/staffel-1/episode-1", "Spaete Daten");
 assert.equal(context.spielerUpscalingVerfahren(), "realesrgan");
+context.spielerUpscalingPlanSetzen();
 cache.pages[late] = { genres: [{ key: "anime", label: "Anime" }] };
 let beforeSent = sent.length, beforeStops = stops;
 context.saveTasteCacheSoon(); context.saveTasteCacheSoon();
-assert.equal(jobs.length, 1, "Multiple cache writes schedule one recheck");
-flush();
-assert.equal(stops, beforeStops + 1, "Late Anime data resets the previous video upscaler");
-assert.deepEqual(sent.slice(beforeSent), [["spieler:upscaling", true, "animejanai", 2160]]);
-beforeSent = sent.length;
-context.saveTasteCacheSoon(); flush();
-assert.equal(sent.length, beforeSent, "Unchanged genres do not restart processing");
+assert.equal(context.spielerUpscalingVerfahren(), "realesrgan", "Late Anime data leaves the running method fixed");
+assert.equal(stops, beforeStops, "Late Anime data does not reset the upscaler");
+assert.equal(sent.length, beforeSent, "No stream event for a metadata write");
+setLauf(late + "/staffel-1/episode-2", "Spaete Daten");
+assert.equal(context.spielerUpscalingVerfahren(), "animejanai", "The next episode sees the new metadata");
 
 delete cache.pages[late];
 setLauf(late + "/staffel-1/episode-1", "Spaete Daten");
 assert.equal(context.spielerUpscalingVerfahren(), "realesrgan");
 external.set("Spaete Daten", { konfidenz: "HIGH", genres: ["Zeichentrick"] });
 context.metadatenSpeichernSoon(); flush();
-assert.deepEqual(sent.at(-1), ["spieler:upscaling", true, "animejanai", 2160]);
+assert.equal(context.spielerUpscalingVerfahren(), "animejanai", "Fresh metadata is used before the next plan is fixed");
 
 for (const method of ["rtx", "fsr1", "anime4k"]) {
   settings.playback.videoUpscalingMethod = method;
