@@ -45,7 +45,7 @@ function speicherplatzFehler(fehler) {
 function ausfuehren(datei, argumente, zeitMs = 20000) {
   return new Promise((fertig) => {
     execFile(datei, argumente, { timeout: zeitMs, windowsHide: true, maxBuffer: 4 * 1024 * 1024 },
-      (fehler, aus, err) => fertig({ fehler, text: `${aus || ""}\n${err || ""}` }));
+      (fehler, aus, err) => fertig({ fehler, stdout: aus || "", text: `${aus || ""}\n${err || ""}` }));
   });
 }
 
@@ -1047,7 +1047,8 @@ class Hochrechner {
     const aus = await ausfuehren(ffprobe, ["-v", "error", "-headers", kopf, "-rw_timeout", "6000000",
       "-select_streams", "v:0", "-show_entries", "stream=avg_frame_rate,r_frame_rate", "-of", "json", quelle.adresse], 20000);
     try {
-      const strom = JSON.parse(aus.text.slice(aus.text.indexOf("{"))).streams?.[0] || {};
+      // TLS-Diagnosen auf stderr dürfen die gültige JSON-Ausgabe nicht entwerten.
+      const strom = JSON.parse(aus.stdout).streams?.[0] || {};
       return regeln.bildrate(strom.avg_frame_rate) || regeln.bildrate(strom.r_frame_rate) || unbekannt;
     } catch {
       return unbekannt;
@@ -1235,7 +1236,7 @@ class Hochrechner {
     const lauf = sitzung.lauf;
     const sekunden = lauf.bilderErstAm ? (Date.now() - lauf.bilderErstAm) / 1000 : 0;
     const verarbeitungFps = sekunden >= 5 ? Math.round((lauf.bilder - lauf.ersteBilder) / sekunden * 10) / 10 : null;
-    return { plan: sitzung.plan, fertig: lauf.ende === true && lauf.code === 0, verarbeitungFps, ...(sitzung.warnung ? { warnung: sitzung.warnung } : {}),
+    return { plan: sitzung.plan, dauer: sitzung.quelle.dauer, fertig: lauf.ende === true && lauf.code === 0, verarbeitungFps, ...(sitzung.warnung ? { warnung: sitzung.warnung } : {}),
       ...(bis >= lauf.ab ? { von: lauf.ab * regeln.STUECK_S,
         bis: Math.min(sitzung.quelle.dauer, (bis + 1) * regeln.STUECK_S) } : {}) };
   }

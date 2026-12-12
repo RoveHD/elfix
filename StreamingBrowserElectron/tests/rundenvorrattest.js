@@ -176,8 +176,9 @@ const ajnAuftrag = `{ id: 3, adresse: "https://example.invalid/v.mp4", typ: "dat
     const start = vm.runInContext("quelleStarten()", c);
     await schlaf(0);
     pruefe("Der Start zeigt den Namen des ladenden Verfahrens",
-      vm.runInContext('upscalingHinweis.textContent === "AnimeJaNai lädt …" && !upscalingHinweis.hidden', c));
+      vm.runInContext('upscalingHinweis.textContent === "AnimeJaNai wird vorbereitet · seit 0:00" && !upscalingHinweis.hidden', c));
     vm.runInContext('upscalingAnwenden(false, "animejanai", "auto")', c);
+    pruefe("Ausschalten beendet die Warteuhr", vm.runInContext("hochrechnerUhr.hidden && warteTimer === null", c));
     pruefe("Aus waehrend AnimeJaNai laedt: das Original startet sofort",
       bild.src === "https://example.invalid/v.mp4");
     offeneAntworten[0]({ ok: true, adresse: "https://example.invalid/alt.m3u8" });

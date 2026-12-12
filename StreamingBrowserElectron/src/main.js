@@ -1201,7 +1201,7 @@ function configureBrowserSession() {
     dynexVideo.antwort(browserSession, details);
     if (details.statusCode < 200 || details.statusCode >= 400) return;
     direktBeobachter.get(details.webContentsId)?.({
-      adresse: details.url, rahmen: frameQuelle(details), anfrageId: details.id,
+      adresse: details.url, rahmen: frameQuelle(details), anfrageId: details.id, medium: details.resourceType === "media",
       rahmenId: details.frame?.frameTreeNodeId
     });
   });
@@ -1297,14 +1297,24 @@ function installAdblock() {
       return;
     }
 
+    // Der Direktplayer lädt den eingebetteten Player in einer eigenen Ansicht.
+    // Nur dessen ursprüngliches Dokument erhält den Filtertyp der Anbieteransicht.
+    const beobachter = direktBeobachter.get(details.webContentsId);
+    let einbettung;
+    if (beobachter?.doodstream && details.resourceType === "mainFrame"
+      && /^https:\/\/(?:www\.)?(?:myvidplay|playmogo)\.com\/e\/[a-z0-9_-]+(?:[?#]|$)/i.test(details.url)) {
+      // AniWorld → myvidplay → playmogo. Der Videopfad bleibt beim Hostwechsel gleich.
+      const pfad = new URL(details.url).pathname;
+      beobachter.videoPfad ??= pfad;
+      if (beobachter.videoPfad === pfad) {
+        einbettung = details.url;
+        beobachter.playerAdresse = details.url.split("#")[0];
+      }
+    }
     if (!settings.adblock.enabled || provider.adblockEnabled === false) {
       callback({});
       return;
     }
-
-    // Der Direktplayer lädt den eingebetteten Player in einer eigenen Ansicht.
-    // Nur dessen ursprüngliches Dokument erhält den Filtertyp der Anbieteransicht.
-    const einbettung = direktBeobachter.get(details.webContentsId)?.einbettung;
     const urteil = adblockUrteil(details, provider, einbettung);
     if (urteil.block) {
       logBlocked(details, provider, urteil.rule, urteil.kategorie);
@@ -8826,28 +8836,31 @@ ipcMain.handle("spieler:hochrechner-quelle", async (ereignis, id, bild = {}) => 
   } else if (spielerVorrat) {
     spielerVorratBeenden();
   }
-  // Noch nie geladen: im Hintergrund vorbereiten. Der Player meldet den Grund.
-  if (!hochrechnerWerkzeugeDa(wahl.verfahren)) {
-    if (hochrechnerDarfLaden(true)) {
-      syncHochrechner({ laden: true }).then(() => hochrechner?.status().zustand === "bereit"
-        && hochrechner.verfahrenVorbereiten(wahl.verfahren, (text) => hochrechnerMelden(text)))
-        .then(() => hochrechnerMelden()).catch(() => {});
-    }
-    return { ok: false, grund: `${name} wird geladen – ab der nächsten Folge` };
+  // Ein laufender Modell-Download oder GPU-Test gehört noch zur Startvorbereitung.
+  const laden = hochrechnerDarfLaden(true);
+  if (!hochrechnerWerkzeugeDa(wahl.verfahren) && !laden) {
+    return { ok: false, grund: `${name} ist nicht installiert` };
   }
-  // Hoechstens 15 s auf einen Hochrechner warten, der noch aufbaut.
-  const aufgebaut = await Promise.race([syncHochrechner().then(() => true),
-    new Promise((fertig) => setTimeout(() => fertig(false), SPIELER_HOCHRECHNER_AUFBAU_MS))]);
+  const vorbereiten = async () => {
+    await syncHochrechner({ laden });
+    if (aktuell() && hochrechner?.status().zustand === "bereit") {
+      await hochrechner.verfahrenVorbereiten(wahl.verfahren, text => hochrechnerMelden(text));
+      hochrechnerMelden();
+    }
+    return true;
+  };
+  let aufbauFrist;
+  const aufgebaut = await Promise.race([vorbereiten(),
+    new Promise(fertig => { aufbauFrist = setTimeout(() => fertig(false),
+      wahl.automatisch ? 45000 : SPIELER_HOCHRECHNER_AUFBAU_MS); })]).finally(() => clearTimeout(aufbauFrist));
   if (!aktuell()) return { ok: false, grund: "alt" };
   if (!aufgebaut) return { ok: false, grund: "Hochrechner wird noch vorbereitet" };
   if (!hochrechner || hochrechner.status().zustand !== "bereit") {
     return { ok: false, grund: hochrechner?.status().grund || "Hochrechner nicht bereit" };
   }
-  // Laufzeit oder Modelle fehlen noch: im Hintergrund laden, nicht darauf warten.
-  if (!hochrechner.verfahrenGeladen(wahl.verfahren)) {
-    hochrechner.verfahrenVorbereiten(wahl.verfahren, (text) => hochrechnerMelden(text))
-      .then(() => hochrechnerMelden()).catch(() => {});
-    return { ok: false, grund: `${name} wird geladen – ab der nächsten Folge` };
+  if (!(wahl.verfahren === "realesrgan" ? hochrechner.esrgan : hochrechner.aji)) {
+    const grund = wahl.verfahren === "realesrgan" ? hochrechner.esrganGrund : hochrechner.ajiGrund;
+    return { ok: false, grund: grund || `${name} ist nicht bereit` };
   }
   // Zu langsame Karte: dem Player den Grund fuer die Warnung geben.
   const zuLangsam = spielerHochrechnerZuLangsam(wahl);
@@ -11495,7 +11508,7 @@ async function direktQuelleFuerAnsicht(provider, view, optionen = {}) {
       }
     }
     if (!ergebnis.ok && ergebnis.seite && !optionen.signal?.aborted) {
-      ergebnis = await direktQuelleBeobachten(provider, ergebnis.seite || eintrag.adresse, seite, optionen.signal)
+      ergebnis = await direktQuelleBeobachten(provider, ergebnis.seite || eintrag.adresse, seite, optionen.signal, eintrag.hoster)
         .catch(() => ergebnis);
     }
     if (ergebnis.ok) {
@@ -11510,7 +11523,7 @@ async function direktQuelleFuerAnsicht(provider, view, optionen = {}) {
   return { ok: false, grund: gescheitert[0] || "Keine Quelle", versuche: gescheitert, hosterliste: alle };
 }
 
-async function direktQuelleBeobachten(provider, adresse, referer, signal) {
+async function direktQuelleBeobachten(provider, adresse, referer, signal, hoster = "") {
   return direktbeobachtung.beobachten({
     kennung: browserSession.getUserAgent(),
     holen: (url, optionen) => browserSession.fetch(url, optionen),
@@ -11521,10 +11534,13 @@ async function direktQuelleBeobachten(provider, adresse, referer, signal) {
       } });
       const inhalt = view.webContents;
       const id = inhalt.id;
-      if (/^https:\/\/(?:www\.)?myvidplay\.com\/e\/[a-z0-9_-]+(?:[?#]|$)/i.test(url)) {
-        aufnehmen.einbettung = url.split("#")[0];
-      }
-      direktBeobachter.set(id, aufnehmen);
+      const medien = new Set();
+      const beobachter = eintrag => {
+        if (eintrag.medium && medien.size < 100) medien.add(eintrag.adresse);
+        aufnehmen(eintrag);
+      };
+      beobachter.doodstream = /^(doodstream|dood)$/i.test(hoster);
+      direktBeobachter.set(id, beobachter);
       webContentsProvider.set(id, provider.id);
       inhalt.setAudioMuted(true);
       inhalt.setWindowOpenHandler(({ url }) => {
@@ -11552,9 +11568,15 @@ async function direktQuelleBeobachten(provider, adresse, referer, signal) {
               document.querySelector(".jw-icon-playback, .vjs-big-play-button, .plyr__control--overlaid")?.click();
             }
             return { currentSrc: video?.currentSrc || "", dauer: Number(video?.duration) || 0,
-              seite: location.href, menschentor };
+              seite: location.href, menschentor, haupt: window === window.top,
+              bild: Boolean(video?.videoWidth && video.readyState >= 2 && !video.error) };
           })()`);
           const lagen = ergebnisse.map((ergebnis) => ergebnis?.value || ergebnis || {});
+          // Bei Doodstream sitzt das Video direkt im Hauptdokument. Dieses prüft
+          // bereits die Sichtbarkeit eingebetteter Bestätigungsfelder.
+          const player = beobachter.playerAdresse && lagen.find(lage => lage.haupt
+            && lage.seite === inhalt.getURL() && lage.seite.split("#")[0] === beobachter.playerAdresse);
+          if (player) return { ...player, medienDatei: player.bild && medien.has(player.currentSrc) };
           const beste = lagen.sort((a, b) => (b.dauer || 0) - (a.dauer || 0))[0]
             || { seite: inhalt.getURL() };
           // Die Abfrage kann im Hauptrahmen stehen, waehrend ein Werberahmen

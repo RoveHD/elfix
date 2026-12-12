@@ -256,7 +256,9 @@ function pruefe(name, bedingung, detail) {
       setTimeout, clearTimeout, setInterval, clearInterval,
       require(name) {
         if (name !== "node:child_process") return moduleRequire(name);
-        return { ...moduleRequire(name), spawn(exe, args) {
+        return { ...moduleRequire(name), execFile(_exe, _args, _optionen, fertig) {
+          fertig(null, '{"streams":[{"avg_frame_rate":"24000/1001"}]}', "TLS: Failed to send close message");
+        }, spawn(exe, args) {
           const prozess = new EventEmitter();
           prozess.stdout = new EventEmitter();
           prozess.stderr = new EventEmitter();
@@ -274,6 +276,8 @@ function pruefe(name, bedingung, detail) {
       laufzeit: { exe: "festes-ffmpeg.exe", gpu, vergleich: false } };
     h.gpu = { nvenc: 0, vulkan: "0", encoder: "hevc_amf", name: "neu gewählte GPU" };
     h.exe = "anderes-ffmpeg.exe";
+    pruefe("ffprobe liest die Bildrate trotz TLS-Warnung auf stderr",
+      Math.abs(await h.bildrateHolen(sitzung.quelle, 0) - 24000 / 1001) < 0.001);
     h.laufStarten(sitzung, 12);
     const erster = prozesse[0];
     pruefe("4a. Ein Seek verwendet dieselbe GPU und das gespeicherte Programm",

@@ -376,8 +376,10 @@ pruefe("Automatisch lädt beim Start der installierten App und in der Entwicklun
   /function hochrechnerDarfLaden\(laden\) \{\s*if \(settings\.playback\?\.videoUpscalingMethod !== "auto"\) return true;\s*return laden === true && app\.isPackaged;/.test(main)
   && main.includes("syncFern();\n  syncHochrechner({ laden: true });")
   && main.includes("const soll = fernseher || (desktopAnimeJaNai() && (hochrechnerWerkzeugeDa() || hochrechnerDarfLaden(laden)));"));
-pruefe("Ohne Werkzeuge meldet der Player den vorbereitenden Hochrechner vor dem Start",
-  /if \(!hochrechnerWerkzeugeDa\(wahl\.verfahren\)\) \{[^]*?return \{ ok: false, grund: `\$\{name\} wird geladen/.test(main)
+pruefe("Automatisch wartet vor dem Start auf den laufenden Modelltest und prüft den Auftrag erneut",
+  main.includes("await hochrechner.verfahrenVorbereiten(wahl.verfahren")
+  && main.includes("wahl.automatisch ? 45000 : SPIELER_HOCHRECHNER_AUFBAU_MS")
+  && main.includes("if (!aktuell()) return { ok: false, grund: \"alt\" };")
   && main.includes("const SPIELER_HOCHRECHNER_AUFBAU_MS = 15 * 1000;")
   && main.includes('if (!aufgebaut) return { ok: false, grund: "Hochrechner wird noch vorbereitet" };'));
 pruefe("Ueberholte Anfrage faellt nicht auf das Original zurueck",

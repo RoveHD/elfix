@@ -3,6 +3,12 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.1.14 — 13. Dezember 2026
+
+- **Ladezeit im Player.** Beim Vorbereiten und Puffern zeigt ELFIX die bisherige Wartezeit. Über der Zeitleiste steht eine geschätzte Restzeit für die gesamte Folge, sobald die nötigen Messwerte vorliegen.
+- **Automatisches Upscaling.** Die Automatik wartet beim Start bis zu 45 Sekunden auf die Modellvorbereitung. Eine TLS-Warnung beim Auslesen des Videos verwirft die erkannte Bildrate nicht mehr.
+- **Doodstream.** Der Direktplayer erkennt die Weiterleitung desselben Videos und kann bestätigte Videoadressen ohne Dateiendung übernehmen. Das hilft auch bei der Quellensuche in der Watchparty.
+
 ## 2.1.13 — 12. Dezember 2026
 
 - **Watchparty und Doodstream.** Der Direktplayer prüft die angeforderte Doodstream-Einbettung wie die Anbieterseite. Bei einem blockierten Hoster endet die Suche dort schneller. Alternativen bleiben in der gewählten Sprachfassung.

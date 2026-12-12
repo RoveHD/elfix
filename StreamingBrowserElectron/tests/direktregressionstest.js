@@ -561,6 +561,38 @@ pruefe("Der neue Hinweis erscheint auch bei bereits weitestem eigenen Eintrag", 
   assert.equal(eigen.newEpisodeLabel, undefined);
 });
 
+pruefe("Doodstream behält nur beim Hostwechsel desselben Videos den Einbettungsfilter", () => {
+  let anfrage;
+  const beobachter = { doodstream: true };
+  const filter = [];
+  const c = kontext({
+    browserSession: { webRequest: { onBeforeRequest(fn) { anfrage = fn; } } },
+    direktBeobachter: new Map([[1, beobachter]]), webContentsProvider: new Map([[1, "p"]]),
+    providers: [{ id: "p" }], anbieterAnfrageErfassen() {}, isChallengeOrVerificationUrl: () => false,
+    settings: { adblock: { enabled: true } },
+    adblockUrteil(_d, _p, adresse) { filter.push(adresse); return {}; }
+  }, ["installAdblock"]);
+  c.installAdblock();
+  const start = "https://myvidplay.com/e/abc";
+  const ziel = "https://playmogo.com/e/abc";
+  const lade = (url, resourceType = "mainFrame") => anfrage({ webContentsId: 1, url, resourceType }, () => {});
+  lade(start); lade(ziel); lade(ziel + "2"); lade("https://fremd.example/e/abc"); lade(ziel, "script");
+  assert.deepEqual(filter, [start, ziel, undefined, undefined, undefined]);
+  assert.equal(beobachter.playerAdresse, ziel);
+});
+
+pruefe("CDN-Adresse ohne Endung erfordert langes, bestätigtes Video", async () => {
+  const seite = "https://playmogo.com/e/test";
+  const currentSrc = "https://cdn.example/abcdef";
+  for (const [dauer, medienDatei, erwartet] of [[1430, true, true], [30, true, false], [1430, false, false]]) {
+    const ergebnis = await beobachtung.beobachten({ kennung: "Test", frist: 50,
+      oeffnen: async () => ({ lesen: async () => ({ seite, currentSrc, dauer, medienDatei }), schliessen() {} })
+    }, seite, "https://anbieter.example");
+    assert.equal(ergebnis.ok, erwartet);
+    if (erwartet) assert.equal(ergebnis.quelle.adresse, currentSrc);
+  }
+});
+
 pruefe("Stream-Beobachtung verwirft Werbung und nimmt die lange Folge", async () => {
   let geschlossen = 0;
   const ergebnis = await beobachtung.beobachten({ kennung: "Test",

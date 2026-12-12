@@ -80,6 +80,13 @@ async function beobachten(umgebung, adresse, referer, signal) {
         }
         const laufzeiten = Object.fromEntries(geprueft);
         const laenge = Number(lage.dauer) || 0;
+        // Signierte CDN-Adressen ohne Dateiendung nur nach bestätigtem Medienabruf
+        // und einem decodierten Bild des langen Hauptvideos übernehmen.
+        if (lage.medienDatei && Number.isFinite(laenge) && laenge >= spur.MINDESTLAUFZEIT_S
+          && /^https:\/\//i.test(lage.currentSrc) && spur.art(lage.currentSrc) === "nichts" && !arbeitsSignal.aborted) {
+          return { ok: true, quelle: { adresse: lage.currentSrc, typ: "datei", hoehe: 0 },
+            kopfzeilen, stationen: [adresse], seite };
+        }
         const datei = /^https?:/i.test(lage.currentSrc || "") && spur.art(lage.currentSrc) === "datei"
           && laenge >= spur.MINDESTLAUFZEIT_S;
         const brauchbar = beobachtungen.filter((eintrag) => laufzeiten[eintrag.adresse] >= spur.MINDESTLAUFZEIT_S);

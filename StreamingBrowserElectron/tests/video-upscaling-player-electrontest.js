@@ -205,6 +205,9 @@ app.whenReady().then(async () => {
     await js("schichtenZeigen();new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
     fs.writeFileSync(process.env.ELFIX_TEST_FORTSCHRITT_BILD, (await window.webContents.capturePage()).toPNG());
   }
+  assert.equal(await js(`(hochrechnerFortschrittZeigen({von:0,bis:60,dauer:180,
+    plan:{quellFps:24},verarbeitungFps:48}), hochrechnerFortschrittFeld.textContent)`),
+    "Hochgerechnet bis 1:00 · bis zum Ende noch ca. 1:00");
   await js("hochrechnerSoll=false; hochrechnerFortschrittZeigen(null)");
   assert.equal(await js("hochrechnerFortschrittFeld.hidden"), true);
   assert.equal(await js("hochrechnerDetailsFeld.hidden"), true);
@@ -221,6 +224,7 @@ app.whenReady().then(async () => {
     starten({...auftrag, hochrechnerFertig:{ok:true, adresse:auftrag.adresse,
       quelle:{breite:160, hoehe:90}, ziel:{breite:2560, hoehe:1440}}});`);
   await until(() => js("hochrechnerStrom && !bild.paused && bild.readyState>=2"));
+  await until(() => js("hochrechnerUhr.hidden && warteTimer === null"));
   assert.deepEqual(await js(`[upscalingMethodeWahl.text.textContent, upscalingHinweis.textContent]`),
     ["Real-ESRGAN", "Real-ESRGAN · 160 × 90 → 2560 × 1440"],
     "The selected method stays selected after the stream handover");
@@ -238,6 +242,7 @@ app.whenReady().then(async () => {
   assert.deepEqual(hochrechnerAnfragen.slice(vorher), [{ id: 41, ab: 37 }],
     "Changing the method during a handover submits one request at the visible time");
   assert.equal(await js("upscalingMethodeWahl.value==='animejanai' && !ueber"), true);
+  await until(() => js("!hochrechnerUhr.hidden && hochrechnerUhr.offsetHeight > 0 && /AnimeJaNai wird vorbereitet · seit 0:0[1-9]/.test(hochrechnerUhr.textContent)"));
   console.log("OK Upscaling player: real button/keyboard, auto/1440p/4K selection incl. monitor change, CORS/cookies, no pause/reload, fixed actual resolution, paused resize and narrow layout");
   finish(0);
 }).catch(error => finish(1, error));

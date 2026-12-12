@@ -386,6 +386,13 @@
     border: 3px solid rgba(255, 255, 255, 0.22); border-top-color: #3D92FF;
     animation: dreh 900ms linear infinite;
   }
+  #hochrechnerUhr {
+    position: absolute; transform: translateY(60px); max-width: 90vw; text-align: center;
+    padding: 8px 14px; border-radius: 12px; background: rgba(10,14,22,.94);
+    color: #a4e8d2; font-size: 14px; font-variant-numeric: tabular-nums;
+  }
+  #mitte:has(#vorbereitung:not([hidden])) #hochrechnerUhr { position: static; transform: none; }
+  #puffer[hidden] + #hochrechnerUhr, #hochrechnerUhr:not([hidden]) + #warteAufAlle { display: none; }
   #warteAufAlle {
     position: absolute; transform: translateY(54px); padding: 7px 11px; border-radius: 999px;
     background: rgba(10, 14, 22, .86); color: rgba(255,255,255,.88); font-size: 13px;
@@ -564,6 +571,7 @@
          dort, wo der Blick ohnehin hinsieht - und wo die Maus schon steht. -->
     <button id="mitteSpielen" type="button" aria-label="Abspielen (Leertaste)">▶</button>
     <div id="puffer"></div>
+    <div id="hochrechnerUhr" role="timer" hidden></div>
     <div id="warteAufAlle" hidden>Warten auf alle …</div>
     <section id="vorbereitung" role="region" aria-labelledby="vorbereitungTitel" aria-live="polite" aria-atomic="false" hidden>
       <h2 id="vorbereitungTitel">Watchparty wird vorbereitet</h2>

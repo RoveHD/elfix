@@ -600,6 +600,26 @@ let upscalingEingeschaltet = false;
 let upscalingStand = { zustand: "aus", grund: "deaktiviert" };
 let upscalingSchaltet = false;
 let upscalingWartetAuf = "";
+const hochrechnerUhr = document.getElementById("hochrechnerUhr");
+let warteBeginn = 0;
+let warteTimer = null;
+let wartetAufPuffer = false;
+function wartezeitZeigen() {
+  const laufzeit = zeit((performance.now() - warteBeginn) / 1000);
+  hochrechnerUhr.textContent = `${upscalingWartetAuf} · seit ${laufzeit}`;
+  if (upscalingHinweis) upscalingHinweis.textContent = hochrechnerUhr.textContent;
+}
+function hochrechnerWartezeit(text, weiter = false) {
+  if (warteTimer !== null) clearInterval(warteTimer);
+  warteTimer = null;
+  if (!weiter || !upscalingWartetAuf) warteBeginn = performance.now();
+  upscalingWartetAuf = text;
+  wartetAufPuffer = weiter;
+  hochrechnerUhr.hidden = !text;
+  if (!text) return;
+  warteTimer = setInterval(wartezeitZeigen, 1000);
+  upscalingZeigen();
+}
 let upscalingRueckfallText = "";
 let upscalingRueckfallGrund = "";
 let upscalingWarnung = "";
@@ -625,8 +645,7 @@ function upscalingZeigen() {
     : `${original ? `${original} · ` : ""}${upscalingStand.zustand === "nicht-noetig" ? "Originalgröße" : "Originalbild"}`;
   if (upscalingWartetAuf) {
     upscalingHinweis.hidden = false;
-    upscalingHinweis.textContent = original
-      ? `${upscalingWartetAuf} · ${bildText}` : upscalingWartetAuf;
+    wartezeitZeigen();
     upscalingHinweis.title = "";
     return;
   }
@@ -779,6 +798,12 @@ function hochrechnerFortschrittZeigen(stand) {
   const qualitaet = bild.getVideoPlaybackQuality?.();
   const fps = Number(stand?.verarbeitungFps);
   const quellFps = Number(plan?.quellFps);
+  if (hatBereich && stand.fertig) {
+    hochrechnerFortschrittFeld.textContent += " · fertig";
+  } else if (hatBereich && !stand.warnung && stand.dauer > bis && fps > 0 && quellFps > 0) {
+    const rest = Math.ceil((stand.dauer - bis) * quellFps / fps);
+    hochrechnerFortschrittFeld.textContent += ` · bis zum Ende noch ca. ${zeit(rest)}`;
+  }
   const teile = [plan?.kette?.length ? `Modell: ${plan.kette.join(" → ")}` : "",
     plan?.gpu ? `GPU: ${plan.gpu}` : "",
     groesse(plan?.eingang) && groesse(plan?.ausgang) ? `${groesse(plan.eingang)} → ${groesse(plan.ausgang)}` : "",
@@ -832,8 +857,7 @@ async function quelleStarten() {
   if (!hochrechnerGewuenscht()) { quelleOriginalStarten(); return; }
   hochrechnerStrom = false;
   hochrechnerSoll = true;
-  upscalingWartetAuf = `${hochrechnerName()} lädt …`;
-  upscalingZeigen();
+  hochrechnerWartezeit(`${hochrechnerName()} wird vorbereitet`);
   // Am Folgenanfang auf AnimeJaNai warten, ohne Anime4K vorweg (10.12.2026:
   // "AnimeJaNai soll einfach am Start laenger laden, Anfang der Folge braucht
   // kein Anime4K"). Allein wie in der Runde. Am 9.12. startete der Player erst
@@ -889,7 +913,7 @@ async function hochrechnerFragen(ab) {
 }
 
 function hochrechnerStromStarten(antwort) {
-  upscalingWartetAuf = `${hochrechnerName()} lädt …`;
+  hochrechnerWartezeit(`${hochrechnerName()} · Video wird gepuffert`, true);
   upscalingRueckfallText = "";
   upscalingRueckfallGrund = "";
   hochrechnerSoll = true;
@@ -910,8 +934,8 @@ function hochrechnerStromStarten(antwort) {
 }
 
 bild.addEventListener("canplay", () => {
-  if (!hochrechnerStrom || upscalingWartetAuf !== `${hochrechnerName(hochrechnerStromMethode)} lädt …`) return;
-  upscalingWartetAuf = "";
+  if (!hochrechnerStrom || !wartetAufPuffer) return;
+  hochrechnerWartezeit("");
   upscalingZeigen();
 });
 
@@ -1272,16 +1296,15 @@ function rundenUpscalingWechsel(name) {
   if (weiter) pauseAnfordern();
   ueberAbbauen();
   starten({ ...auftrag, startzeit: stelle, vorladen: false, gelaufenBisher: gelaufen, rundenWechsel: { weiter } });
-  upscalingWartetAuf = `${name} lädt – Runde wartet`;
-  upscalingZeigen();
+  hochrechnerWartezeit(`${name} lädt – Runde wartet`);
 }
 
 /** Ein Ausfall ändert die Modellauswahl nicht. Die aktuelle Methode bleibt sichtbar. */
 function hochrechnerProblem(grund) {
   hochrechnerSoll = false;
-  upscalingWartetAuf = "";
+  hochrechnerWartezeit("");
   const name = hochrechnerName();
-  upscalingRueckfallText = auftrag.videoUpscalingMethodWahl === "auto" && /Originalbild|Leistungsreserve/.test(grund || "")
+  upscalingRueckfallText = auftrag.videoUpscalingMethodWahl === "auto" && /Originalbild|Leistungsreserve|wird noch vorbereitet|ist nicht installiert|Hochrechner nicht bereit/.test(grund || "")
     ? grund : `${name} nicht verfügbar`;
   upscalingRueckfallGrund = [grund, "Wähle im Player eine schnellere Methode oder schalte Upscaling aus."].filter(Boolean).join(" ");
   hochrechnerFortschrittZeigen(null);
@@ -1314,7 +1337,7 @@ function upscalingAnwenden(an, methode, aufloesung, methodeWahl) {
   if (inRunde && standBereit && (willStrom || hochrechnerStrom)) {
     const wechsel = hochrechnerStrom !== willStrom
       || (willStrom && (hochrechnerStromMethode !== auftrag.videoUpscalingMethod || zielGeaendert));
-    if (!wechsel) { upscalingWartetAuf = ""; upscalingZeigen(); return; }
+    if (!wechsel) { hochrechnerWartezeit(""); upscalingZeigen(); return; }
     // Sofort, auch in der Runde (11.12.2026: "ich will jederzeit wechseln, die
     // anderen muessen dann halt warten"). Bisher galt es ab der naechsten Folge.
     rundenUpscalingWechsel(willStrom ? hochrechnerName() : an ? UPSCALING_NAMEN[upscalingVerfahren(methode)] : "Originalbild");
@@ -1322,7 +1345,7 @@ function upscalingAnwenden(an, methode, aufloesung, methodeWahl) {
   }
   if (!willStrom) {
     hochrechnerNachzug = null;
-    if (!inRunde) upscalingWartetAuf = "";
+    if (!inRunde) hochrechnerWartezeit("");
   }
   upscalingZeigen();
   if (abgelehnt && !auftrag.hochrechnerAbgelehnt && !fehlerKasten.hidden && auftrag.adresse) {
@@ -1339,8 +1362,7 @@ function upscalingAnwenden(an, methode, aufloesung, methodeWahl) {
   if (willStrom && !inRunde && hochrechnerSoll && !hochrechnerStrom && vorher !== auftrag.videoUpscalingMethod) {
     if (hochrechnerStartet) { starten({ ...auftrag }); return; }
     ueberAbbauen();
-    upscalingWartetAuf = `${hochrechnerName()} lädt …`;
-    upscalingZeigen();
+    hochrechnerWartezeit(`${hochrechnerName()} wird vorbereitet`);
     hochrechnerNachziehen();
     return;
   }
@@ -1376,8 +1398,7 @@ function upscalingAnwenden(an, methode, aufloesung, methodeWahl) {
     }
     if (willStrom && hochrechnerGewuenscht() && !ueber && uebergangMoeglich()) {
       hochrechnerSoll = true;
-      upscalingWartetAuf = `${hochrechnerName()} lädt …`;
-      upscalingZeigen();
+      hochrechnerWartezeit(`${hochrechnerName()} wird vorbereitet`);
       hochrechnerNachziehen();
       return;
     }
@@ -1649,6 +1670,7 @@ function spielenZeichnen() {
  * anderer Hoster die Antwort.
  */
 function aufgeben(text, grund) {
+  if (upscalingWartetAuf) { hochrechnerWartezeit(""); upscalingZeigen(); }
   fehlerText.textContent = String(text || "Die Quelle antwortet nicht.");
   fehlerKasten.hidden = false;
   vorbereitungZeigen(watchpartyVorbereitung);
@@ -4115,7 +4137,7 @@ bild.addEventListener("loadedmetadata", async () => {
   if (auftrag?.rundenWechsel) {
     const weiter = auftrag.rundenWechsel.weiter === true;
     delete auftrag.rundenWechsel;
-    if (upscalingWartetAuf.endsWith("Runde wartet")) upscalingWartetAuf = "";
+    if (upscalingWartetAuf.endsWith("Runde wartet")) hochrechnerWartezeit("");
     upscalingZeigen();
     pufferZeigen(false);
     schichtenZeigen();
@@ -4421,7 +4443,7 @@ function hlsAnkerErzeugen(instanz) {
  */
 function starten(neuerAuftrag) {
   ++quellenGeneration;
-  upscalingWartetAuf = "";
+  hochrechnerWartezeit("");
   upscalingRueckfallText = "";
   upscalingRueckfallGrund = "";
   hochrechnerFortschrittZeigen(null);
