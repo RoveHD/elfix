@@ -10116,11 +10116,12 @@ function renderNewEpisodes() {
     .map((favorite) => favoriteCard(favorite, false, { autoplay: true, fullscreen: true })));
 
   if (watchlistBadge) {
-    watchlistBadge.textContent = neue.length > 9 ? "9+" : String(neue.length);
-    watchlistBadge.classList.toggle("is-hidden", neue.length === 0);
-    watchlistBadge.title = neue.length === 1
+    const anzahl = neue.length ? favoriteEntries().filter(item => item.newEpisodeAt).length : 0;
+    watchlistBadge.textContent = anzahl > 9 ? "9+" : String(anzahl);
+    watchlistBadge.classList.toggle("is-hidden", anzahl === 0);
+    watchlistBadge.title = anzahl === 1
       ? "Zu einer Serie gibt es neue Folgen"
-      : `Zu ${neue.length} Serien gibt es neue Folgen`;
+      : `Zu ${anzahl} Serien gibt es neue Folgen`;
   }
 }
 

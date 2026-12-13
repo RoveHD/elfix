@@ -142,7 +142,7 @@ function pruefe(name, bedingung, detail) {
       const gesperrt = await bestellen({ inhalt: "realfilm" }, "");
       await gesperrt.text();
       pruefe("3a. Serien-Hochrechner braucht weiterhin den Geräteausweis", gesperrt.status === 401 && h.sitzungen.size === 0);
-      const real = await bestellen({ inhalt: "realfilm" });
+      const real = await bestellen({ inhalt: "realfilm", playerHls: { adresse: "https://fremd.example/test.m3u8" } });
       const serie = await real.json();
       pruefe("3b. S.to-Serie bestellt Real-ESRGAN Allgemein auf dem PC",
         real.ok && serie.verfahren === "Real-ESRGAN Allgemein" && serie.hoster === "VOE" && serie.ziel?.hoehe === 2160
@@ -227,7 +227,11 @@ function pruefe(name, bedingung, detail) {
         unbekannteBildrate.ok && ohneFps.plan.kette.length === 1 && sdVorbereitet === 2);
       h.sitzungBeenden(ohneFps.id);
       h.aji.tempo = { sharp: 32, balanced: 40, performance: 65 };
-      const lokal = await h.sitzungAnlegen({ url: folge, fassung: "Deutsch", wahl: { verfahren: "animejanai", stufe: "balanced" } });
+      const lokal = await h.sitzungAnlegen({ url: "https://anbieter.example/abgelaufen", fassung: "Deutsch",
+        playerHls: { adresse: master, referer: "https://quelle.example/", hoster: "Vidmoly" },
+        wahl: { verfahren: "animejanai", stufe: "balanced" } });
+      pruefe("Desktop übernimmt die gewählte HLS-Quelle ohne erneuten Aufruf des Anbieters",
+        lokal.hoster === "Vidmoly" && lokal.sprache === "Deutsch");
       const aktiv = h.sitzungen.get(lokal.id);
       let gestoppt = false;
       aktiv.lauf.prozess = { kill() { gestoppt = true; } };
@@ -282,7 +286,7 @@ function pruefe(name, bedingung, detail) {
       require(name) {
         if (name !== "node:child_process") return moduleRequire(name);
         return { ...moduleRequire(name), execFile(_exe, _args, _optionen, fertig) {
-          fertig(null, '{"streams":[{"avg_frame_rate":"24000/1001"}]}', "TLS: Failed to send close message");
+          fertig(null, '{"streams":[{"avg_frame_rate":"24000/1001","width":720,"height":546}]}', "TLS: Failed to send close message");
         }, spawn(exe, args) {
           const prozess = new EventEmitter();
           prozess.stdout = new EventEmitter();
@@ -303,6 +307,8 @@ function pruefe(name, bedingung, detail) {
     h.exe = "anderes-ffmpeg.exe";
     pruefe("ffprobe liest die Bildrate trotz TLS-Warnung auf stderr",
       Math.abs(await h.bildrateHolen(sitzung.quelle, 0) - 24000 / 1001) < 0.001);
+    pruefe("Eine Medienliste ohne Größenangabe bekommt die tatsächliche Videoauflösung",
+      sitzung.quelle.breite === 720 && sitzung.quelle.hoehe === 546);
     h.laufStarten(sitzung, 12);
     const erster = prozesse[0];
     pruefe("4a. Ein Seek verwendet dieselbe GPU und das gespeicherte Programm",

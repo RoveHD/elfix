@@ -183,6 +183,7 @@ function erstellen(umgebung = {}) {
         signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(frist)]) : AbortSignal.timeout(frist)
       });
     } catch (fehler) {
+      if (fehler?.name === "TimeoutError") return { fehler: "Der Hoster antwortet nicht rechtzeitig" };
       return { fehler: String(fehler?.message || fehler || "nicht erreichbar") };
     }
     if (!antwort) return { fehler: "keine Antwort" };
@@ -206,6 +207,7 @@ function erstellen(umgebung = {}) {
     try {
       text = String(await antwort.text());
     } catch (fehler) {
+      if (fehler?.name === "TimeoutError") return { fehler: "Der Hoster antwortet nicht rechtzeitig" };
       return { fehler: String(fehler?.message || fehler || "nicht lesbar") };
     }
     if (text.length > HOECHSTGROESSE) return { fehler: "Antwort zu gross" };

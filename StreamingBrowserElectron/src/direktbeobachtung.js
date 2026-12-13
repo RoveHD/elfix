@@ -16,6 +16,7 @@ async function beobachten(umgebung, adresse, referer, signal) {
   let beobachtungen = [];
   const geprueft = new Map();
   let bestaetigungen = 0;
+  let medienStart = false;
   let ende = Date.now() + frist;
   const fehlschlag = { ok: false, grund: "Keine spielbare Quelle beobachtet" };
   try {
@@ -33,6 +34,7 @@ async function beobachten(umgebung, adresse, referer, signal) {
         const lage = await ansicht.lesen().catch(() => ({}));
         if (externesSignal?.aborted) break;
         if (lage.blockiert) return { ok: false, grund: "Hosterseite wurde vom Client blockiert" };
+        if (lage.ladefehler) return { ok: false, grund: lage.ladefehler };
         if (lage.menschentor) {
           if (bestaetigungen >= 1) return { ...fehlschlag, grund: "Bestätigung weiterhin erforderlich" };
           if (typeof ansicht.bestaetigen !== "function") {
@@ -51,6 +53,18 @@ async function beobachten(umgebung, adresse, referer, signal) {
           ende = Date.now() + frist;
           geprueft.clear();
           continue;
+        }
+        // Der Hoster liefert den Player teils erst kurz vor Fristende.
+        // Nur beim ersten konkreten Medienstart noch die gleiche Prüfzeit
+        // wie für eine Playlist gewähren. Kein neuer Abruf, kein Dauerreset.
+        if (lage.medienStart && !medienStart && !arbeitsSignal.aborted) {
+          medienStart = true;
+          const rest = Math.min(frist, 5000);
+          if (ende - Date.now() < rest) {
+            fristSignal = AbortSignal.timeout(rest);
+            arbeitsSignal = externesSignal ? AbortSignal.any([externesSignal, fristSignal]) : fristSignal;
+            ende = Date.now() + rest;
+          }
         }
         const seite = lage.seite || adresse;
         const origin = new URL(seite).origin;
@@ -84,7 +98,7 @@ async function beobachten(umgebung, adresse, referer, signal) {
         // und einem decodierten Bild des langen Hauptvideos übernehmen.
         if (lage.medienDatei && Number.isFinite(laenge) && laenge >= spur.MINDESTLAUFZEIT_S
           && /^https:\/\//i.test(lage.currentSrc) && spur.art(lage.currentSrc) === "nichts" && !arbeitsSignal.aborted) {
-          return { ok: true, quelle: { adresse: lage.currentSrc, typ: "datei", hoehe: 0 },
+          return { ok: true, quelle: { adresse: lage.currentSrc, typ: "datei", hoehe: Number(lage.hoehe) || 0 },
             kopfzeilen, stationen: [adresse], seite };
         }
         const datei = /^https?:/i.test(lage.currentSrc || "") && spur.art(lage.currentSrc) === "datei"
@@ -109,6 +123,9 @@ async function beobachten(umgebung, adresse, referer, signal) {
       }
     } finally {
       externesSignal?.removeEventListener("abort", schliessen);
+    }
+    if (fristSignal.aborted && !externesSignal?.aborted) {
+      return { ok: false, grund: medienStart ? "Das Video hat nicht rechtzeitig geladen" : "Der Hoster antwortet nicht rechtzeitig" };
     }
     return fehlschlag;
   } finally {

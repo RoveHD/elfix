@@ -61,7 +61,7 @@ function zustandScript() {
 
 // Nur der originale Verifizierungskasten wird sichtbar. DOM, Iframe und
 // Sitzung bleiben erhalten; kein zweiter Abruf verbraucht einen Redirect-Link.
-function fensterScript(anzeigen = true) {
+function fensterScript(anzeigen = true, playerRahmen = "") {
   return "(() => {"
     + "const kenn = 'data-elfix-verifizierung';"
     + "document.getElementById('__elfixVerifizierungStil')?.remove();"
@@ -69,7 +69,10 @@ function fensterScript(anzeigen = true) {
     + (anzeigen ? "" : "return false;")
     + "const tore = (" + toreLesen.toString() + ")();"
     + "const wartet = /just a moment|attention required|checking your browser|verify you are human|einen augenblick|sicherheitsabfrage/i.test(document.title || '');"
-    + "const tor = tore.find(t => t.blockierend) || (wartet ? tore[0] : null); if (!tor) return false;"
+    + (playerRahmen
+      ? "const kasten = Array.from(document.querySelectorAll('.jw8-player-shell > iframe')).find(el => el.src === "
+        + JSON.stringify(playerRahmen) + "); if (!kasten) return false; const tor = { kasten };"
+      : "const tor = tore.find(t => t.blockierend) || (wartet ? tore[0] : null); if (!tor) return false;")
     + "tor.kasten.setAttribute(kenn, '');"
     + "const stil = document.createElement('style'); stil.id = '__elfixVerifizierungStil';"
     + "stil.textContent = " + JSON.stringify(
@@ -77,6 +80,7 @@ function fensterScript(anzeigen = true) {
       + "body * { visibility: hidden !important; }"
       + "[data-elfix-verifizierung],[data-elfix-verifizierung] * { visibility: visible !important; }"
       + "[data-elfix-verifizierung] { position: fixed !important; inset: 0 auto auto 0 !important; transform: none !important; margin: 0 !important; width: 100% !important; max-width: 100% !important; max-height: 100vh !important; box-sizing: border-box !important; overflow: auto !important; z-index: 2147483647 !important; }")
+    + (playerRahmen ? "; stil.textContent += '[data-elfix-verifizierung]{height:100vh!important;border:0!important}'" : "")
     + "; (document.head || document.documentElement).appendChild(stil); return { height: Math.ceil(tor.kasten.getBoundingClientRect().height) }; })()";
 }
 

@@ -31,12 +31,58 @@ const bruecke = window.elfixSpieler || {
   fillerUeberspringenSetzen() { return Promise.resolve({ ok: false }); }, naechste() { return Promise.resolve({ ok: false }); },
   hochrechnerQuelle() { return Promise.resolve({ ok: false, grund: "ohne Bruecke" }); },
   hochrechnerVorrechnen() { return Promise.resolve({ ok: false }); }, hinweis() {}, hochrechnerVorrat() { return Promise.resolve({ bereit: false }); },
-  hochrechnerFortschritt() { return Promise.resolve(null); }, abrufAbbrechen() {},
+  hochrechnerFortschritt() { return Promise.resolve(null); },
   fehler() {}, schliessen() {}, vollbild() {}, miniStatus() {}, folgen() {}, wechseln() {}, hoster() {}, filler() { return Promise.resolve(null); },
   anbieterSeite() { return Promise.resolve("fehlgeschlagen"); },
   takt() {}, aktion() {}, aufLeiste() {}, tempo() {}, aufTempo() {},
   chatStatus() { return Promise.resolve({ active: false, messages: [] }); }, chatSenden() { return Promise.resolve({ ok: false }); }, aufChat() {}
 };
+
+/*
+ * Lokale Abrufe abbrechbar machen (13.12.2026). Electron gibt einen Abbruch der
+ * Seite nicht an den Abruf im Hauptprozess weiter (spieler-netz.js). Hochrechner
+ * und Quellenpuffer halten eine Antwort aber lange zurueck: ein ungerechnetes
+ * Stueck bis 45 s, ein fernes Originalstueck bis zu drei Anbieterversuche.
+ * Verlassene Abrufe belegten so alle sechs Verbindungen zu 127.0.0.1; danach
+ * kam beim Spulen oder beim Upscaling-Umschalten kein Stueck mehr an ("Die
+ * Zeitachse der Playlist konnte nicht gelesen werden").
+ *
+ * 2.1.16 markierte nur die beiden hls.js des Videos. Die Spulvorschau laedt
+ * dieselbe Originalfassung mit eigenem hls.js und fetch - ihre Abbrueche
+ * kamen weiter nie an. Darum hier fuer die ganze Seite, vor allem anderen:
+ * jeder XHR und jeder fetch an 127.0.0.1 traegt eine Marke und meldet seinen
+ * Abbruch selbst.
+ */
+const LOKALER_ABRUF = /^http:\/\/127\.0\.0\.1:\d+\//;
+let abrufZaehler = 0;
+function lokalMarkieren(url) {
+  const adresse = typeof url === "string" ? url : url instanceof URL ? url.href : "";
+  if (!LOKALER_ABRUF.test(adresse) || typeof bruecke.abrufAbbrechen !== "function") return null;
+  const marke = `${Date.now().toString(36)}-${++abrufZaehler}`;
+  return { marke, adresse: `${adresse}${adresse.includes("?") ? "&" : "?"}elfix-abruf=${marke}` };
+}
+(function lokaleAbbruecheMelden() {
+  if (typeof XMLHttpRequest === "function") {
+    const oeffnen = XMLHttpRequest.prototype.open;
+    XMLHttpRequest.prototype.open = function (methode, url, ...rest) {
+      const markiert = lokalMarkieren(url);
+      if (!markiert) return oeffnen.call(this, methode, url, ...rest);
+      this.addEventListener("abort", () => bruecke.abrufAbbrechen(markiert.marke), { once: true });
+      return oeffnen.call(this, methode, markiert.adresse, ...rest);
+    };
+  }
+  if (typeof globalThis.fetch === "function") {
+    const holen = globalThis.fetch;
+    globalThis.fetch = function (eingabe, optionen) {
+      const markiert = lokalMarkieren(eingabe);
+      if (!markiert) return holen.call(globalThis, eingabe, optionen);
+      const signal = optionen?.signal;
+      if (signal?.aborted) bruecke.abrufAbbrechen(markiert.marke);
+      else signal?.addEventListener("abort", () => bruecke.abrufAbbrechen(markiert.marke), { once: true });
+      return holen.call(globalThis, markiert.adresse, optionen);
+    };
+  }
+})();
 
 /* --------------------------------------------------------- Das Auswahlfeld
  *
@@ -1050,22 +1096,6 @@ function ueberAusblenden() {
   setTimeout(() => { if (ueber === u) ueberAbbauen(); }, UEBERGANG_BLENDE_MS + 50);
 }
 
-/*
- * Abrufe beim eigenen Hochrechner markieren (13.12.2026). Electron gibt einen
- * Abbruch der Seite nicht an den Abruf im Hauptprozess weiter (spieler-netz.js).
- * Der Hochrechner haelt ein ungerechnetes Stueck bis zu 45 s zurueck; nach ein
- * paar Spruengen belegten die verlassenen Abrufe alle sechs Verbindungen, und
- * das naechste Stueck kam nicht mehr an. hls.js bricht ueber xhr.abort() ab -
- * bei Sprung, Zeitueberschreitung und destroy() -, das meldet die Marke.
- */
-let abrufZaehler = 0;
-function hochrechnerAbrufMarkieren(xhr, url) {
-  if (!/^http:\/\/127\.0\.0\.1:\d+\//.test(String(url || ""))) return;
-  const marke = `${Date.now().toString(36)}-${++abrufZaehler}`;
-  xhr.open("GET", `${url}${url.includes("?") ? "&" : "?"}elfix-abruf=${marke}`, true);
-  xhr.addEventListener("abort", () => bruecke.abrufAbbrechen?.(marke), { once: true });
-}
-
 /** Ueberbild laden und bei {@code ab} bereitstellen. Wahr, wenn es dort spielbar steht. */
 function ueberVorbereiten(adresse, ab, linien) {
   ueberAbbauen();
@@ -1089,7 +1119,6 @@ function ueberVorbereiten(adresse, ab, linien) {
   const filter = linien && window.ElfixSpielerFsr
     ? window.ElfixSpielerFsr.erstellen({ video, canvas: leinwand, verfahren: "linien" }) : null;
   const instanz = new Hls({ autoStartLoad: false, startPosition: ab, testBandwidth: false, maxBufferLength: 30,
-    xhrSetup: hochrechnerAbrufMarkieren,
     fragLoadPolicy: { default: { maxTimeToFirstByteMs: 30000, maxLoadTimeMs: 120000,
       timeoutRetry: { maxNumRetry: 4, retryDelayMs: 0, maxRetryDelayMs: 0 },
       errorRetry: { maxNumRetry: 6, retryDelayMs: 1000, maxRetryDelayMs: 8000 } } } });
@@ -1770,6 +1799,7 @@ function vorbereitungZeigen(wert) {
         : "Die Teilnehmer laden ihre Quelle und stimmen sich ab.";
   }
   for (const person of Array.isArray(status.members) ? status.members : []) {
+    if (status.phase === "cancelled") break;
     const zeile = document.createElement("li");
     const name = document.createElement("strong");
     name.textContent = String(person?.name || "Teilnehmer");
@@ -4229,7 +4259,7 @@ function stufenBeschriftung(stufe) {
   if (Number.isFinite(hoehe) && hoehe > 0) return `${Math.round(hoehe)}p`;
   const bitrate = Number(stufe?.bitrate);
   if (Number.isFinite(bitrate) && bitrate > 0) return `${Math.round(bitrate / 1000)} kbit/s`;
-  return "Unbekannte Qualität";
+  return "";
 }
 
 /**
@@ -4257,7 +4287,22 @@ function stufenLaden() {
 
 function stufenOhneAuswahl(stufe) {
   const bekannt = String(stufe || "").trim();
-  stufenStatus(bekannt ? `${bekannt} (eine Qualität)` : "Keine Qualitätsauswahl");
+  stufenStatus(bekannt || "Keine Qualitätsauswahl");
+}
+
+// Einzelne Medienlisten haben oft keine RESOLUTION im Manifest. Beim
+// Hochrechner ist videoHeight die Ausgabe, der Knopf beschreibt die Quelle.
+function einzelneBildhoehe() {
+  const hoehe = hochrechnerStrom ? hochrechnerAntwort?.quelle?.hoehe : bild.videoHeight;
+  return Number(hoehe) > 0 ? `${Math.round(hoehe)}p` : "";
+}
+
+for (const ereignis of ["loadedmetadata", "resize"]) {
+  bild.addEventListener(ereignis, () => {
+    if (!stufenWahl.disabled || !auftrag?.adresse || bild.readyState < 1) return;
+    const text = einzelneBildhoehe();
+    if (text && stufenWahl.text.textContent !== text) stufenOhneAuswahl(text);
+  });
 }
 
 /** Die Stufenliste von hls.js in das Auswahlfeld. */
@@ -4268,7 +4313,8 @@ function stufenSetzen(stufen) {
     .map((stufe, nummer) => ({ stufe, nummer }))
     .filter((eintrag) => Boolean(eintrag.stufe));
   if (liste.length < 2) {
-    stufenOhneAuswahl(liste[0] ? stufenBeschriftung(liste[0].stufe) : "");
+    const stufe = liste[0]?.stufe;
+    stufenOhneAuswahl(einzelneBildhoehe() || stufenBeschriftung(stufe));
     return;
   }
   stufenWahl.textContent = "";
@@ -4281,7 +4327,7 @@ function stufenSetzen(stufen) {
   liste.forEach(({ stufe, nummer }) => {
     const eintrag = document.createElement("option");
     eintrag.value = String(nummer);
-    eintrag.textContent = stufenBeschriftung(stufe);
+    eintrag.textContent = stufenBeschriftung(stufe) || `Stufe ${nummer + 1}`;
     stufenWahl.appendChild(eintrag);
   });
   stufenWahl.disabled = false;
@@ -4326,7 +4372,6 @@ function hlsStarten(adresse, optionen) {
     // Der erste gelesene Medienzeitstempel muss immer aus Fragment null
     // stammen. Sonst verschiebt ein Direkteinstieg die gesamte HLS-Zeitachse.
     autoStartLoad: false,
-    xhrSetup: hochrechnerAbrufMarkieren,
     // Der Hochrechner haelt ein Stueck zurueck, bis es gerechnet ist - nach
     // einem Sprung ~7 s. hls.js gibt sonst nach 10 s ohne erstes Byte auf.
     ...(absolut ? { fragLoadPolicy: { default: { maxTimeToFirstByteMs: 30000, maxLoadTimeMs: 120000,

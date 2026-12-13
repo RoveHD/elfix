@@ -8757,20 +8757,20 @@ ipcMain.handle("spieler:hochrechner-vorrechnen", async (ereignis, id, bild = {})
   const url = spielerLauf.naechste?.url;
   if (!url || !desktopAnimeJaNai() || !SPIELER_HOCHRECHNER_METHODEN.includes(spielerUpscalingVerfahren())) return { ok: false };
   const wahl = spielerHochrechnerWahl();
-  const signatur = JSON.stringify({ wahl, bild: { breite: bild.breite, hoehe: bild.hoehe }, plan: spielerLauf.upscalingPlan });
+  const sprache = spielerHochrechnerFassung(spielerLauf);
+  const signatur = JSON.stringify({ wahl, sprache, bild: { breite: bild.breite, hoehe: bild.hoehe }, plan: spielerLauf.upscalingPlan });
   if (spielerVorrat?.url === url && spielerVorrat.signatur === signatur) return { ok: true };
   if (!hochrechner || hochrechner.status().zustand !== "bereit"
     || !(wahl.verfahren === "realesrgan" ? hochrechner.esrgan : hochrechner.aji) || spielerHochrechnerZuLangsam(wahl)) return { ok: false };
   spielerVorratBeenden();
-  const eintrag = (spielerLauf.hosterliste || []).find((h) => h.adresse === spielerLauf.link) || {};
   const auftrag = hochrechner.sitzungAnlegen({ url, start: 0, vorrat: true,
     bild: { breite: Number(bild.breite) || 3840, hoehe: Number(bild.hoehe) || 2160 },
-    fassung: String(eintrag.sprache || eintrag.spracheRoh || ""), titel: `${spielerLauf.titel || url} (naechste Folge)`,
+    fassung: sprache, titel: `${spielerLauf.titel || url} (naechste Folge)`,
     wahl }).catch(fehler => {
       console.warn("[ELFIX HOCHRECHNER] Vorrechnen:", fehler?.message || fehler);
       return null;
     });
-  const vorrat = spielerVorrat = { url, auftrag, signatur };
+  const vorrat = spielerVorrat = { url, auftrag, signatur, sprache };
   auftrag.then(a => {
     if (spielerVorrat === vorrat) vorrat.id = a?.id;
   });
@@ -8791,11 +8791,17 @@ ipcMain.on("spieler:messung", (ereignis, text) => {
   if (!vomSpieler(ereignis)) return;
   console.log(`[ELFIX PLAYER] ${String(text || "").slice(0, 200)}`);
 });
+function spielerHochrechnerFassung(lauf) {
+  const link = lauf.hosterliste?.find(h => h.adresse === lauf.link);
+  return fassungsname(link);
+}
+
 /** Steht fuer genau diese Folge ein Vorrat ab dem Anfang? */
 ipcMain.handle("spieler:hochrechner-vorrat", async (ereignis, id) => {
   if (!vomSpieler(ereignis) || !spielerLauf || id !== spielerLauf.id) return { bereit: false };
   const vorrat = spielerVorrat;
-  if (!vorrat || vorrat.url !== spielerLauf.url || (Number(spielerLauf.startzeit) || 0) > 20) return { bereit: false };
+  if (!vorrat || vorrat.url !== spielerLauf.url || vorrat.sprache !== spielerHochrechnerFassung(spielerLauf)
+    || (Number(spielerLauf.startzeit) || 0) > 20) return { bereit: false };
   const a = await vorrat.auftrag;
   return { bereit: Boolean(a?.id && hochrechner?.sitzungen?.has(a.id)
     && String(a.verfahren || "").startsWith(spielerHochrechnerName())) };
@@ -8817,7 +8823,8 @@ ipcMain.handle("spieler:hochrechner-quelle", async (ereignis, id, bild = {}) => 
   const gewaehlterPlan = lauf.upscalingPlan;
   const aktuell = () => spielerLauf === lauf && lauf.hochrechnerAnfrage === anfrage && lauf.upscalingPlan === gewaehlterPlan;
   const wahl = spielerHochrechnerWahl();
-  const signatur = JSON.stringify({ wahl, bild: { breite: bild.breite, hoehe: bild.hoehe }, plan: gewaehlterPlan });
+  const sprache = spielerHochrechnerFassung(lauf);
+  const signatur = JSON.stringify({ wahl, sprache, bild: { breite: bild.breite, hoehe: bild.hoehe }, plan: gewaehlterPlan });
   const name = spielerHochrechnerName(wahl);
   // Die dunklen Linien gehoeren zu AnimeJaNai (Anime), nicht zu Real-ESRGAN.
   const linienErlaubt = wahl.verfahren === "animejanai" && (lauf.upscalingPlan?.linien ?? (settings.hochrechner?.linien !== false));
@@ -8880,13 +8887,14 @@ ipcMain.handle("spieler:hochrechner-quelle", async (ereignis, id, bild = {}) => 
   // Zu langsame Karte: dem Player den Grund fuer die Warnung geben.
   const zuLangsam = spielerHochrechnerZuLangsam(wahl);
   if (zuLangsam) return { ok: false, grund: zuLangsam };
-  const eintrag = (lauf.hosterliste || []).find((h) => h.adresse === lauf.link) || {};
   // Ab der Stelle des Players (nach Aus/An mitten in der Folge), sonst ab dem Folgenstart.
   const ab = Number.isFinite(Number(bild.ab)) && Number(bild.ab) >= 0 ? Number(bild.ab) : Number(lauf.startzeit) || 0;
   const linien = linienErlaubt;
   const auftrag = hochrechner.sitzungAnlegen({ url: lauf.url, start: ab,
     bild: { breite: Number(bild.breite) || 3840, hoehe: Number(bild.hoehe) || 2160 },
-    fassung: String(eintrag.sprache || eintrag.spracheRoh || ""), titel: lauf.titel || lauf.url,
+    fassung: sprache, titel: lauf.titel || lauf.url,
+    playerHls: lauf.quelle?.typ === "hls" ? { adresse: lauf.quelle.adresse, hoster: lauf.hoster,
+      referer: spielerKopfzeilen?.referer || "" } : undefined,
     // Die Linien zeichnet der Player selbst auf der Karte, die das Video zeigt -
     // ohne libplacebo-Schritt und ohne zweite Kodierung im Hochrechner.
     wahl });
@@ -11486,7 +11494,15 @@ async function direktQuelleFuerAnsicht(provider, view, optionen = {}) {
   const gescheitert = [];
   for (const eintrag of links.slice(0, optionen.nurDieser || wahl ? 1 : DIREKT_HOECHSTVERSUCHE)) {
     if (optionen.signal?.aborted) return { ok: false, abgebrochen: true };
-    let ergebnis = await aufloeser.aufloesen(eintrag.adresse, seite, { signal: optionen.signal });
+    // Diese Player starten erst im Browser. Den signierten Anbieterlink
+    // direkt dort öffnen, da Filmo ihn nur einmal akzeptiert.
+    const direktImPlayer = ((/^(doodstream|dood|filemoon)$/i.test(eintrag.hoster)
+      && /^https:\/\/[^/]+\/r\?t=/.test(eintrag.adresse))
+      || (/^byse$/i.test(eintrag.hoster) && /^https:\/\/(?:www\.)?filmo\.to\/n\//i.test(eintrag.adresse)))
+      && new URL(eintrag.adresse).origin === new URL(seite).origin;
+    if (direktImPlayer && optionen.anbieterVersuch) optionen.anbieterVersuch.hosterAktiv = true;
+    let ergebnis = direktImPlayer ? { ok: false, seite: eintrag.adresse, grund: "Hoster nicht erreichbar" }
+      : await aufloeser.aufloesen(eintrag.adresse, seite, { signal: optionen.signal });
     if (ergebnis.challenge && !optionen.signal?.aborted) {
       let retryErgebnis = null;
       let retryGestartet = false;
@@ -11551,6 +11567,10 @@ async function direktQuelleBeobachten(provider, adresse, referer, signal, hoster
       const inhalt = view.webContents;
       const id = inhalt.id;
       const medien = new Set();
+      const eingebettet = /^(filemoon|byse)$/i.test(hoster);
+      let zielGeoeffnet = false;
+      let playerRahmen = "";
+      if (eingebettet) view.setBounds({ x: 0, y: 0, width: 560, height: 360 });
       const beobachter = eintrag => {
         if (eintrag.medium && medien.size < 100) medien.add(eintrag.adresse);
         aufnehmen(eintrag);
@@ -11568,31 +11588,63 @@ async function direktQuelleBeobachten(provider, adresse, referer, signal, hoster
       });
       // Nur die blockierte Hauptnavigation beendet die Suche, keine Werbung im Unterrahmen.
       let blockiert = false;
+      let ladefehler = "";
+      inhalt.on("did-navigate", (_event, _ziel, status) => {
+        if (status === 404 || status === 410) ladefehler = `Video nicht mehr verfügbar (HTTP ${status})`;
+      });
       inhalt.loadURL(url, { httpReferrer: von }).catch(fehler => {
         blockiert = fehler?.code === "ERR_BLOCKED_BY_CLIENT" || fehler?.errno === -20;
+        if (fehler?.errno !== -3 && fehler?.code !== "ERR_ABORTED") ladefehler = "Hosterseite konnte nicht geladen werden";
       });
       return {
         lesen: async () => {
           if (blockiert) return { blockiert: true };
+          if (ladefehler) return { ladefehler };
           if (!isLiveView(view)) return {};
+          // Filmo verbraucht seine Marke schon beim ersten Aufruf. Der
+          // eigentliche Byse-Link steht auf dieser Seite im Öffnen-Knopf.
+          if (!zielGeoeffnet && /^byse$/i.test(hoster)
+            && /^https:\/\/(?:www\.)?filmo\.to\/n\//i.test(inhalt.getURL())) {
+            const ziel = await inhalt.executeJavaScript("document.querySelector('a.open[href]')?.href").catch(() => "");
+            if (/^https:\/\/(?:www\.)?byse[a-z0-9-]*\.com\//i.test(ziel)) {
+              zielGeoeffnet = true;
+              inhalt.loadURL(ziel, { httpReferrer: inhalt.getURL() }).catch(() => { ladefehler = "Byse konnte nicht geladen werden"; });
+              return {};
+            }
+          }
           const ergebnisse = await executeJavaScriptInMediaFrames(view, `(() => {
             const menschentor = ${menschentorSkript()};
             const video = Array.from(document.querySelectorAll("video"))
               .sort((a, b) => (Number(b.duration) || 0) - (Number(a.duration) || 0))[0];
-            if (!menschentor && video) { video.muted = true; video.play().catch(() => {}); }
-            else if (!menschentor) {
+            // Ein noch nicht eingehängter Player kann 0 × 0 messen. Erst
+            // die sichtbare Ansicht gibt dem Bestätigungsknopf seine Größe.
+            const startknopf = ${eingebettet} && window !== window.top && !video?.videoWidth
+              && Boolean(document.querySelector("button.captcha-gate__play:not([hidden])"));
+            if (!menschentor && !startknopf && video) { video.muted = true; video.play().catch(() => {}); }
+            else if (!menschentor && !startknopf) {
               document.querySelector(".jw-icon-playback, .vjs-big-play-button, .plyr__control--overlaid")?.click();
             }
-            return { currentSrc: video?.currentSrc || "", dauer: Number(video?.duration) || 0,
-              seite: location.href, menschentor, haupt: window === window.top,
+            return { startknopf, currentSrc: video?.currentSrc || "", dauer: Number(video?.duration) || 0,
+              einbettung: ${eingebettet} && window === window.top && document.querySelector(".jw8-player-shell > iframe")?.src,
+              seite: location.href, menschentor, haupt: window === window.top, hoehe: video?.videoHeight || 0,
               bild: Boolean(video?.videoWidth && video.readyState >= 2 && !video.error) };
           })()`);
           const lagen = ergebnisse.map((ergebnis) => ergebnis?.value || ergebnis || {});
+          if (eingebettet) {
+            const rahmen = lagen.find(lage => lage.haupt)?.einbettung;
+            const film = rahmen && lagen.find(lage => !lage.haupt && lage.seite === rahmen);
+            if (film?.startknopf) {
+              playerRahmen = rahmen;
+              return { ...film, menschentor: true };
+            }
+            if (film) return { ...film, medienDatei: film.bild && medien.has(film.currentSrc) };
+          }
           // Bei Doodstream sitzt das Video direkt im Hauptdokument. Dieses prüft
           // bereits die Sichtbarkeit eingebetteter Bestätigungsfelder.
           const player = beobachter.playerAdresse && lagen.find(lage => lage.haupt
             && lage.seite === inhalt.getURL() && lage.seite.split("#")[0] === beobachter.playerAdresse);
-          if (player) return { ...player, medienDatei: player.bild && medien.has(player.currentSrc) };
+          if (player) return { ...player, medienDatei: player.bild && medien.has(player.currentSrc),
+            medienStart: Boolean(player.currentSrc && /^https:\/\//i.test(player.currentSrc)) };
           const beste = lagen.sort((a, b) => (b.dauer || 0) - (a.dauer || 0))[0]
             || { seite: inhalt.getURL() };
           // Die Abfrage kann im Hauptrahmen stehen, waehrend ein Werberahmen
@@ -11606,7 +11658,16 @@ async function direktQuelleBeobachten(provider, adresse, referer, signal, hoster
         bestaetigen: (abbruch, challengeUrl = "") => challengeUrl
           ? cfAdresseVerifizieren(provider, { url: challengeUrl, referer: inhalt.getURL() }, abbruch)
           : menschentorLoesenLassen(provider, view, {
-            voruebergehend: true, signal: abbruch, wer: "Der Hoster"
+            voruebergehend: true, signal: abbruch, wer: playerRahmen ? hoster : "Der Hoster",
+            playerRahmen,
+            playerBereit: playerRahmen ? async () => {
+              const daten = await executeJavaScriptInMediaFrames(view, `(() => {
+                const v = document.querySelector("video");
+                return location.href === ${JSON.stringify(playerRahmen)} && !!v && v.readyState >= 2 && v.videoWidth > 0
+                  && Number.isFinite(v.duration) && v.duration >= ${streamspur.MINDESTLAUFZEIT_S};
+              })()`);
+              return daten.includes(true);
+            } : undefined
           }),
         schliessen: () => {
           direktBeobachter.delete(id);
@@ -11913,9 +11974,15 @@ async function menschentorLoesenLassen(provider, view, optionen = {}) {
     while (gueltig() && Date.now() < bis) {
       if (dokumentBereit) {
         const generation = dokumentGeneration;
-        const lage = await inhalt.executeJavaScript(verifizierungstor.zustandScript()).catch(() => null);
+        const lage = optionen.playerRahmen
+          ? { offen: true, geloest: false }
+          : await inhalt.executeJavaScript(verifizierungstor.zustandScript()).catch(() => null);
         if (!gueltig()) break;
         if (generation !== dokumentGeneration || !dokumentBereit) continue;
+        if (optionen.playerRahmen && angehaengt && await optionen.playerBereit()) {
+          erfolg = generation === dokumentGeneration && dokumentBereit;
+          break;
+        }
         if (lage?.offen) {
           torWurdeGesehen = true;
           serverFreigabeBelegt = false;
@@ -11958,9 +12025,11 @@ async function menschentorLoesenLassen(provider, view, optionen = {}) {
         if (lage?.offen) {
           // Erst maskieren, dann einhaengen: nur das Cloudflare-Fenster liegt
           // ueber dem Player, niemals die gesamte Anbieterseite.
-          const maskiert = await inhalt.executeJavaScript(verifizierungstor.fensterScript()).catch(() => false);
+          const maskiert = optionen.playerRahmen && angehaengt ? fenster.masse
+            : await inhalt.executeJavaScript(verifizierungstor.fensterScript(true, optionen.playerRahmen)).catch(() => false);
           if (!gueltig()) break;
           if (generation !== dokumentGeneration || !dokumentBereit) continue;
+          if (optionen.playerRahmen && !maskiert) break;
           if (maskiert) {
             fenster.masse = maskiert;
             view.setBackgroundColor("#00000000");
@@ -11975,13 +12044,15 @@ async function menschentorLoesenLassen(provider, view, optionen = {}) {
               angehaengt = true;
               mainWindow.focus();
               inhalt.focus();
-              sendToast(wer + " fragt nach einer Bestätigung — bitte einmal bestätigen");
+              sendToast(optionen.playerRahmen ? `${wer} · Bitte „Video abspielen“ drücken. Esc bricht ab.`
+                : wer + " fragt nach einer Bestätigung — bitte einmal bestätigen");
             }
           }
         }
       }
       await new Promise((fertig) => setTimeout(fertig, 300));
     }
+    if (optionen.playerRahmen) return erfolg && gueltig();
     if (erfolg && gueltig()) {
       torKlickZeit.set(provider.id, Date.now());
       cfLog("verification passed", diagnose());
@@ -13415,6 +13486,7 @@ async function direktFolgeSpielen(provider, url, optionen = {}) {
   }
 
   const quellenOptionen = {
+    anbieterVersuch,
     nurDieser: optionen.hosterLink || "",
     hosterWahl: optionen.hosterWahl,
     signal,
@@ -13695,7 +13767,7 @@ async function direktUebernehmen(provider, url, signal = direktAuftragBeginnen()
     // Keine Quelle: dann wenigstens die Auswahl, dort steht auch die
     // Hosterwahl. Und wenn selbst die nicht zu lesen ist, die Oberflaeche.
     console.log(`[ELFIX DIREKT] keine Quelle (${ergebnis.grund}) - es bleibt bei der Auswahl`);
-    if (anbieterVersuch && spielerLauf?.laden && spielerLauf.providerId === provider.id && seiteGleich(spielerLauf.url, url)) {
+    if (anbieterVersuch && (!anbieterVersuch.hosterAktiv || anbieterVersuch.gezeigt) && spielerLauf?.laden && spielerLauf.providerId === provider.id && seiteGleich(spielerLauf.url, url)) {
       // Der aktuelle S.to-Auftrag kann schon auf die manuelle Freigabe
       // warten. Ein Ersatzauftrag derselben Folge wuerde deren Callback
       // veralten lassen, bevor der Nutzer auf Weiter druecken kann.
@@ -18229,6 +18301,7 @@ function loadFavorites() {
     // abgeschlossene Folgen, eigenes Bild, gelegte Stelle und Serienlaenge
     // gehen mit. Warum es sie ueberhaupt gibt, steht im Kopf von watchlist.js.
     const verschmolzen = watchlist.doppelteZusammenfuehren(geladen);
+    nachschub.veralteteStaffelhinweiseEntfernen(geladen);
     if (verschmolzen.zusammengefuehrt) {
       console.log(`[ELFIX] ${verschmolzen.zusammengefuehrt} doppelte Eintraege zusammengefuehrt: `
         + verschmolzen.berichte.map((bericht) => bericht.titel || bericht.schluessel).join(", "));

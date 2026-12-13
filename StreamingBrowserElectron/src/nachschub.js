@@ -269,10 +269,26 @@ function nachschubUrteil(favorit, umfang) {
   if (imRaum) aenderung.watchpartyArchived = false;
   else aenderung.favorite = true;
 
+  // Der nächste Wiedergabepunkt kann mehrere Staffeln hinter dem
+  // Katalogende liegen. Er belegt keine Neuveröffentlichung.
+  if (neueStaffeln > bekannteStaffel + 1 && aenderung.season < neueStaffeln) {
+    return nichts("staffelbestand-nachgetragen");
+  }
   const label = neueStaffel
-    ? `Staffel ${aenderung.season} ist da`
+    ? `Staffel ${neueStaffeln} ist da`
     : `Folge ${aenderung.episode} ist da`;
   return { art: "neu", grund: neueStaffel ? "neue-staffel" : "neue-folge", aenderung, label };
+}
+
+function veralteteStaffelhinweiseEntfernen(favoriten) {
+  for (const eintrag of favoriten) {
+    if (!eintrag.newEpisodeAt) continue;
+    const staffel = /^Staffel (\d+) ist da$/.exec(eintrag.newEpisodeLabel);
+    if (staffel && Number(staffel[1]) < eintrag.finalSeason) {
+      eintrag.newEpisodeAt = "";
+      eintrag.newEpisodeLabel = "";
+    }
+  }
 }
 
 // Ein frisch verbundenes Geraet hat zu archivierten Raumtiteln oft keinen
@@ -371,6 +387,10 @@ function erstellen({ holen, protokoll = null, jetzt = () => new Date() } = {}) {
 
       const umfang = await umfangLaden(favorit);
       const urteil = nachschubUrteil(favorit, umfang);
+      if (urteil.grund === "staffelbestand-nachgetragen") {
+        favorit.finalSeason = fortschritt.sanitizePositiveNumber(umfang.seasons);
+        favorit.finalEpisode = fortschritt.sanitizePositiveNumber(umfang.episodes);
+      }
       if (urteil.art !== "neu") continue;
 
       Object.assign(favorit, urteil.aenderung);
@@ -386,6 +406,7 @@ function erstellen({ holen, protokoll = null, jetzt = () => new Date() } = {}) {
 }
 
 module.exports = {
+  veralteteStaffelhinweiseEntfernen,
   watchpartyNachschub,
   erstellen,
   kandidaten,

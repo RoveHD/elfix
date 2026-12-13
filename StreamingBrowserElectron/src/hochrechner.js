@@ -31,6 +31,7 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
+const { SPUR_FLAGGE, bezeichnung } = require("./fassung");
 
 const STUECK_S = 4;
 const PORT = 47820;
@@ -693,9 +694,12 @@ function hosterAusSeite(html, basis) {
   for (const treffer of String(html).matchAll(/<[^>]*data-play-url="([^"]+)"[^>]*>/g)) {
     const tag = treffer[0];
     const wert = (name) => (new RegExp(`${name}="([^"]*)"`).exec(tag) || [])[1] || "";
+    if (wert("data-auto-embed") === "0") continue;
     liste.push({
       adresse: new URL(treffer[1].replace(/&amp;/g, "&"), basis).href,
       hoster: wert("data-provider-name"),
+      spur: SPUR_FLAGGE[wert("data-track-key")],
+      sprachId: wert("data-language-id"),
       sprache: wert("data-language-label").replace(/&middot;|·/g, "·").trim()
     });
   }
@@ -703,12 +707,14 @@ function hosterAusSeite(html, basis) {
 }
 
 /** VOE zuerst (traegt ohne Browser), dann Vidmoly; die Fassung des Fernsehers zuerst. */
-function hosterWaehlen(liste, fassung = "") {
+function hosterWaehlen(liste, fassung = "", exakt = false) {
   const rang = (h) => (/^voe$/i.test(h.hoster) ? 0 : /vidmoly/i.test(h.hoster) ? 1 : 9);
-  const sprache = String(fassung || "").toLowerCase();
-  const passend = (h) => (sprache && h.sprache.toLowerCase().includes(sprache.split(",")[0].trim()) ? 0 : 1);
-  return liste.filter((h) => rang(h) < 9)
-    .sort((a, b) => passend(a) - passend(b) || rang(a) - rang(b))[0] || null;
+  const sprache = bezeichnung(fassung).toLowerCase();
+  const passend = h => !sprache || h.sprachId === sprache
+    || bezeichnung(h.spur || h.sprache).toLowerCase() === sprache
+    || bezeichnung(h.sprache).toLowerCase() === sprache;
+  const quellen = liste.filter(h => rang(h) < 9).sort((a, b) => rang(a) - rang(b));
+  return quellen.find(passend) || (!exakt && quellen[0]) || null;
 }
 
 module.exports = {

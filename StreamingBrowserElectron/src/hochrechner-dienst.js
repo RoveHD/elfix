@@ -497,7 +497,12 @@ async function firewallFreigeben(programm, ordner) {
 /* ------------------------------------------------------- Quelle aufloesen */
 
 async function textHolen(abruf, adresse, referer) {
-  const antwort = await abruf(adresse, { headers: { "user-agent": AGENT, ...(referer ? { referer } : {}) }, redirect: "follow" });
+  const antwort = await abruf(adresse, { headers: { "user-agent": AGENT, ...(referer ? { referer } : {}) },
+    redirect: "follow", signal: AbortSignal.timeout(20000) });
+  if (!antwort.ok) {
+    await antwort.body?.cancel();
+    throw new Error(`Quelle antwortet mit HTTP ${antwort.status}`);
+  }
   return { url: antwort.url || adresse, status: antwort.status, text: await antwort.text() };
 }
 
@@ -506,10 +511,10 @@ async function textHolen(abruf, adresse, referer) {
  * Player ohne Browser (direktquelle.js): Hoster waehlen, Weiterleitungen
  * folgen, VOE entschluesseln.
  */
-async function quelleAufloesen(abruf, folge, fassung) {
+async function quelleAufloesen(abruf, folge, fassung, exakt = false) {
   const seite = await textHolen(abruf, folge);
-  const hoster = regeln.hosterWaehlen(regeln.hosterAusSeite(seite.text, seite.url), fassung);
-  if (!hoster) throw new Error("Kein VOE- oder Vidmoly-Hoster auf der Seite");
+  const hoster = regeln.hosterWaehlen(regeln.hosterAusSeite(seite.text, seite.url), fassung, exakt);
+  if (!hoster) throw new Error("Keine HLS-Quelle für diese Fassung verfügbar");
   let station = await textHolen(abruf, hoster.adresse, `${new URL(seite.url).origin}/`);
   for (let i = 0; i < 3; i++) {
     const weiter = direktquelle.weiterleitung(station.text, station.url);
@@ -522,13 +527,17 @@ async function quelleAufloesen(abruf, folge, fassung) {
   const master = beste?.adresse || beste?.url || "";
   if (!master) throw new Error(`${hoster.hoster}: keine Quelle gefunden`);
   const referer = `${new URL(station.url).origin}/`;
+  return hlsQuelleLesen(abruf, master, referer, hoster.hoster, fassung || hoster.sprache);
+}
+
+async function hlsQuelleLesen(abruf, master, referer, hoster, sprache) {
   const masterText = await textHolen(abruf, master, referer);
-  const variante = regeln.besteVariante(masterText.text, masterText.url, fassung || hoster.sprache)
+  const variante = regeln.besteVariante(masterText.text, masterText.url, sprache)
     || { adresse: masterText.url, breite: 0, hoehe: 0 };
   const medien = variante.adresse === masterText.url ? masterText : await textHolen(abruf, variante.adresse, referer);
   const dauer = regeln.laufzeit(medien.text);
   if (!(dauer > 0)) throw new Error("Laufzeit der Quelle unbekannt");
-  return { ...variante, referer, dauer, hoster: hoster.hoster, sprache: hoster.sprache };
+  return { ...variante, referer, dauer, hoster, sprache };
 }
 
 /* ------------------------------------------------------------ Der Dienst */
@@ -894,7 +903,7 @@ class Hochrechner {
    * Der Desktop-Player gibt seine eigene Wahl vor. Der Fernseher meldet den
    * Inhaltstyp, damit Realserien das dafür vorgesehene Modell bekommen.
    */
-  async sitzungAnlegen({ url, start = 0, bild = {}, fassung = "", titel = "", wahl = null, vorrat = false, inhalt = "" }, desktop = true) {
+  async sitzungAnlegen({ url, start = 0, bild = {}, fassung = "", titel = "", wahl = null, vorrat = false, inhalt = "", playerHls }, desktop = true) {
     if (this.zustand !== "bereit") throw new Error("Hochrechner nicht bereit");
     if (!/^https?:\/\//.test(String(url || ""))) throw new Error("Folgenadresse fehlt");
     if (!wahl && inhalt === "realfilm") {
@@ -917,7 +926,11 @@ class Hochrechner {
       esrganWahl = this.esrgan ? this.esrganModellWaehlen(w.stufe, w.ohneModellwechsel) : null;
       if (!esrganWahl) throw new Error(this.esrganGrund || this.esrganTempoGrund(w.stufe, w.ohneModellwechsel) || "Real-ESRGAN nicht bereit");
     }
-    const quelle = await quelleAufloesen(this.abruf, url, fassung);
+    // Nur der lokale Player kennt die bereits aufgelöste, gewählte Playlist.
+    // Die TV-Schnittstelle übernimmt keine vom Client gelieferte Medienadresse.
+    const quelle = desktop && !vorrat && playerHls?.adresse
+      ? await hlsQuelleLesen(this.abruf, playerHls.adresse, playerHls.referer, playerHls.hoster, fassung)
+      : await quelleAufloesen(this.abruf, url, fassung, desktop);
     if (vorrat && quelle.dauer > 0) {
       // 15 Mbit/s Video, AAC und Platz für Transportstrom und laufende Schreibvorgänge.
       const platz = await fs.promises.statfs(this.ordner);
@@ -926,10 +939,10 @@ class Hochrechner {
       }
     }
     const auto = wahl?.automatisch === true;
+    const autoFps = auto ? await this.bildrateHolen(quelle, 0) : 0;
     if (auto && (quelle.hoehe > 1080 || quelle.breite > 2048)) {
       throw new Error("Für diese hohe Quellauflösung verwendet Automatisch das Originalbild.");
     }
-    const autoFps = auto ? await this.bildrateHolen(quelle, 0) : 0;
     if (auto) {
       const minimum = Math.max(AJI_MIN_FPS, (autoFps || 24) * 1.25);
       if (w.verfahren === "animejanai") {
@@ -1117,10 +1130,14 @@ class Hochrechner {
     const ffprobe = path.join(path.dirname(this.exe), "ffprobe.exe");
     const kopf = `Referer: ${quelle.referer}\r\nUser-Agent: ${AGENT}\r\n`;
     const aus = await ausfuehren(ffprobe, ["-v", "error", "-headers", kopf, "-rw_timeout", "6000000",
-      "-select_streams", "v:0", "-show_entries", "stream=avg_frame_rate,r_frame_rate,codec_name,pix_fmt,bit_rate", "-of", "json", quelle.adresse], 20000);
+      "-select_streams", "v:0", "-show_entries", "stream=avg_frame_rate,r_frame_rate,codec_name,pix_fmt,bit_rate,width,height", "-of", "json", quelle.adresse], 20000);
     try {
       // TLS-Diagnosen auf stderr dürfen die gültige JSON-Ausgabe nicht entwerten.
       const strom = JSON.parse(aus.stdout).streams?.[0] || {};
+      if ((!quelle.breite || !quelle.hoehe) && strom.width > 0 && strom.height > 0) {
+        quelle.breite = strom.width;
+        quelle.hoehe = strom.height;
+      }
       quelle.codec = strom.codec_name;
       quelle.pixelFormat = strom.pix_fmt;
       quelle.videoBitrate = Number(strom.bit_rate) || 0;

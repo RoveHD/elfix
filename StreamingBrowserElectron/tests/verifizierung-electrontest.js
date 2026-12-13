@@ -3,6 +3,10 @@
 // Lokale Nachbildung der Anbieterseite, keine echte Cloudflare-Abfrage.
 // Getestet werden die Produktionsskripte und die originale Electron-Uebergabe.
 const { app, BrowserWindow, WebContentsView } = require("electron");
+// Schließt das aufrufende Terminal die Ausgabe, den Test als fehlgeschlagen
+// beenden, ohne auf dem Desktop einen Electron-Fehlerdialog zu hinterlassen.
+let ausgabeFehler = false;
+for (const stream of [process.stdout, process.stderr]) stream.on("error", () => { ausgabeFehler = true; });
 const assert = require("assert/strict");
 const fs = require("fs");
 const os = require("os");
@@ -165,6 +169,24 @@ app.whenReady().then(async () => {
   assert.equal(await js("getComputedStyle(document.getElementById('bestaetigen')).visibility"), "visible");
   assert.equal(await js("getComputedStyle(document.getElementById('cf-please-wait')).visibility"), "hidden");
   console.log("OK Checkbox hat Vorrang vor vorgeschalteter Statusmeldung");
+
+  await js(`document.body.innerHTML = '<div id="umfeld">Hoster</div><iframe src="about:blank"></iframe>'
+    + '<div class="jw8-player-shell"><iframe src="about:blank#film"></iframe></div>'`);
+  assert.equal(await js(verifizierungstor.fensterScript(true, "about:blank#fremd")), false);
+  let bildBereit = false;
+  const start = c.menschentorLoesenLassen({ id: "sto" }, view, {
+    playerRahmen: "about:blank#film", playerBereit: async () => bildBereit, voruebergehend: true
+  });
+  await warte(() => fenster.contentView.children.includes(view));
+  assert.equal(await js("document.elementFromPoint(innerWidth/2,innerHeight/2).src"), "about:blank#film");
+  assert.equal(await js("getComputedStyle(document.getElementById('umfeld')).visibility"), "hidden");
+  assert.equal(ladeStatus.at(-1), "confirmation-required");
+  bildBereit = true;
+  assert.equal(await start, true);
+  assert.equal(ladeStatus.at(-1), "source-search");
+  assert.equal(fenster.contentView.children.includes(view), false);
+  assert.equal(await js("document.getElementById('__elfixVerifizierungStil') === null"), true);
+  console.log("OK Nur der gewählte Playerrahmen erscheint und verschwindet nach dem ersten Bild");
 }).then(() => ende(0), (error) => { console.error(error); ende(1); });
 
 function ende(code) {
@@ -174,5 +196,5 @@ function ende(code) {
   if (player && !player.webContents.isDestroyed()) player.webContents.close();
   fenster?.destroy();
   server?.close();
-  app.exit(code);
+  app.exit(ausgabeFehler ? 1 : code);
 }

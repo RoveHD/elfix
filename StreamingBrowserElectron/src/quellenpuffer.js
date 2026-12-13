@@ -142,7 +142,7 @@ class Quellenpuffer {
   /** Beide Medienlisten holen. Wirft, wenn der Puffer sie nicht tragen kann (Byte-Bereiche). */
   async vorbereiten() {
     for (const [spur, adresse] of Object.entries(this.adressen)) {
-      const antwort = await this.abruf(adresse, { headers: this.kopf, redirect: "follow" });
+      const antwort = await this.abruf(adresse, { headers: this.kopf, redirect: "follow", signal: AbortSignal.timeout(this.zeitMs) });
       if (!antwort.ok) throw new Error(`Medienliste ${spur}: ${antwort.status}`);
       const basis = antwort.url || adresse;
       const liste = medienlisteLesen(await antwort.text(), basis);

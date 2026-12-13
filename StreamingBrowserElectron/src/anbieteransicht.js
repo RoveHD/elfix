@@ -332,7 +332,7 @@ function fallbackErstellen({ setzen = setTimeout, loeschen = clearTimeout, oeffn
     signal.addEventListener("abort", versuch.abbrechen, { once: true });
     aktuell = versuch;
     if (!unterdrueckt) versuch.timer = setzen(async () => {
-      if (aktuell !== versuch || signal.aborted || !gueltig() || versuch.gezeigt) return;
+      if (aktuell !== versuch || signal.aborted || !gueltig() || versuch.gezeigt || versuch.hosterAktiv) return;
       versuch.gezeigt = true;
       const ergebnis = await oeffnen(versuch).catch(() => "fehlgeschlagen");
       if (ergebnis === "bestaetigt" && aktuell === versuch && !signal.aborted && gueltig()) {

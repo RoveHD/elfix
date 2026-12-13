@@ -140,6 +140,12 @@ pruefe("Fassung des Fernsehers zuerst, darin VOE vor Vidmoly",
   r.hosterWaehlen(hoster, "Deutsch")?.adresse === "https://aniworld.to/r?t=d");
 pruefe("Ohne passende Fassung trotzdem ein tragender Hoster",
   ["VOE", "Vidmoly"].includes(r.hosterWaehlen(hoster, "Englisch")?.hoster));
+const getrennt = r.hosterAusSeite(`
+<button data-play-url="/sub" data-provider-name="VOE" data-track-key="ja+de" data-language-label="Deutsch · Untertitel">
+<button data-play-url="/dub" data-provider-name="Doodstream" data-track-key="de" data-language-label="Deutsch · Synchron">`, "https://aniworld.to");
+pruefe("Deutsche Untertitel ersetzen beim Vorrechnen nie den deutschen Ton",
+  !r.hosterWaehlen(getrennt, "Deutsch", true)
+  && r.hosterWaehlen(getrennt, "Japanisch, Deutsche Untertitel", true)?.hoster === "VOE");
 
 // Verdrahtung.
 const main = fs.readFileSync(path.join(__dirname, "../src/main.js"), "utf8").replace(/\r\n/g, "\n");

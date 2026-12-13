@@ -81,6 +81,21 @@ app.whenReady().then(async () => {
   `), [true, "Keine Qualitätsauswahl", ["Keine Qualitätsauswahl"]]);
   await lesen("stufenWahl.auf()");
   pruefe("Ohne Varianten lässt sich das Qualitätsmenü nicht öffnen", await lesen("stufenWahl.offen()"), false);
+  pruefe("Einzelspur ohne Manifesthöhe zeigt nach dem Laden die gemessene Höhe", await lesen(`
+    stufenSetzen([{}]);
+    Object.defineProperty(bild, "videoHeight", { configurable: true, value: 720 });
+    bild.dispatchEvent(new Event("resize"));
+    [stufenWahl.disabled, stufenWahl.text.textContent]
+  `), [true, "720p"]);
+  pruefe("Die KI-Ausgabe überschreibt die ursprüngliche Bildhöhe nicht", await lesen(`
+    hochrechnerStrom = true;
+    hochrechnerAntwort = { quelle: { hoehe: 480 } };
+    stufenSetzen([{}]);
+    hochrechnerStrom = false;
+    hochrechnerAntwort = null;
+    delete bild.videoHeight;
+    stufenWahl.text.textContent
+  `), "480p");
   hlsServer = http.createServer((anfrage, antwort) => {
     antwort.setHeader("access-control-allow-origin", "*");
     // Lokale Abrufe tragen die Abbruchmarke des Players (?elfix-abruf=).

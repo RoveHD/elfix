@@ -39,6 +39,11 @@ async function run() {
   await t.zeit.weiter(60000); assert.equal(t.gezeigt.length, 1, "Schliessen oeffnet nicht erneut");
   assert.equal(t.fortgesetzt.length, 0, "Schliessen bestaetigt nichts");
 
+  t = aufbau();
+  t.fallback.starten(t.optionen).hosterAktiv = true;
+  await t.zeit.weiter(20000);
+  assert.equal(t.gezeigt.length, 0, "Eine laufende Hosterprüfung ist keine Anbieterbestätigung");
+
   t = aufbau(); t.fallback.starten(t.optionen); t.controller.abort();
   await t.zeit.weiter(20000); assert.equal(t.gezeigt.length, 0, "Abbruch");
   t = aufbau(); const erfolg = t.fallback.starten(t.optionen); t.fallback.erfolg(erfolg);

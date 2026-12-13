@@ -77,6 +77,18 @@ function abgeschlossen(zusatz = {}) {
 /* ================= 1-5. Die Entscheidung, Fall fuer Fall ================== */
 
 {
+  const alt = abgeschlossen({ url: folge(1, 1), episode: 1, finalSeason: 9, finalEpisode: 12,
+    currentTime: 53, newEpisodeAt: "2026-12-13", newEpisodeLabel: "Staffel 2 ist da" });
+  const aktuell = { ...alt, newEpisodeLabel: "Staffel 9 ist da" };
+  nachschub.veralteteStaffelhinweiseEntfernen([alt, aktuell]);
+  pruefe("Alte Staffelmeldung verschwindet ohne den Stand oder aktuelle Meldungen zu verändern",
+    !alt.newEpisodeAt && !alt.newEpisodeLabel && alt.currentTime === 53 && alt.url === folge(1, 1)
+      && aktuell.newEpisodeAt === "2026-12-13");
+  pruefe("Nachgetragene Staffeln 2 bis 9 sind kein Start von Staffel 2",
+    nachschub.nachschubUrteil(abgeschlossen(), { seasons: 9, episodes: 12 }).art === "nichts");
+}
+
+{
   const eintrag = abgeschlossen();
   const urteil = nachschub.nachschubUrteil(eintrag, { seasons: 1, episodes: 8 });
   pruefe("1. Keine neue Folge - der Titel bleibt abgeschlossen",
@@ -195,6 +207,19 @@ async function durchgang(eintrag, holen) {
     ));
     pruefe("6f. Halbe Antwort: die Serienseite fehlt, also geschieht nichts",
       eintrag.completed === true && eintrag.url === folge(1, 8));
+  }
+
+  {
+    const { eintrag, ergebnis } = await durchgang(abgeschlossen(), async url => ({
+      html: url.includes("staffel-") ? staffelseite(12).replaceAll("staffel-1", "staffel-9")
+        : SERIENSEITE + '<a href="/anime/stream/black-torch/staffel-9">9</a>'
+    }));
+    pruefe("Katalogkorrektur übernimmt die Grenze ohne den abgeschlossenen Titel zu öffnen",
+      eintrag.finalSeason === 9 && eintrag.finalEpisode === 12 && eintrag.completed
+      && eintrag.url === folge(1, 8) && !eintrag.favorite && !ergebnis.gefunden.length);
+    const neu = nachschub.nachschubUrteil(eintrag, { seasons: 10, episodes: 1 });
+    pruefe("Eine spätere zehnte Staffel heißt auch beim alten Stand Staffel 10",
+      neu.label === "Staffel 10 ist da");
   }
 
   {

@@ -3,6 +3,14 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.1.17 — 13. Dezember 2026
+
+- **Quellensuche.** ELFIX öffnet die einmaligen Links für Doodstream, Filemoon und Byse direkt im eingebetteten Player. Bei Filemoon und Byse kann eine manuelle Bestätigung nötig sein. Ein langsamer Hoster allein öffnet dabei kein zusätzliches Bestätigungsfenster.
+- **Upscaling.** Der Desktop übernimmt die gewählte HLS-Quelle. Beim Vorrechnen berücksichtigt er die Fassung und unterscheidet deutschen Ton von deutschen Untertiteln. Abgebrochene lokale Abrufe der Spulvorschau geben ihre Verbindung frei.
+- **Bildqualität.** Fehlt die Auflösung in der Playlist, liest ELFIX sie nach Möglichkeit aus dem Video. Bei einer einzelnen Qualität zeigt der Player die Quellauflösung kompakt an.
+- **Watchparty.** Nach einer abgebrochenen Wiederverbindung verschwindet die alte Teilnehmeranzeige zur Quellensuche.
+- **Watchlist.** Der Zähler berücksichtigt nur sichtbare Watchlist-Einträge. Veraltete Staffelhinweise werden beim Laden entfernt.
+
 ## 2.1.16 — 13. Dezember 2026
 
 - **Spulen mit Upscaling hängt nicht mehr.** Bricht der Player einen Abruf beim Hochrechner ab, etwa beim Springen, Zurückspulen oder Schließen, wird die Verbindung jetzt wirklich beendet. Bisher blieb sie offen. Nach wenigen Sprüngen waren alle sechs Verbindungen zum Hochrechner belegt, und das Video blieb stehen („Die Zeitachse der Playlist konnte nicht gelesen werden“). Dasselbe ließ auch den Start in der Watchparty scheitern („Watchparty konnte nicht vorbereitet werden“).

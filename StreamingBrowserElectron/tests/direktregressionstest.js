@@ -48,6 +48,49 @@ const filmB = "https://filmo.example/film/b";
 const folge = (nummer, staffel = 1) => `https://aniworld.to/anime/stream/test/staffel-${staffel}/episode-${nummer}`;
 const quelle = { ok: true, quelle: { adresse: "https://cdn.example/v.mp4", typ: "datei" }, stationen: [] };
 
+pruefe("Nach einem Abbruch bleibt keine laufende Quellensuche in der Teilnehmerliste", () => {
+  const c = kontext({ vorbereitungKasten: {}, vorbereitungTitel: {}, vorbereitungText: {},
+    vorbereitungListe: { replaceChildren() { this.leer = true; } },
+    vorbereitungAbbrechen: { dataset: {} }, vorbereitungSchliessen: {}, fehlerKasten: { hidden: true },
+    vorbereitungVerstecktFuer: "", rundeWartenZeigen() {}, pufferZeigen() {} }, ["vorbereitungZeigen"], spieler);
+  c.vorbereitungZeigen({ phase: "cancelled", recovery: true, members: [{ state: "source-search" }] });
+  assert.equal(c.vorbereitungListe.leer, true);
+  assert.equal(c.vorbereitungSchliessen.hidden, false);
+});
+
+for (const hoster of ["Doodstream", "Filemoon", "Byse"]) {
+pruefe(`${hoster} öffnet den signierten Anbieterlink einmal direkt im Player`, async () => {
+  const seite = hoster === "Byse" ? "https://filmo.to/movies/test" : folge(5);
+  const link = { adresse: hoster === "Byse" ? "https://filmo.to/n/probe" : "https://aniworld.to/r?t=probe", hoster, sprache: "Deutsch" };
+  const anbieterVersuch = {};
+  const abrufe = [];
+  const c = kontext({ isLiveView: () => true, DIREKT_HOECHSTVERSUCHE: 3,
+    direktAufloeserHolen: () => ({ aufloesen: () => assert.fail("zusätzlicher Seitenabruf") }),
+    direktQuelleBeobachten: async (_provider, adresse, referer) => {
+      abrufe.push([adresse, referer]);
+      return quelle;
+    }
+  }, ["direktQuelleFuerAnsicht"]);
+  const ergebnis = await c.direktQuelleFuerAnsicht(provider, {}, { links: [link], seite, anbieterVersuch });
+  assert.equal(ergebnis.ok, true);
+  assert.deepEqual(abrufe, [[link.adresse, seite]]);
+  assert.equal(anbieterVersuch.hosterAktiv, true);
+});
+}
+
+pruefe("Watchlist-Zähler zählt nur sichtbare Watchlist-Karten mit Hinweis", () => {
+  const watchlistBadge = { classList: { toggle(_name, wert) { watchlistBadge.hidden = wert; } } };
+  const eintrag = { id: "n", favorite: false, newEpisodeAt: "2026-12-13", title: "Naruto" };
+  const c = kontext({ favorites: [eintrag], watchlistBadge, newEpisodeRow: null, homeNewEpisodes: null,
+    werkSchluessel: item => item.title }, ["renderNewEpisodes", "neueFolgenEintraege", "favoriteEntries", "weitesterStand"], oberflaeche);
+  c.renderNewEpisodes();
+  assert.equal(watchlistBadge.hidden, true);
+  eintrag.favorite = true;
+  c.renderNewEpisodes();
+  assert.equal(watchlistBadge.textContent, "1");
+  assert.equal(watchlistBadge.hidden, false);
+});
+
 pruefe("Gemeinsam-Karte zeigt den Direktplayer ohne Vorhang und bewahrt echten Anbieter-Autostart", async () => {
   for (const wartet of [false, true]) {
     const favorite = { id: "party", providerId: provider.id, title: "Avatar", url: folge(1) };
@@ -586,10 +629,11 @@ pruefe("CDN-Adresse ohne Endung erfordert langes, bestätigtes Video", async () 
   const currentSrc = "https://cdn.example/abcdef";
   for (const [dauer, medienDatei, erwartet] of [[1430, true, true], [30, true, false], [1430, false, false]]) {
     const ergebnis = await beobachtung.beobachten({ kennung: "Test", frist: 50,
-      oeffnen: async () => ({ lesen: async () => ({ seite, currentSrc, dauer, medienDatei }), schliessen() {} })
+      oeffnen: async () => ({ lesen: async () => ({ seite, currentSrc, dauer, medienDatei, hoehe: 720 }), schliessen() {} })
     }, seite, "https://anbieter.example");
     assert.equal(ergebnis.ok, erwartet);
     if (erwartet) assert.equal(ergebnis.quelle.adresse, currentSrc);
+    if (erwartet) assert.equal(ergebnis.quelle.hoehe, 720);
   }
 });
 
