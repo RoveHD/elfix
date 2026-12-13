@@ -8781,6 +8781,11 @@ ipcMain.on("spieler:hinweis", (ereignis, text) => {
   if (!vomSpieler(ereignis)) return;
   console.log(`[ELFIX HOCHRECHNER] Player: ${String(text || "").slice(0, 200)}`);
 });
+/** hls.js hat einen lokalen Abruf abgebrochen; ohne diese Meldung bliebe die Verbindung belegt. */
+ipcMain.on("spieler:abruf-abbrechen", (ereignis, marke) => {
+  if (!vomSpieler(ereignis)) return;
+  spielerNetz.abrufAbbrechen(marke);
+});
 /** Gezeigte und verworfene Bilder, Vorrat (spieler.js, bildMessen) - nur fuers Protokoll. */
 ipcMain.on("spieler:messung", (ereignis, text) => {
   if (!vomSpieler(ereignis)) return;
@@ -12205,6 +12210,7 @@ function spielerUpscalingAnimation() {
       const titel = cleanBaseMediaTitle(spielerLauf.titel || "", spielerLauf.url);
       const genres = lauf.titelAnzeige(titel, spielerLauf.url).genres;
       animation = genres.some(genre => /^(?:anime|animation|animationsfilm|animationsserie|zeichentrick|zeichentrickfilm|zeichentrickserie)$/i.test(String(genre).trim()));
+      if (!animation && !genres.length) animation = lauf.animeSerieImCache(titel, spielerLauf.url);
     } catch { /* optionale Metadaten duerfen den Playerstart nicht verhindern */ }
   }
   // Der RTX-Framepfad fragt die Methode ebenfalls ab. Dort nicht fuer jedes
@@ -12236,7 +12242,7 @@ function spielerUpscalingPlanSetzen() {
     methodeWahl, verfahren, anime: spielerUpscalingAnimation(),
     an: playback.videoUpscaling === true && (verfahren !== "rtx" || playback.rtxVideoLicense === "2024-02-23"),
     ziel: playback.videoUpscalingResolution,
-    stufe: settings.hochrechner?.stufe || "balanced",
+    stufe: methodeWahl === "auto" ? playback.autoSd || "auto" : settings.hochrechner?.stufe || "balanced",
     linien: settings.hochrechner?.linien !== false,
     rtxQualitaet: playback.rtxVideoQuality || 2
   });
@@ -19155,6 +19161,7 @@ function normalizeSettings(raw) {
         ? raw?.playback?.videoUpscaling === true
         : true,
       videoUpscalingMethod: ["auto", "rtx", "anime4k", "animejanai", "realesrgan", "fsr1"].includes(raw?.playback?.videoUpscalingMethod) ? raw.playback.videoUpscalingMethod : "auto",
+      autoSd: (raw?.playback?.autoSd ?? raw?.hochrechner?.stufe) === "sdhd" ? "sdhd" : "auto",
       // "auto" richtet sich im Player nach dem Monitor (1440p oder 4K).
       videoUpscalingResolution: [1440, 2160].includes(raw?.playback?.videoUpscalingResolution) ? raw.playback.videoUpscalingResolution : "auto",
       // NGX-VSR-Stufen 1 (niedrig) bis 4 (ultra); 2 war bisher fest eingestellt.
@@ -19378,6 +19385,7 @@ function defaultSettings() {
       skipSegments: true,
       videoUpscaling: true,
       videoUpscalingMethod: "auto",
+      autoSd: "auto",
       videoUpscalingResolution: "auto",
       rtxVideoQuality: 2,
       rtxVideoLicense: "",

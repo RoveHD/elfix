@@ -195,10 +195,30 @@ async function animejanaiBereitstellen(ordner, { abruf = fetch, fortschritt = ()
   const geraet = [...geraete.matchAll(/^GPU index=(\d+) vendor=(\S+) default=\d+ integrated=\d+ id=(\d+) name=(.+)$/gm)]
     .map((t) => ({ id: t[3], name: t[4].trim() })).find((g) => g.name === probe.karte);
   if (!geraet) throw new Error("Die beim Probelauf verwendete GPU konnte nicht eindeutig zugeordnet werden.");
-  return { exe, ordner, umgebung, karte: probe.karte, geraet: Object.freeze(geraet), tempo: probe.tempo };
+  const decoder = geraete.match(/vendor=nvidia/g)?.length > 1 ? await zweiteKartePruefen(ffmpegExe, probe.karte, ordner) : null;
+  return { exe, ordner, umgebung, karte: probe.karte, geraet: Object.freeze(geraet), decoder, tempo: probe.tempo };
 }
 
-/** Das SD-Modell nur bei einer ausdrücklich gewählten SD→HD-Sitzung holen. */
+// FFmpeg nummeriert CUDA-Geräte anders als nvidia-smi.
+async function zweiteKartePruefen(exe, karte, ordner) {
+  const liste = await ausfuehren(exe, ["-hide_banner", "-f", "lavfi", "-i", "nullsrc=s=256x256",
+    "-frames:v", "1", "-c:v", "hevc_nvenc", "-gpu", "list", "-f", "null", "-"]);
+  const karten = [...liste.text.matchAll(/GPU #(\d+) - < (.+?) >/g)];
+  const zweite = karten.find(t => t[2] !== karte);
+  if (!zweite || !karten.some(t => t[2] === karte)) return null;
+  const clip = path.join(ordner, "nvdec-probe.mp4");
+  try {
+    const test = await ausfuehren(exe, ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=720x546",
+      "-frames:v", "4", "-c:v", "libx264", clip]);
+    if (test.fehler) return null;
+    const dec = await ausfuehren(exe, ["-v", "debug", "-hwaccel", "cuda", "-hwaccel_device", zweite[1],
+      "-i", clip, "-pix_fmt", "yuv420p", "-f", "null", "-"]);
+    return !dec.fehler && dec.text.includes("Format cuda chosen")
+      ? Object.freeze({ index: Number(zweite[1]), name: zweite[2] }) : null;
+  } finally { await fs.promises.unlink(clip).catch(() => {}); }
+}
+
+/** Das SD-Modell vor einem SD→HD-Lauf prüfen. */
 async function animejanaiSdBereitstellen(aji, { abruf = fetch, fortschritt = () => {} } = {}) {
   const modell = regeln.ANIMEJANAI.optional.sd;
   const paket = regeln.ANIMEJANAI.modelle;
@@ -927,15 +947,28 @@ class Hochrechner {
     let ajiStufe = w.verfahren === "animejanai" && this.aji ? this.ajiStufeWaehlen(w.stufe)
       : null;
     if (w.verfahren === "animejanai" && !ajiStufe) throw new Error(this.ajiTempoGrund(w.stufe) || "AnimeJaNai nicht bereit");
-    const sdhdFps = ajiStufe === "sdhd" ? await this.bildrateHolen(quelle, 0) : null;
-    const sdhdHdStufe = (this.aji?.tempo?.balanced || 0) >= 70 ? "balanced" : "performance";
-    const sdhdPlan = ajiStufe === "sdhd" && sdhdFps > 0 && sdhdFps <= 25
+    const sdhdFps = auto ? autoFps : ajiStufe === "sdhd" ? await this.bildrateHolen(quelle, 0) : null;
+    const sdhdHdStufe = !auto && (this.aji?.tempo?.balanced || 0) >= 70 ? "balanced" : "performance";
+    let sdhdPlan = ajiStufe === "sdhd" && sdhdFps > 0 && sdhdFps <= 25
       ? regeln.ajiSdHdPlan(quelle.breite || 1920, quelle.hoehe || 1080,
         bildBreite, bildHoehe, sdhdHdStufe) : null;
+    if (auto && ajiStufe && this.ajiStufeWaehlen("performance")) {
+      const kandidat = regeln.ajiAutoSdPlan(quelle, autoFps, bildBreite, bildHoehe, wahl.stufe === "sdhd");
+      if (kandidat) {
+        try {
+          await this.sdVorbereiten();
+          const tempo = await this.sdTempo(kandidat);
+          if (tempo >= Math.max(AJI_MIN_FPS, autoFps * 1.25)) sdhdPlan = kandidat;
+          this.log(`[ELFIX HOCHRECHNER] SD→HD: ${tempo || "keine Messung"} FPS, ${sdhdPlan ? "zwei Stufen" : "HD allein"}`);
+        } catch (fehler) {
+          this.log(`[ELFIX HOCHRECHNER] SD→HD vor dem Start nicht bereit: ${fehler.message}`);
+        }
+      }
+    }
     if (sdhdPlan && !this.ajiStufeWaehlen(sdhdHdStufe)) {
       throw new Error(this.ajiTempoGrund(sdhdHdStufe) || "AnimeJaNai SD→HD ist auf dieser Karte zu langsam");
     }
-    if (sdhdPlan) await this.sdVorbereiten();
+    if (sdhdPlan && !auto) await this.sdVorbereiten();
     else if (ajiStufe === "sdhd") {
       ajiStufe = this.ajiStufeWaehlen(sdhdHdStufe);
       if (!ajiStufe) throw new Error(this.ajiTempoGrund(sdhdHdStufe) || "AnimeJaNai HD nicht bereit");
@@ -1007,7 +1040,9 @@ class Hochrechner {
     const gpu = Object.freeze({ ...this.gpu });
     const aji = this.aji ? Object.freeze({ ...this.aji, umgebung: Object.freeze({ ...this.aji.umgebung }),
       geraet: this.aji.geraet ? Object.freeze({ ...this.aji.geraet }) : null }) : null;
-    const laufzeit = Object.freeze({ exe: this.exe, gpu, aji, vergleich: this.vergleich === true });
+    const decoder = verfahren.art === "animejanai" && quelle.codec === "h264" && quelle.pixelFormat === "yuv420p"
+      ? aji?.decoder || null : null;
+    const laufzeit = Object.freeze({ exe: this.exe, gpu, aji, decoder, vergleich: this.vergleich === true });
     const modell = verfahren.art === "animejanai"
       ? /^esrgan-/.test(verfahren.stufe) ? regeln.REALESRGAN.modelle[verfahren.stufe.slice(7)].modell
         : regeln.ANIMEJANAI.stufen[verfahren.stufe].modell : "Anime4K";
@@ -1015,7 +1050,7 @@ class Hochrechner {
       kette: Object.freeze(sdhdPlan ? sdhdPlan.kette.map((s) => s.modell) : [modell]),
       eingang: Object.freeze({ breite: quelle.breite, hoehe: quelle.hoehe }), ausgang: Object.freeze({ ...ziel }),
       zwischen: sdhdPlan?.zwischen || Object.freeze([]),
-      gpu: verfahren.art === "animejanai" ? aji?.karte || gpu.name || "" : gpu.name || "",
+      gpu: verfahren.art === "animejanai" ? aji?.karte || gpu.name || "" : gpu.name || "", decoder: decoder?.name || "",
       geraet: verfahren.art === "animejanai" ? aji?.geraet?.id || null : gpu.vulkan,
       backend: verfahren.art === "animejanai" ? "cuda" : "vulkan", quellFps: auto ? autoFps || null : verfahren.fps || null });
     if (aji && fs.existsSync(path.join(aji.ordner, "animejanai.conf"))) {
@@ -1041,15 +1076,54 @@ class Hochrechner {
       hoster: quelle.hoster, sprache: quelle.sprache, stufen: namen, verfahren: verfahren.titel, plan };
   }
 
+  // Einmalige Kurzprobe je GPU, Modellkette, Eingangs- und Zielgröße.
+  // Auch langsame Ergebnisse behalten. Keine Messung am laufenden Stream.
+  async sdTempo(plan) {
+    const aji = this.aji;
+    if (!aji?.geraet || !aji.exe) return 0;
+    const key = crypto.createHash("sha256").update(JSON.stringify([regeln.ANIMEJANAI.laufzeit.sha256,
+      aji.karte, aji.geraet.id, "cuda-hevc-p4", plan])).digest("hex");
+    const datei = path.join(aji.ordner, `sd-tempo-${key}.json`);
+    try {
+      const cache = JSON.parse(await fs.promises.readFile(datei, "utf8"));
+      if (Number.isFinite(cache.fps)) return cache.fps;
+    } catch { /* erste Messung */ }
+    const tmp = await fs.promises.mkdtemp(path.join(aji.ordner, "sd-test-"));
+    try {
+      const eingang = path.join(tmp, "probe.mkv");
+      const conf = path.join(tmp, "probe.conf");
+      const ausgang = path.join(tmp, "aus.mkv");
+      const bild = await ausfuehren(this.exe, ["-v", "error", "-f", "lavfi", "-i",
+        `testsrc2=s=${plan.eingang.breite}x${plan.eingang.hoehe}:r=24`, "-frames:v", "120", "-c:v", "ffv1", eingang], 4000);
+      if (bild.fehler) return 0;
+      await fs.promises.writeFile(conf, regeln.ajiPlanKonfiguration(plan));
+      const probe = await new Promise(fertig => execFile(aji.exe, ["--input", eingang, "--output", ausgang, "--conf", conf,
+        "--slot", "1", "--model-dir", path.join(aji.ordner, "onnx"), "--backend", "cuda", "--device", aji.geraet.id,
+        "--vcodec", "hevc_nvenc", "--pix-fmt", "yuv420p", "--vquality", "-preset p4 -tune hq -g 96 -b:v 15M -maxrate 15M -bufsize 15M",
+        ...(plan.finalHoehe ? ["--final-resize-height", String(plan.finalHoehe)] : []),
+        "--no-reuse-held-frames", "--progress", "json"], { env: aji.umgebung, windowsHide: true, timeout: 9000 },
+      (fehler, aus) => fertig(fehler ? "" : aus)));
+      const letzte = probe.trim().split(/\r?\n/).reverse().find(zeile => zeile.includes('"phase":"encode"'));
+      if (!letzte) return 0;
+      const stand = JSON.parse(letzte);
+      if (stand.frame !== 120 || !(stand.fps > 0)) return 0;
+      await fs.promises.writeFile(datei, JSON.stringify({ fps: stand.fps, karte: aji.karte, plan }));
+      return stand.fps;
+    } finally { await fs.promises.rm(tmp, { recursive: true, force: true }).catch(() => {}); }
+  }
+
   /** Bildrate der Quelle; fuer die GOP gilt bei unbekanntem Wert weiterhin 24. */
   async bildrateHolen(quelle, unbekannt = 24) {
     const ffprobe = path.join(path.dirname(this.exe), "ffprobe.exe");
     const kopf = `Referer: ${quelle.referer}\r\nUser-Agent: ${AGENT}\r\n`;
     const aus = await ausfuehren(ffprobe, ["-v", "error", "-headers", kopf, "-rw_timeout", "6000000",
-      "-select_streams", "v:0", "-show_entries", "stream=avg_frame_rate,r_frame_rate", "-of", "json", quelle.adresse], 20000);
+      "-select_streams", "v:0", "-show_entries", "stream=avg_frame_rate,r_frame_rate,codec_name,pix_fmt,bit_rate", "-of", "json", quelle.adresse], 20000);
     try {
       // TLS-Diagnosen auf stderr dürfen die gültige JSON-Ausgabe nicht entwerten.
       const strom = JSON.parse(aus.stdout).streams?.[0] || {};
+      quelle.codec = strom.codec_name;
+      quelle.pixelFormat = strom.pix_fmt;
+      quelle.videoBitrate = Number(strom.bit_rate) || 0;
       return regeln.bildrate(strom.avg_frame_rate) || regeln.bildrate(strom.r_frame_rate) || unbekannt;
     } catch {
       return unbekannt;
@@ -1116,7 +1190,7 @@ class Hochrechner {
     const rohr = path.join("\\\\.\\pipe\\", `elfix-aji-${sitzung.id}-${ab}-${Date.now()}.mkv`);
     const argumenteFuer = (eingang) => regeln.ajiArgumente({ quelle: sitzung.ffmpegQuelle, referer: sitzung.quelle.referer, agent: AGENT,
       ab, rohr, ordner: sitzung.ordner, ajiOrdner: laufzeit.aji.ordner, stufe: v.stufe, fps: v.fps, zurueck: v.zurueck,
-      linien: v.linien ? { ziel: sitzung.ziel } : null, eingang });
+      linien: v.linien ? { ziel: sitzung.ziel } : null, eingang, decoder: laufzeit.decoder });
     const glieder = [];
     let server = null;
     const lauf = { ab, fehler: "", ende: false, bilder: 0, bilderAm: Date.now(), abgebrochen: false, rohre: [] };
@@ -1243,7 +1317,14 @@ class Hochrechner {
   }
 
   async stueckSenden(sitzung, nummer, antwort) {
-    const geschlossen = () => antwort.destroyed || antwort.writableEnded || sitzung.beendet;
+    const geschlossen = () => {
+      if (antwort.destroyed || antwort.writableEnded) return true;
+      if (!sitzung.beendet) return false;
+      // Beim Folgenwechsel wartet Chromium oft noch auf das nächste Stück.
+      // Ohne Antwort belegt jeder alte Abruf weiter eine lokale Verbindung.
+      this.senden(antwort, 410, { fehler: "Sitzung beendet" });
+      return true;
+    };
     if (geschlossen()) return;
     const datei = this.stueckDatei(sitzung, nummer);
     if (!fs.existsSync(datei)) {
@@ -1272,7 +1353,7 @@ class Hochrechner {
     if (geschlossen()) return;
     const groesse = fs.statSync(datei).size;
     antwort.writeHead(200, { "content-type": "video/mp2t", "content-length": groesse, "cache-control": "no-store" });
-    fs.createReadStream(datei).pipe(antwort);
+    await require("node:stream/promises").pipeline(fs.createReadStream(datei), antwort);
   }
 
   /** Ein ausbleibender Bildzähler wird einmal je Lauf gemeldet. */

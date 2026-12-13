@@ -28,7 +28,7 @@ const context = vm.createContext({
   ipcMain: { handle(_channel, callback) { handler = callback; } },
   settings, URL, spielerLauf: { id: 41 }, spielerUpscalingStatus: null,
   cleanBaseMediaTitle: require("../src/fortschritt").cleanBaseMediaTitle,
-  lauf: { titelAnzeige: (...args) => {
+  lauf: { animeSerieImCache: lauf.animeSerieImCache, titelAnzeige: (...args) => {
     lookups++;
     if (brokenCache) throw Error("Bad optional cache");
     return lauf.titelAnzeige(...args);
@@ -96,6 +96,17 @@ assert.equal(ohneLizenz.verfahren, "realesrgan", "Real-ESRGAN braucht keine RTX-
 assert.equal(ohneLizenz.an, true, "Automatisch verlangt keine RTX-Video-Lizenz");
 
 // Anbieterunabhaengig: Serienseite statt Episode; exakte URL statt Titelteil.
+cache.pages["https://aniworld.to/anime/stream/naruto"] = { meta: { jahr: 2002, imdb: "tt0409591" } };
+const animeDaten = { quelle: "anilist", titel: "Naruto", konfidenz: "EXACT", genres: ["Action"] };
+const suche = require("../src/empfehlungslauf").erstellen({ cacheLesen: () => cache,
+  metadaten: () => ({ ausCache: w => w.art === "anime" && w.imdb === "tt0409591" ? animeDaten : null }) });
+context.lauf.animeSerieImCache = suche.animeSerieImCache;
+setLauf("https://192.0.2.1/serie/naruto/staffel-1/episode-1", "Naruto · Staffel 1 Folge 1");
+assert.equal(context.spielerUpscalingVerfahren(), "animejanai");
+cache.pages["https://s.to/serie/naruto"] = { meta: { jahr: 2026 } };
+setLauf("https://s.to/serie/naruto/staffel-1/episode-1", "Naruto");
+assert.equal(context.spielerUpscalingVerfahren(), "realesrgan", "Kein Übertrag auf eine andere Verfilmung");
+context.lauf.animeSerieImCache = lauf.animeSerieImCache;
 const avatar = "https://s.to/serie/avatar-die-sieben-hafen";
 cache.pages[avatar] = { genres: [{ key: "animation", label: "Animation" }] };
 setLauf(avatar + "/staffel-1/episode-2", "Avatar - Die sieben Häfen · Staffel 1 Folge 2");

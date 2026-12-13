@@ -74,9 +74,16 @@ app.on("browser-window-created", (_event, window) => {
       await until(() => stored().playback.videoUpscalingMethod === "animejanai");
       await js("document.querySelector('#animejanaiStufe').value='sdhd'; document.querySelector('#animejanaiStufe').dispatchEvent(new Event('change'))");
       await until(() => stored().hochrechner.stufe === "sdhd");
+      await js("document.querySelector('#videoUpscalingMethod').value='auto'; document.querySelector('#videoUpscalingMethod').dispatchEvent(new Event('change'))");
+      await until(() => stored().playback.videoUpscalingMethod === "auto");
+      assert.equal(await js("document.querySelector('#autoSdZeile').hidden"), false);
+      await js("document.querySelector('#autoSd').value='sdhd'; document.querySelector('#autoSd').dispatchEvent(new Event('change'))");
+      await until(() => stored().playback.autoSd === "sdhd");
+      assert.equal(stored().playback.videoUpscalingMethod, "auto");
       assert.equal(await js("document.querySelector('#hochrechnerVerfahren option[value=\"animejanai:sdhd\"]')?.textContent.includes('SD→HD')"), true);
       await js("document.querySelector('#videoUpscalingMethod').value='anime4k'; document.querySelector('#videoUpscalingMethod').dispatchEvent(new Event('change'))");
       await until(() => stored().playback.videoUpscalingMethod === "anime4k");
+      assert.equal(await js("document.querySelector('#autoSdZeile').hidden"), true);
       assert.equal(await js("document.querySelector('#rtxVideoQualityRow').hidden"), true);
       assert.equal(await js("document.querySelector('#rtxVideoLicenseRow').hidden"), true);
       assert.equal(stored().playback.rtxVideoQuality, 4, "RTX-Stufe bleibt beim Verfahrenswechsel erhalten");

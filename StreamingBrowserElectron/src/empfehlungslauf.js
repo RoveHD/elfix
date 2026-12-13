@@ -366,6 +366,28 @@ function erstellen(umgebung) {
 
   // Anzeigen duerfen sofort aus beiden vorhandenen Caches lesen. Kein Abruf,
   // kein Cache-Reset und kein Eingriff in Fortschritt oder Favoritenstruktur.
+  // S.to kann dieselbe Anime-Serie unter /serie/ führen, auch auf einer
+  // wechselnden Domain. Nur bei fehlender Zuordnung über den eigenen Anbieter
+  // einen exakt bestätigten, gleichnamigen AniWorld-Eintrag heranziehen.
+  function animeSerieImCache(name, url) {
+    const pfad = new URL(seriesPageUrl(url)).pathname;
+    const slug = /^\/serie\/(?:stream\/)?([^/]+)$/.exec(pfad)?.[1];
+    if (!slug || !name) return false;
+    const norm = text => String(text || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+    if (norm(decodeURIComponent(slug)) !== norm(name)) return false;
+    const eigen = seitenMeta(url);
+    const extern = metadatenAusCache(name, url);
+    if (extern && ["EXACT", "HIGH"].includes(extern.konfidenz)) return extern.quelle === "anilist";
+    for (const prefix of ["https://aniworld.to/anime/", "https://aniworld.to/anime/stream/"]) {
+      const anime = prefix + slug;
+      const meta = seitenMeta(anime);
+      if (!meta || (eigen?.imdb && eigen.imdb !== meta.imdb) || (eigen?.jahr && Number(eigen.jahr) !== Number(meta.jahr))) continue;
+      const daten = metadatenAusCache(name, anime);
+      if (daten?.quelle === "anilist" && daten.konfidenz === "EXACT" && norm(daten.titel) === norm(name)) return true;
+    }
+    return false;
+  }
+
   function titelAnzeige(name, url) {
     const seite = umgebung.cacheLesen().pages?.[seriesPageUrl(url)] || null;
     const extern = metadatenAusCache(name, url);
@@ -1546,6 +1568,7 @@ function erstellen(umgebung) {
     // Verlaufs-Kasten der Mediathek.
     titelMetadaten,
     titelAnzeige,
+    animeSerieImCache,
     skipKontext,
     // Der Pool ist veraltet - etwa weil der Wirt seinen Cache verworfen hat.
     poolVerwerfen() {

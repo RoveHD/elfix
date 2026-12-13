@@ -239,11 +239,24 @@ function pruefe(name, bedingung, detail) {
       h.sitzungBeenden(lokal.id);
       pruefe("Nach dem Quellenwechsel ist die Original-Playlist nicht mehr erreichbar", (await fetch(original)).status === 404);
       const auto = { wahl: { verfahren: "animejanai", automatisch: true, stufe: "performance", linien: false } };
+      quellen.set(master, "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1100000,RESOLUTION=720x546\n480p.m3u8\n");
+      h.aji.decoder = Object.freeze({ index: 1, name: "RTX 3050" });
+      for (const [fps, rate, bevorzugt, tempo, anzahl] of [[24, 270000, false, 36, 2], [24, 890000, false, 36, 1],
+        [24, 890000, true, 36, 2], [25, 270000, true, 31, 1], [30, 270000, true, 60, 1], [0, 270000, true, 60, 1]]) {
+        h.bildrateHolen = async q => { Object.assign(q, { codec: "h264", pixelFormat: "yuv420p", videoBitrate: rate }); return fps; };
+        h.sdTempo = async () => tempo;
+        const ergebnis = await (await bestellen({ wahl: { ...auto.wahl, stufe: bevorzugt ? "sdhd" : "auto" } })).json();
+        pruefe(`Auto 546p: ${fps} FPS, ${rate} bit/s, bevorzugt=${bevorzugt}, Reserve bei ${tempo} FPS`,
+          ergebnis.plan?.kette?.length === anzahl && ergebnis.plan.decoder === "RTX 3050"
+          && (anzahl === 1 || ergebnis.plan.zwischen[1].hoehe === 1456));
+        h.sitzungBeenden(ergebnis.id);
+      }
+      quellen.set(master, "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2200000,RESOLUTION=1280x720\n720p.m3u8\n");
       for (const [fps, erwartet] of [[25, "sharp"], [30, "balanced"], [50, "performance"], [0, "performance"]]) {
         h.bildrateHolen = async () => fps;
         const a = await (await bestellen(auto)).json();
         pruefe("Auto bei " + fps + " FPS wählt " + erwartet + " einmal vor dem Start",
-          h.sitzungen.get(a.id)?.verfahren.stufe === erwartet && a.plan.quellFps === (fps || null));
+          h.sitzungen.get(a.id)?.verfahren.stufe === erwartet && a.plan.quellFps === (fps || null) && !a.plan.decoder);
         h.sitzungBeenden(a.id);
       }
       h.bildrateHolen = async () => 60;
@@ -322,6 +335,13 @@ function pruefe(name, bedingung, detail) {
     setTimeout(() => { offen.destroyed = true; }, 20);
     await abbrechend;
     pruefe("4f. Ein Verbindungsabbruch beendet das Warten ohne weitere Antwort", offen.status === null && prozesse.length === 3);
+    const beendet = { ...sitzung };
+    const rest = antwort();
+    const letzterAbruf = h.stueckSenden(beendet, 41, rest);
+    beendet.beendet = true;
+    await letzterAbruf;
+    pruefe("Folgenwechsel gibt die Verbindung eines wartenden Segments frei",
+      rest.status === 410 && rest.writableEnded && prozesse.length === 3);
     h.laufStarten(sitzung, 42);
     const vollePlatte = prozesse.at(-1).prozess;
     vollePlatte.stderr.emit("data", "No space left on device");

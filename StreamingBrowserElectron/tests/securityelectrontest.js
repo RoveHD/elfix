@@ -31,7 +31,7 @@ app.whenReady().then(async () => {
       referer: req.headers.referer, userAgent: req.headers["user-agent"],
       range: req.headers.range, encoding: req.headers["accept-encoding"],
       cookieNames: cookieNames(req.headers.cookie || "") });
-    if (req.url === "/slow") return;
+    if (req.url === "/slow" || req.url.startsWith("/slow/")) return;
     if (req.url === "/redirect") {
       res.writeHead(302, { Location: "/media" }); res.end(); return;
     }
@@ -87,6 +87,19 @@ app.whenReady().then(async () => {
     abortDeadline = setTimeout(() => reject(new Error("Abbruch blieb haengen")), 2000);
   })]), /Medienabruf abgebrochen/);
   clearTimeout(abortDeadline);
+  // Bricht die Seite ab, feuert request.signal in protocol.handle nie (Electron
+  // 45, 13.12.2026). Sechs verlassene Abrufe belegten so alle Verbindungen zum
+  // Host, der siebte kam nicht mehr an. Der Player meldet Abbrueche mit Marke.
+  const vorMarke = outbound.length;
+  await window.webContents.executeJavaScript(`window.probeXhr = [0,1,2,3,4,5].map(i => {
+    const x = new XMLHttpRequest(); x.open("GET", ${JSON.stringify(origin + "/slow/")} + i + "?elfix-abruf=pool" + i); x.send(); return x; }); true`);
+  for (let i = 0; i < 100 && outbound.length < vorMarke + 6; i++) await new Promise(r => setTimeout(r, 20));
+  assert.deepEqual(outbound.slice(vorMarke).map(e => e.path).sort(), [0, 1, 2, 3, 4, 5].map(i => "/slow/" + i), "die Marke erreicht den Server nicht");
+  await window.webContents.executeJavaScript("window.probeXhr.forEach(x => x.abort()); true");
+  for (let i = 0; i < 6; i++) assert.equal(media.abrufAbbrechen("pool" + i), true);
+  assert.equal(media.abrufAbbrechen("pool0"), false, "eine Marke gilt nur fuer ihren offenen Abruf");
+  assert.equal(await window.webContents.executeJavaScript(`Promise.race([fetch(${JSON.stringify(endpoint)}).then(r => r.text()),
+    new Promise(r => setTimeout(() => r("belegt"), 4000))])`), "segment", "nach sechs Abbruechen ist wieder eine Verbindung frei");
   const vorRedirect = outbound.length;
   assert.equal(await window.webContents.executeJavaScript(`fetch(${JSON.stringify(origin + "/redirect")},{credentials:'include'}).then(r=>r.text())`), "segment");
   const redirectAbrufe = outbound.slice(vorRedirect);

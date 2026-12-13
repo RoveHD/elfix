@@ -349,6 +349,7 @@ const hochrechnerVerfahrenHinweis = document.querySelector("#hochrechnerVerfahre
 const hochrechnerLinien = document.querySelector("#hochrechnerLinien");
 const hochrechnerLinienZeile = document.querySelector("#hochrechnerLinienZeile");
 const animejanaiStufe = document.querySelector("#animejanaiStufe");
+const autoSd = document.querySelector("#autoSd");
 const animejanaiLinien = document.querySelector("#animejanaiLinien");
 const HOCHRECHNER_VERFAHREN_TEXT = "Anime4K schärft die Linien. AnimeJaNai entfernt zusätzlich Blockartefakte und Rauschen (NVIDIA ab RTX 30).";
 let hochrechnerZuletzt = null;
@@ -519,6 +520,8 @@ const videoUpscalingResolution = document.querySelector("#videoUpscalingResoluti
 const rtxVideoLicense = document.querySelector("#rtxVideoLicense");
 const rtxVideoQuality = document.querySelector("#rtxVideoQuality");
 function videoUpscalingAuswahlZeigen() {
+  const sdZeile = document.querySelector("#autoSdZeile");
+  if (sdZeile) sdZeile.hidden = videoUpscalingMethod?.value !== "auto";
   for (const id of ["#rtxVideoLicenseRow", "#rtxVideoQualityRow"]) {
     const row = document.querySelector(id);
     if (row) row.hidden = !["rtx", "auto", "animejanai", "realesrgan"].includes(videoUpscalingMethod?.value);
@@ -1548,6 +1551,7 @@ function bindEvents() {
     catch (_) { showToast("Mikrofon-Einstellungen konnten nicht geöffnet werden."); }
   });
   skipSegments?.addEventListener("change", saveSettings);
+  autoSd?.addEventListener("change", saveSettings);
   videoUpscaling?.addEventListener("change", async () => {
     videoUpscalingAngefasst = true;
     await saveSettings();
@@ -1688,6 +1692,7 @@ function bindEvents() {
     tonFormularFuellen();
     if (videoUpscaling) videoUpscaling.checked = settings.playback?.videoUpscaling !== false;
     if (videoUpscalingMethod) videoUpscalingMethod.value = settings.playback?.videoUpscalingMethod || "auto";
+    if (autoSd) autoSd.value = settings.playback?.autoSd || "auto";
     if (videoUpscalingResolution) videoUpscalingResolution.value = String([1440, 2160].includes(settings.playback?.videoUpscalingResolution) ? settings.playback.videoUpscalingResolution : "auto");
     if (rtxVideoLicense) rtxVideoLicense.checked = settings.playback?.rtxVideoLicense === "2024-02-23";
     if (rtxVideoQuality) rtxVideoQuality.value = String(settings.playback?.rtxVideoQuality || 2);
@@ -10258,6 +10263,7 @@ function renderSettings() {
   if (skipSegments) skipSegments.checked = settings.playback?.skipSegments !== false;
   if (videoUpscaling) videoUpscaling.checked = settings.playback?.videoUpscaling !== false;
   if (videoUpscalingMethod) videoUpscalingMethod.value = settings.playback?.videoUpscalingMethod || "auto";
+  if (autoSd) autoSd.value = settings.playback?.autoSd || "auto";
   if (videoUpscalingResolution) videoUpscalingResolution.value = String([1440, 2160].includes(settings.playback?.videoUpscalingResolution) ? settings.playback.videoUpscalingResolution : "auto");
   if (rtxVideoLicense) rtxVideoLicense.checked = settings.playback?.rtxVideoLicense === "2024-02-23";
   if (rtxVideoQuality) rtxVideoQuality.value = String(settings.playback?.rtxVideoQuality || 2);
@@ -10549,6 +10555,7 @@ async function saveSettings(options = {}) {
     videoUpscaling: videoUpscaling ? videoUpscaling.checked : settings.playback?.videoUpscaling !== false,
     videoUpscalingGewaehlt: videoUpscalingAngefasst || settings.playback?.videoUpscalingGewaehlt === true,
     videoUpscalingMethod: videoUpscalingMethod ? videoUpscalingMethod.value : settings.playback?.videoUpscalingMethod || "auto",
+    autoSd: autoSd?.value || settings.playback?.autoSd || "auto",
     videoUpscalingResolution: videoUpscalingResolution
       ? (videoUpscalingResolution.value === "auto" ? "auto" : Number(videoUpscalingResolution.value))
       : settings.playback?.videoUpscalingResolution || "auto",

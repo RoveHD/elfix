@@ -106,6 +106,8 @@ contextBridge.exposeInMainWorld("elfixSpieler", {
   hochrechnerVorrat: (id) => ipcRenderer.invoke("spieler:hochrechner-vorrat", id),
   hochrechnerFortschritt: (id) => ipcRenderer.invoke("spieler:hochrechner-fortschritt", id),
   hinweis: (text) => ipcRenderer.send("spieler:hinweis", String(text || "")),
+  /** hls.js hat einen lokalen Abruf abgebrochen - Electron meldet das nicht selbst (spieler-netz.js). */
+  abrufAbbrechen: (marke) => ipcRenderer.send("spieler:abruf-abbrechen", String(marke || "")),
   /** Gezeigte und verworfene Bilder, Vorrat - nur fuers Protokoll. */
   messung: (text) => ipcRenderer.send("spieler:messung", String(text || "")),
   rtxBild: (id, bild) => ipcRenderer.invoke("spieler:rtx-bild", id, bild),

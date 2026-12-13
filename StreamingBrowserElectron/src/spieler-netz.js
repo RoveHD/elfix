@@ -114,9 +114,30 @@ function medienHandler(laden, optionen = {}) {
   };
 }
 
+/*
+ * Abbrueche der Seite erreichen protocol.handle nicht (13.12.2026, Electron 45
+ * gemessen): request.signal feuert nie, wenn hls.js einen Abruf abbricht. Der
+ * net.request lief weiter, und der Hochrechner haelt ein noch nicht gerechnetes
+ * Stueck bis zu 45 s zurueck. Nach sechs Spruengen hielten solche Leichen alle
+ * sechs Verbindungen, die Chromium je Host oeffnet: das naechste Stueck kam nie
+ * ("Die Zeitachse der Playlist konnte nicht gelesen werden", Zurueckspulen hing).
+ * Darum haengt der Player an lokale Abrufe eine Marke und meldet deren Abbruch
+ * selbst (spieler.js, hochrechnerAbrufMarkieren).
+ */
+const ABRUF_MARKE = /[?&]elfix-abruf=([A-Za-z0-9_-]{1,40})$/;
+const markierteAbrufe = new Map();
+
+function abrufAbbrechen(marke) {
+  const abbrechen = markierteAbrufe.get(String(marke || ""));
+  if (abbrechen) abbrechen();
+  return Boolean(abbrechen);
+}
+
 function medienAbruf(request, sitzung, zusaetzlicheKopfzeilen = {}) {
   const { net } = require("electron");
   return new Promise((resolve, reject) => {
+    const marke = ABRUF_MARKE.exec(request.url)?.[1] || "";
+    const ziel = marke ? request.url.replace(ABRUF_MARKE, "") : request.url;
     const headers = Object.fromEntries(request.headers);
     // Die lokale Player-Partition darf ihre eigenen Cookies nicht in die
     // Provider-Sitzung einschleusen. Electron setzt die gueltigen, zur
@@ -129,14 +150,19 @@ function medienAbruf(request, sitzung, zusaetzlicheKopfzeilen = {}) {
       if (wert) headers[name] = wert;
     }
     if (request.headers.has("range")) headers["accept-encoding"] = "identity";
-    const abruf = net.request({ url: request.url, method: request.method, headers,
+    const abruf = net.request({ url: ziel, method: request.method, headers,
       session: sitzung, useSessionCookies: true, bypassCustomProtocolHandlers: true, redirect: "manual" });
     const abbrechen = () => {
+      aufraeumen();
       reject(new Error("Medienabruf abgebrochen"));
       abruf.abort();
     };
-    const aufraeumen = () => request.signal.removeEventListener("abort", abbrechen);
+    const aufraeumen = () => {
+      request.signal.removeEventListener("abort", abbrechen);
+      if (marke && markierteAbrufe.get(marke) === abbrechen) markierteAbrufe.delete(marke);
+    };
     request.signal.addEventListener("abort", abbrechen, { once: true });
+    if (marke) markierteAbrufe.set(marke, abbrechen);
     abruf.on("abort", () => {
       aufraeumen();
       reject(new Error("Medienabruf abgebrochen"));
@@ -187,4 +213,4 @@ function einrichten(sitzung, transportSitzung = sitzung, optionen = {}) {
     && ((recht === "media" && details?.mediaType === "audio") || recht === "speaker-selection"));
 }
 
-module.exports = { medienHandler, medienAbruf, einrichten, antwortProbe, erwarteterTyp };
+module.exports = { medienHandler, medienAbruf, abrufAbbrechen, einrichten, antwortProbe, erwarteterTyp };

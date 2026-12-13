@@ -112,7 +112,7 @@ function umgebung() {
     stufenWahl: { value: "-1" },
     stufenSetzen() {}, stufenStatus() {}, untertitelSetzen() {}, standMelden() {},
     // Tonspurwahl (2.0.93): hier ohne Spuren, also ohne Wirkung.
-    tonspurWaehlen() { return false; }, fassungWahl: { value: "" },
+    abrufZaehler: 0, tonspurWaehlen() { return false; }, fassungWahl: { value: "" },
     spielenZeichnen: () => zeichnungen.push("zeichnen"),
     seekAbwarten: () => Promise.resolve(true),
     bereitFuerStart: () => Promise.resolve(true), pauseAnfordern() {},
@@ -120,7 +120,7 @@ function umgebung() {
   });
   const namen = ["hlsAnkerAbwarten", "stelleSetzen", "genauAbbrechen",
     "frameSuchStelle", "dargestelltesBildAbwarten", "genauSetzen",
-    "startVerabredet", "hlsAnkerZuruecksetzen", "hlsAnkerErzeugen", "hlsStarten"];
+    "startVerabredet", "hlsAnkerZuruecksetzen", "hlsAnkerErzeugen", "hochrechnerAbrufMarkieren", "hlsStarten"];
   vm.runInContext(namen.map(funktion).join("\n"), c);
   return { c, bild, spruenge, fehler, zeichnungen };
 }

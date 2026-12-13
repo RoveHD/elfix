@@ -31,7 +31,7 @@ const bruecke = window.elfixSpieler || {
   fillerUeberspringenSetzen() { return Promise.resolve({ ok: false }); }, naechste() { return Promise.resolve({ ok: false }); },
   hochrechnerQuelle() { return Promise.resolve({ ok: false, grund: "ohne Bruecke" }); },
   hochrechnerVorrechnen() { return Promise.resolve({ ok: false }); }, hinweis() {}, hochrechnerVorrat() { return Promise.resolve({ bereit: false }); },
-  hochrechnerFortschritt() { return Promise.resolve(null); },
+  hochrechnerFortschritt() { return Promise.resolve(null); }, abrufAbbrechen() {},
   fehler() {}, schliessen() {}, vollbild() {}, miniStatus() {}, folgen() {}, wechseln() {}, hoster() {}, filler() { return Promise.resolve(null); },
   anbieterSeite() { return Promise.resolve("fehlgeschlagen"); },
   takt() {}, aktion() {}, aufLeiste() {}, tempo() {}, aufTempo() {},
@@ -806,6 +806,7 @@ function hochrechnerFortschrittZeigen(stand) {
   }
   const teile = [plan?.kette?.length ? `Modell: ${plan.kette.join(" → ")}` : "",
     plan?.gpu ? `GPU: ${plan.gpu}` : "",
+    plan?.decoder ? `Dekodierung: ${plan.decoder}` : "",
     groesse(plan?.eingang) && groesse(plan?.ausgang) ? `${groesse(plan.eingang)} → ${groesse(plan.ausgang)}` : "",
     plan?.zwischen?.length > 1 ? `Zwischen: ${plan.zwischen.map(groesse).filter(Boolean).join(" → ")}` : "",
     quellFps > 0 ? `Quelle: ${quellFps} FPS` : "",
@@ -1049,6 +1050,22 @@ function ueberAusblenden() {
   setTimeout(() => { if (ueber === u) ueberAbbauen(); }, UEBERGANG_BLENDE_MS + 50);
 }
 
+/*
+ * Abrufe beim eigenen Hochrechner markieren (13.12.2026). Electron gibt einen
+ * Abbruch der Seite nicht an den Abruf im Hauptprozess weiter (spieler-netz.js).
+ * Der Hochrechner haelt ein ungerechnetes Stueck bis zu 45 s zurueck; nach ein
+ * paar Spruengen belegten die verlassenen Abrufe alle sechs Verbindungen, und
+ * das naechste Stueck kam nicht mehr an. hls.js bricht ueber xhr.abort() ab -
+ * bei Sprung, Zeitueberschreitung und destroy() -, das meldet die Marke.
+ */
+let abrufZaehler = 0;
+function hochrechnerAbrufMarkieren(xhr, url) {
+  if (!/^http:\/\/127\.0\.0\.1:\d+\//.test(String(url || ""))) return;
+  const marke = `${Date.now().toString(36)}-${++abrufZaehler}`;
+  xhr.open("GET", `${url}${url.includes("?") ? "&" : "?"}elfix-abruf=${marke}`, true);
+  xhr.addEventListener("abort", () => bruecke.abrufAbbrechen?.(marke), { once: true });
+}
+
 /** Ueberbild laden und bei {@code ab} bereitstellen. Wahr, wenn es dort spielbar steht. */
 function ueberVorbereiten(adresse, ab, linien) {
   ueberAbbauen();
@@ -1072,6 +1089,7 @@ function ueberVorbereiten(adresse, ab, linien) {
   const filter = linien && window.ElfixSpielerFsr
     ? window.ElfixSpielerFsr.erstellen({ video, canvas: leinwand, verfahren: "linien" }) : null;
   const instanz = new Hls({ autoStartLoad: false, startPosition: ab, testBandwidth: false, maxBufferLength: 30,
+    xhrSetup: hochrechnerAbrufMarkieren,
     fragLoadPolicy: { default: { maxTimeToFirstByteMs: 30000, maxLoadTimeMs: 120000,
       timeoutRetry: { maxNumRetry: 4, retryDelayMs: 0, maxRetryDelayMs: 0 },
       errorRetry: { maxNumRetry: 6, retryDelayMs: 1000, maxRetryDelayMs: 8000 } } } });
@@ -4308,6 +4326,7 @@ function hlsStarten(adresse, optionen) {
     // Der erste gelesene Medienzeitstempel muss immer aus Fragment null
     // stammen. Sonst verschiebt ein Direkteinstieg die gesamte HLS-Zeitachse.
     autoStartLoad: false,
+    xhrSetup: hochrechnerAbrufMarkieren,
     // Der Hochrechner haelt ein Stueck zurueck, bis es gerechnet ist - nach
     // einem Sprung ~7 s. hls.js gibt sonst nach 10 s ohne erstes Byte auf.
     ...(absolut ? { fragLoadPolicy: { default: { maxTimeToFirstByteMs: 30000, maxLoadTimeMs: 120000,

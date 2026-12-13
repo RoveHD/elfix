@@ -3,6 +3,14 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.1.16 — 13. Dezember 2026
+
+- **Spulen mit Upscaling hängt nicht mehr.** Bricht der Player einen Abruf beim Hochrechner ab, etwa beim Springen, Zurückspulen oder Schließen, wird die Verbindung jetzt wirklich beendet. Bisher blieb sie offen. Nach wenigen Sprüngen waren alle sechs Verbindungen zum Hochrechner belegt, und das Video blieb stehen („Die Zeitachse der Playlist konnte nicht gelesen werden“). Dasselbe ließ auch den Start in der Watchparty scheitern („Watchparty konnte nicht vorbereitet werden“).
+- **Folgenwechsel.** Wird eine Folge geschlossen, beantwortet der Hochrechner ihre noch wartenden Abrufe sofort.
+- **Anime auf S.to.** Die Automatik erkennt Anime wie Naruto jetzt auch auf S.to unter `/serie/` und wählt dann AnimeJaNai statt Real-ESRGAN. Voraussetzung ist ein exakt bestätigter, gleichnamiger AniWorld-Eintrag mit passendem Jahr bzw. passender IMDb-Nummer.
+- **SD → HD in der Automatik.** Bei SD-Anime bis 576p und 25 FPS prüft die Automatik vor dem Start die zweistufige Kette mit einer kurzen Leistungsmessung, die je Grafikkarte und Bildgröße gespeichert wird. Neue Einstellung „SD-Anime“: nach Kompression oder SD → HD bevorzugen.
+- **Zwei NVIDIA-Karten.** Bei passenden H.264-Quellen dekodiert die zweite Karte das Video, die erste rechnet hoch. Die Anzeige über der Zeitleiste nennt die Dekodierkarte beim Überfahren mit der Maus.
+
 ## 2.1.15 — 13. Dezember 2026
 
 - **Upscaling umschalten.** Der Desktop-Player hält bereits gepufferte Originalstücke mit Bild und Ton zusammen mit der hochgerechneten Fassung lokal bereit. So kann er auch in der Watchparty ohne erneuten Hosterabruf auf gespeicherte Abschnitte zurückschalten. Beim Quellenwechsel wird der Sitzungsspeicher freigegeben.

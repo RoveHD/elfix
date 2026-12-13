@@ -443,6 +443,25 @@ function ajiSdHdPlan(breite, hoehe, zielBreite, zielHoehe, hdStufe = "balanced")
     vorHoehen: [0, Math.min(hoehe * 2, Math.floor(zielHoehe / 2))] });
 }
 
+// Die konkrete Kette muss vor dem Start noch den GPU-Test bestehen.
+function ajiAutoSdPlan(quelle, fps, zielBreite, zielHoehe, bevorzugt) {
+  const { breite, hoehe } = quelle;
+  if (!(fps > 0 && fps <= 25 && breite > 0 && hoehe > 0 && hoehe <= 576
+    && breite <= 1024 && zielHoehe >= hoehe * 2 && zielBreite >= breite * 2)) return null;
+  const rate = quelle.videoBitrate || quelle.bandbreite;
+  const komprimiert = quelle.codec === "h264" && rate > 0 && rate / (breite * hoehe * fps) <= 0.04;
+  if (!bevorzugt && !komprimiert) return null;
+  // Eine gerade Zwischenbreite vermeidet einen zweiten Rundungsfehler beim
+  // Endformat. Beispiel 720×546 → 960×728 statt 948×720.
+  const maximum = Math.min(hoehe * 2, Math.floor(zielHoehe / 4) * 2);
+  let zwischen = Math.min(maximum, 720);
+  for (let h = zwischen; h <= Math.min(maximum, 728); h += 2) {
+    if ((breite * h) % (2 * hoehe) === 0) { zwischen = h; break; }
+  }
+  return ajiModellPlan({ breite, hoehe, zielBreite, zielHoehe, modelle: ["sd", "performance"],
+    vorHoehen: [0, zwischen] });
+}
+
 /** "24000/1001" oder "25" -> Bilder je Sekunde; Unsinn -> 0. */
 function bildrate(text) {
   const [zaehler, nenner = "1"] = String(text || "").trim().split("/");
@@ -490,7 +509,7 @@ function ajiZiel(quelleBreite, quelleHoehe, bildBreite, bildHoehe) {
  * also eine feste GOP von 4 s in Bildern - dafuer die Bildrate der Quelle.
  */
 function ajiArgumente({ quelle, referer, agent, ab = 0, rohr, ordner, ajiOrdner, stufe = "balanced", fps = 24,
-  zurueck = 0, bitrate = "15M", praefix = "stueck", linien = null, tempo = 1.5, anlauf = 24, eingang = null }) {
+  zurueck = 0, bitrate = "15M", praefix = "stueck", linien = null, tempo = 1.5, anlauf = 24, eingang = null, decoder = null }) {
   const start = ab * STUECK_S;
   const kopf = [referer ? `Referer: ${referer}` : "", agent ? `User-Agent: ${agent}` : ""]
     .filter(Boolean).map((zeile) => `${zeile}\r\n`).join("");
@@ -506,6 +525,7 @@ function ajiArgumente({ quelle, referer, agent, ab = 0, rohr, ordner, ajiOrdner,
   const bremse = ["-readrate", String(tempo), "-readrate_initial_burst", String(anlauf), "-readrate_catchup", String(tempo + 0.5)];
   const holen = [
     "-hide_banner", "-nostdin", "-loglevel", "warning",
+    ...(decoder ? ["-hwaccel", "cuda", "-hwaccel_device", String(decoder.index)] : []),
     // Eingang ueber Named Pipes aus dem Quellenpuffer (10.12.2026, quellenpuffer.js):
     // je Spur ab dem Stueck, in dem die Startstelle liegt. Der Sprung dahin
     // steht HINTER den Eingaengen: vor einer Pipe scheitert -ss bei fMP4 mit
@@ -698,5 +718,5 @@ module.exports = {
   zugangPruefen, istHeimnetz, suchAntwort,
   hosterAusSeite, hosterWaehlen,
   ANIMEJANAI, REALESRGAN, VERFAHREN, verfahrenNormalisieren, ajiStufe, esrganModell, ajiSlot, esrganZiel, ajiKonfiguration,
-  ajiModellPlan, ajiPlanKonfiguration, ajiSdHdPlan, bildrate, ajiZiel, ajiArgumente, abdunkelnGlsl, linienFilter
+  ajiModellPlan, ajiPlanKonfiguration, ajiSdHdPlan, ajiAutoSdPlan, bildrate, ajiZiel, ajiArgumente, abdunkelnGlsl, linienFilter
 };

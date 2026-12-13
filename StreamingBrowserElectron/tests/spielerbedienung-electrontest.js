@@ -83,11 +83,13 @@ app.whenReady().then(async () => {
   pruefe("Ohne Varianten lässt sich das Qualitätsmenü nicht öffnen", await lesen("stufenWahl.offen()"), false);
   hlsServer = http.createServer((anfrage, antwort) => {
     antwort.setHeader("access-control-allow-origin", "*");
-    if (anfrage.url === "/master.m3u8") {
+    // Lokale Abrufe tragen die Abbruchmarke des Players (?elfix-abruf=).
+    const pfad = new URL(anfrage.url, "http://lokal").pathname;
+    if (pfad === "/master.m3u8") {
       // Der Test gibt das Manifest erst nach dem sichtbaren Lade-Zustand
       // frei. Das ist ein Ablauf, keine Wettrennen gegen localhost.
       masterAntwort = antwort;
-    } else if (/^\/(360|720|1080)\.m3u8$/.test(anfrage.url)) {
+    } else if (/^\/(360|720|1080)\.m3u8$/.test(pfad)) {
       // Nach dem Manifest bleibt die Medienliste offen. Das verhindert einen
       // künstlichen HLS-Fehler, bevor die Auswahl geprüft ist.
     } else {
