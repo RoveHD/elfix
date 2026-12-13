@@ -192,6 +192,20 @@ const ajnAuftrag = `{ id: 3, adresse: "https://example.invalid/v.mp4", typ: "dat
       vm.runInContext("hochrechnerFortschrittZeigen(null); hochrechnerFortschrittFeld.hidden", c));
   }
   {
+    const bild = videoBauen();
+    const { c } = spielerKontext(bild);
+    bild.currentTime = 33;
+    vm.runInContext(`inRunde = true; standBereit = true; auftrag = ${ajnAuftrag};
+      hochrechnerStrom = hochrechnerSoll = true; hochrechnerStromMethode = "animejanai";
+      hochrechnerAntwort = { ok: true, originalAdresse: "http://127.0.0.1:47820/quelle/test.m3u8" };
+      hlsStarten = url => { bild.src = url; };
+      upscalingAnwenden(false, "animejanai", "auto");`, c);
+    pruefe("Runde: Original bei 33 Sekunden kommt aus der lokalen Sitzung statt vom Hoster",
+      bild.src === "http://127.0.0.1:47820/quelle/test.m3u8" && vm.runInContext("auftrag.startzeit === 33", c));
+    vm.runInContext(`starten({ ...auftrag, id: 4, adresse: "https://example.invalid/neu.mp4" })`, c);
+    pruefe("Keine Übernahme des lokalen Originals in die nächste Folge", bild.src === "https://example.invalid/neu.mp4");
+  }
+  {
     // 11.12.2026: "ich will jederzeit wechseln, die anderen muessen dann halt
     // warten". Mitten in der Runde AnimeJaNai aus: die Runde haelt an der
     // Stelle an, dieselbe Stelle laedt neu, und der Auftrag merkt sich, dass

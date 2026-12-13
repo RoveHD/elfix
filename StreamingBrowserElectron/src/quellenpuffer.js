@@ -27,6 +27,8 @@ const ZEIT_MS = 20000;
 const VERSUCHE = 3;
 
 const net = require("node:net");
+const fs = require("node:fs/promises");
+const path = require("node:path");
 
 const pause = (ms) => new Promise((fertig) => setTimeout(fertig, ms));
 
@@ -130,6 +132,8 @@ class Quellenpuffer {
     this.versuche = versuche;
     this.listen = {};
     this.speicher = new Map();
+    this.aufPlatte = new Set();
+    this.inArbeit = new Map();
     this.laufend = new Set();
     this.beendet = false;
     this.geladen = 0;
@@ -271,11 +275,40 @@ class Quellenpuffer {
     const schluessel = `${spur}:${n}`;
     const da = this.speicher.get(schluessel);
     if (da) return da;
-    const versprechen = this.holen(adresse);
+    const versprechen = this.inArbeit.get(schluessel) || this.lokalOderHolen(spur, n, adresse);
+    this.inArbeit.set(schluessel, versprechen);
+    const fertig = () => this.inArbeit.delete(schluessel);
+    versprechen.then(fertig, fertig);
     this.speicher.set(schluessel, versprechen);
     // Gescheitert: beim naechsten Abruf neu versuchen statt den Fehler zu behalten.
     versprechen.catch(() => { if (this.speicher.get(schluessel) === versprechen) this.speicher.delete(schluessel); });
     return versprechen;
+  }
+
+  // Das Original überlebt den kurzen RAM-Vorlauf bis zum Schließen der Sitzung.
+  async lokalOderHolen(spur, n, adresse) {
+    if (!this.ordner || !/^(bild|ton)$/.test(spur) || !(n === "init" || Number.isInteger(n))) return this.holen(adresse);
+    const datei = path.join(this.ordner, `original-${spur}-${n}.bin`);
+    if (this.aufPlatte.has(datei)) {
+      try { return await fs.readFile(datei); }
+      catch { this.aufPlatte.delete(datei); }
+    }
+    const roh = await this.holen(adresse);
+    if (this.beendet || this.platteVoll) return roh;
+    try {
+      const platz = await fs.statfs(this.ordner);
+      if (platz.bavail * platz.bsize < roh.length + 512 * 1024 ** 2) {
+        this.platteVoll = true;
+        return roh;
+      }
+      await fs.writeFile(datei, roh);
+      this.aufPlatte.add(datei);
+    } catch {
+      // Bei Platzmangel bleibt der bisherige RAM-Puffer benutzbar.
+      this.platteVoll = true;
+      await fs.unlink(datei).catch(() => {});
+    }
+    return roh;
   }
 
   aufraeumen(spur, n) {

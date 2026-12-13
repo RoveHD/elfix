@@ -394,14 +394,15 @@ function vorschauAnfragePlanen() {
 function spulVorschauZeigen(stelle) {
   const dauer = Number(bild.duration);
   if (!Number.isFinite(dauer) || dauer <= 0 || !auftrag?.adresse || auftrag.laden || auftrag.auswahl) return;
-  const key = `${auftrag.id}:${auftrag.adresse}:${dauer}`;
+  const adresse = hochrechnerAntwort?.originalAdresse || auftrag.adresse;
+  const key = `${auftrag.id}:${adresse}:${dauer}`;
   if (key !== vorschauQuelle) {
     vorschauGeneration += 1;
     clearTimeout(vorschauTimer);
     vorschauTimer = 0;
     vorschauBildZeit = null;
     vorschauBild.hidden = true;
-    spulVorschau.quelle({ adresse: auftrag.adresse, typ: auftrag.typ, dauer, id: auftrag.id });
+    spulVorschau.quelle({ adresse, typ: hochrechnerAntwort?.originalAdresse ? "hls" : auftrag.typ, dauer, id: auftrag.id });
     vorschauQuelle = key;
   }
   vorschauZiel = Math.max(0, Math.min(dauer, stelle));
@@ -774,7 +775,6 @@ let hochrechnerStromMethode = "";
 let hochrechnerSoll = false;
 let hochrechnerStartet = null;
 const hochrechnerFortschrittFeld = document.getElementById("hochrechnerFortschritt");
-const hochrechnerDetailsFeld = document.getElementById("hochrechnerDetails");
 let fortschrittAnfrage = false;
 
 function hochrechnerFortschrittZeigen(stand) {
@@ -802,7 +802,7 @@ function hochrechnerFortschrittZeigen(stand) {
     hochrechnerFortschrittFeld.textContent += " · fertig";
   } else if (hatBereich && !stand.warnung && stand.dauer > bis && fps > 0 && quellFps > 0) {
     const rest = Math.ceil((stand.dauer - bis) * quellFps / fps);
-    hochrechnerFortschrittFeld.textContent += ` · bis zum Ende noch ca. ${zeit(rest)}`;
+    hochrechnerFortschrittFeld.textContent += ` · noch ca. ${zeit(rest)}`;
   }
   const teile = [plan?.kette?.length ? `Modell: ${plan.kette.join(" → ")}` : "",
     plan?.gpu ? `GPU: ${plan.gpu}` : "",
@@ -812,8 +812,7 @@ function hochrechnerFortschrittZeigen(stand) {
     fps > 0 ? `Verarbeitung: ${fps} FPS` : "",
     Number.isFinite(qualitaet?.droppedVideoFrames) ? `Verworfen: ${qualitaet.droppedVideoFrames}` : "",
     puffer !== null ? `Puffer: ${puffer} s` : ""].filter(Boolean);
-  hochrechnerDetailsFeld.hidden = !plan;
-  hochrechnerDetailsFeld.textContent = teile.join(" · ");
+  hochrechnerFortschrittFeld.title = plan && hatBereich ? teile.join("\n") : "";
   const warnung = String(stand?.warnung || (fps > 0 && quellFps > 0 && fps < quellFps * 1.25
     && puffer !== null && puffer < 8 && !bild.paused
     ? "Der Hochrechner ist zu langsam. Wähle selbst ein schnelleres Profil." : ""));
@@ -841,7 +840,8 @@ function quelleOriginalStarten() {
   hochrechnerSoll = false;
   hochrechnerFortschrittZeigen(null);
   linienFilter?.setzeAktiv(false);
-  if (auftrag.typ === "hls") hlsStarten(auftrag.adresse);
+  if (hochrechnerAntwort?.originalAdresse) hlsStarten(hochrechnerAntwort.originalAdresse);
+  else if (auftrag.typ === "hls") hlsStarten(auftrag.adresse);
   else bild.src = auftrag.adresse;
 }
 
@@ -1394,6 +1394,13 @@ function upscalingAnwenden(an, methode, aufloesung, methodeWahl) {
       hochrechnerSoll = willStrom;
       if (!willStrom) hochrechnerStrom = false;
       ueberUmschalten({ ...auftrag, hochrechnerFertig: willStrom ? hochrechnerAntwort : null }, willStrom ? 2.5 : 7);
+      return;
+    }
+    // Bei Pause läuft keine Uhr bis zum Überblendpunkt. Direkt dieselbe Stelle
+    // der anderen Fassung bereitstellen und auf den nächsten Start warten.
+    if (!ueber && bild.paused && standBereit && hochrechnerAntwort?.originalAdresse && (willStrom || hochrechnerStrom)) {
+      starten({ ...auftrag, startzeit: Number(bild.currentTime) || 0, startzeitExakt: true,
+        vorladen: true, gelaufenBisher: gelaufen });
       return;
     }
     if (willStrom && hochrechnerGewuenscht() && !ueber && uebergangMoeglich()) {
@@ -4112,7 +4119,7 @@ bild.addEventListener("loadedmetadata", async () => {
   // Nicht am Ende: wer eine Folge zu neunundneunzig Prozent gesehen hat, will
   // sie von vorn und nicht die letzten zehn Sekunden.
   const start = Number(auftrag?.startzeit) || 0;
-  const exakt = startUebergang.aktiv || auftrag?.startzeitExakt || hochrechnerStrom;
+  const exakt = startUebergang.aktiv || auftrag?.startzeitExakt || auftrag?.rundenWechsel || hochrechnerStrom;
   const anspringen = exakt ? start > 0 && start < bild.duration : start > 5 && start < bild.duration - 20;
   if (Number.isFinite(bild.duration) && anspringen) {
     if (!await stelleSetzen(start)) return;
@@ -4460,6 +4467,7 @@ function starten(neuerAuftrag) {
   vorschauQuelle = "";
   const alterAuftrag = auftrag;
   auftrag = { ...(neuerAuftrag || {}) };
+  if (auftrag.id !== alterAuftrag?.id || auftrag.adresse !== alterAuftrag?.adresse) hochrechnerAntwort = null;
   // Bei einem neuen Medium einmal auswerten, bei einem Hosterwechsel dieselbe Ausgabe beibehalten.
   const gleicherAuftrag = alterAuftrag && (auftrag.id === alterAuftrag.id || (auftrag.url && auftrag.url === alterAuftrag.url))
     && auftrag.videoUpscalingResolution === alterAuftrag.videoUpscalingResolution;

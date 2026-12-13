@@ -148,6 +148,7 @@ function pruefe(name, bedingung, detail) {
         real.ok && serie.verfahren === "Real-ESRGAN Allgemein" && serie.hoster === "VOE" && serie.ziel?.hoehe === 2160
         && h.sitzungen.get(serie.id)?.verfahren.linien === false, JSON.stringify(serie));
       const serienSitzung = h.sitzungen.get(serie.id);
+      pruefe("Fernseher erhält keinen lokalen Originalpuffer", !h.originalAdresse(serie.id));
       h.aji.karte = "eine später gewählte Karte";
       h.wunsch.stufe = "performance";
       pruefe("3b.1 Der konkrete Sitzungsplan bleibt nach späteren Einstellungen erhalten",
@@ -225,8 +226,19 @@ function pruefe(name, bedingung, detail) {
       pruefe("3j. Unbekannte Bildrate aktiviert die nicht gemessene SD-HD-Kette nicht",
         unbekannteBildrate.ok && ohneFps.plan.kette.length === 1 && sdVorbereitet === 2);
       h.sitzungBeenden(ohneFps.id);
-      const auto = { wahl: { verfahren: "animejanai", automatisch: true, stufe: "performance", linien: false } };
       h.aji.tempo = { sharp: 32, balanced: 40, performance: 65 };
+      const lokal = await h.sitzungAnlegen({ url: folge, fassung: "Deutsch", wahl: { verfahren: "animejanai", stufe: "balanced" } });
+      const aktiv = h.sitzungen.get(lokal.id);
+      let gestoppt = false;
+      aktiv.lauf.prozess = { kill() { gestoppt = true; } };
+      h.sitzungHalten(lokal.id);
+      h.sitzungRuhen(lokal.id);
+      const original = h.originalAdresse(lokal.id);
+      pruefe("Upscaling aus stoppt nur den Encoder und lässt die lokale Playlist erreichbar",
+        gestoppt && aktiv.lauf === null && original.startsWith(basis + "/quelle/") && (await (await fetch(original)).text()).includes("#EXTINF"));
+      h.sitzungBeenden(lokal.id);
+      pruefe("Nach dem Quellenwechsel ist die Original-Playlist nicht mehr erreichbar", (await fetch(original)).status === 404);
+      const auto = { wahl: { verfahren: "animejanai", automatisch: true, stufe: "performance", linien: false } };
       for (const [fps, erwartet] of [[25, "sharp"], [30, "balanced"], [50, "performance"], [0, "performance"]]) {
         h.bildrateHolen = async () => fps;
         const a = await (await bestellen(auto)).json();

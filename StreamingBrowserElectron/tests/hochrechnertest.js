@@ -280,7 +280,8 @@ pruefe("Zielaufloesung: Auto wird vor der Wiedergabe festgelegt, ausdruecklich 4
 pruefe("Player: Uebergangsdaten gelten nur fuer einen Start, Ton durch die Ton-Kette, kein Ladekreis ueber dem Ueberbild",
   spielerSkript.includes("delete auftrag.hochrechnerFertig;") && spielerSkript.includes("startUebergang = { fertig: neuerAuftrag?.hochrechnerFertig || null")
   && spielerSkript.includes("tonKette.kontext.createMediaElementSource(video)") && spielerSkript.includes("|| Boolean(ueber?.sichtbar);")
-  && main.includes("haelt den Strom noch kurz") && main.includes("danach soll der Hochrechner nicht weiterrechnen"));
+  && main.includes("hochrechner?.sitzungRuhen(sitzung.id)") && main.includes("}, 20000);")
+  && !main.includes("!desktopAnimeJaNai()) spielerHochrechnerBeenden()"));
 // Fortschritt (9.12.2026): "0 s von 1430 s" vor dem Anspringen der Startstelle
 // wurde fuer dieselbe Folge gespeichert (28-mal im Protokoll).
 pruefe("Player: keine Standmeldung vor der Startstelle, geschaute Zeit uebersteht den Quellwechsel",
@@ -375,7 +376,8 @@ pruefe("Automatisch: AnimeJaNai bei Anime, sonst Real-ESRGAN",
 pruefe("Automatisch lädt beim Start der installierten App und in der Entwicklungsfassung nie",
   /function hochrechnerDarfLaden\(laden\) \{\s*if \(settings\.playback\?\.videoUpscalingMethod !== "auto"\) return true;\s*return laden === true && app\.isPackaged;/.test(main)
   && main.includes("syncFern();\n  syncHochrechner({ laden: true });")
-  && main.includes("const soll = fernseher || (desktopAnimeJaNai() && (hochrechnerWerkzeugeDa() || hochrechnerDarfLaden(laden)));"));
+  && main.includes("const soll = fernseher || (desktopAnimeJaNai() && (hochrechnerWerkzeugeDa() || hochrechnerDarfLaden(laden)))")
+  && main.includes("|| Boolean(spielerHochrechner && spielerHochrechner.lauf === spielerLauf)"));
 pruefe("Automatisch wartet vor dem Start auf den laufenden Modelltest und prüft den Auftrag erneut",
   main.includes("await hochrechner.verfahrenVorbereiten(wahl.verfahren")
   && main.includes("wahl.automatisch ? 45000 : SPIELER_HOCHRECHNER_AUFBAU_MS")

@@ -3,6 +3,11 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.1.15 — 13. Dezember 2026
+
+- **Upscaling umschalten.** Der Desktop-Player hält bereits gepufferte Originalstücke mit Bild und Ton zusammen mit der hochgerechneten Fassung lokal bereit. So kann er auch in der Watchparty ohne erneuten Hosterabruf auf gespeicherte Abschnitte zurückschalten. Beim Quellenwechsel wird der Sitzungsspeicher freigegeben.
+- **Kürzere Fortschrittsanzeige.** Über der Zeitleiste stehen der hochgerechnete Bereich und die geschätzte Restzeit. Modell, Grafikkarte, Bildrate und Pufferstand erscheinen beim Überfahren mit der Maus.
+
 ## 2.1.14 — 13. Dezember 2026
 
 - **Ladezeit im Player.** Beim Vorbereiten und Puffern zeigt ELFIX die bisherige Wartezeit. Über der Zeitleiste steht eine geschätzte Restzeit für die gesamte Folge, sobald die nötigen Messwerte vorliegen.

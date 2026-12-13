@@ -99,7 +99,7 @@ pruefe("Filme und Folgen erhalten nur ihren eigenen gespeicherten Stand", () => 
   ], activeFavoriteId: "b", normalizeFavoriteUrl: (url) => url,
   naechsteFolgeLabel: () => "Titel", sanitizePositiveNumber: (wert) => Number(wert) || 0,
   spielerRtx: { stop() { gestoppt++; } },
-  spielerKopfzeilen: null, spielerLauf: null, spielerAuftragId: 0, spielerLetzterStand: null, spielerTakt: null }, ["spielerRtxStop", "spielerLaufSetzen"]);
+  spielerKopfzeilen: null, spielerLauf: null, spielerHochrechner: null, spielerAuftragId: 0, spielerLetzterStand: null, spielerTakt: null }, ["spielerRtxStop", "spielerLaufSetzen"]);
   assert.equal(c.spielerLaufSetzen(provider, filmB, quelle).startzeit, 300);
   assert.equal(c.spielerLaufSetzen(provider, folge(1), quelle).startzeit, 0);
   assert.equal(c.spielerLaufSetzen(provider, folge(5), quelle).startzeit, 900);

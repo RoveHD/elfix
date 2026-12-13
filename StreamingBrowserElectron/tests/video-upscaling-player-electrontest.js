@@ -189,14 +189,15 @@ app.whenReady().then(async () => {
     parseFloat(regler.style.getPropertyValue('--gerechnet-bis')) > parseFloat(regler.style.getPropertyValue('--gerechnet-von')),
     getComputedStyle(regler).backgroundImage.includes('99, 228, 186')
   ]`), [false, "Hochgerechnet 0:02–0:06", true, true, true], "Actual preload and CSS display the rendered interval on the timeline");
-  assert.match(await js("hochrechnerDetailsFeld.textContent"),
+  assert.equal(await js("document.getElementById('hochrechnerDetails')"), null);
+  assert.match(await js("hochrechnerFortschrittFeld.title.split('\\n').join(' · ')"),
     /Modell: AnimeJaNai V3\.1 Balanced · GPU: RTX 4070 · 1280×720 → 3840×2160 · Quelle: 24 FPS · Verarbeitung: 34\.2 FPS/);
   assert.match(await js(`(hochrechnerFortschrittZeigen({von:2,bis:6,plan:{kette:['SD V1','HD V3.1'],
     eingang:{breite:640,hoehe:360},zwischen:[{breite:1280,hoehe:720},{breite:2560,hoehe:1440}],
     ausgang:{breite:3840,hoehe:2160},gpu:'RTX 4070',quellFps:24},verarbeitungFps:35.2}),
-    hochrechnerDetailsFeld.textContent)`),
+    hochrechnerFortschrittFeld.title.split('\\n').join(' · '))`),
     /SD V1 → HD V3\.1 · GPU: RTX 4070 · 640×360 → 3840×2160 · Zwischen: 1280×720 → 2560×1440/);
-  assert.equal(await js("hochrechnerDetailsFeld.hidden"), false);
+  assert.doesNotMatch(await js("hochrechnerFortschrittFeld.textContent"), /GPU|FPS|Modell|Zwischen/);
   assert.equal(await js(`(() => { schichtenZeigen(); const f=hochrechnerFortschrittFeld.getBoundingClientRect(), r=regler.getBoundingClientRect();
     return f.height > 0 && f.bottom <= r.top + 1 && f.right <= innerWidth; })()`), true,
     "Der hochgerechnete Bereich steht ueber der Zeitleiste (11.12.2026: \"weiter oben\")");
@@ -207,10 +208,10 @@ app.whenReady().then(async () => {
   }
   assert.equal(await js(`(hochrechnerFortschrittZeigen({von:0,bis:60,dauer:180,
     plan:{quellFps:24},verarbeitungFps:48}), hochrechnerFortschrittFeld.textContent)`),
-    "Hochgerechnet bis 1:00 · bis zum Ende noch ca. 1:00");
+    "Hochgerechnet bis 1:00 · noch ca. 1:00");
   await js("hochrechnerSoll=false; hochrechnerFortschrittZeigen(null)");
   assert.equal(await js("hochrechnerFortschrittFeld.hidden"), true);
-  assert.equal(await js("hochrechnerDetailsFeld.hidden"), true);
+  assert.equal(await js("hochrechnerFortschrittFeld.title"), "");
   await js("bild.play()");
   assert.equal(await js(`(() => {
     upscalingMethodeWahl.auf();

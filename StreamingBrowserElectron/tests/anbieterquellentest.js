@@ -121,7 +121,7 @@ async function run() {
       spielerTakt: { stelle: 913, laeuft: true }, spielerAuftragId: 7,
       spielerCfAbbrechen() {}, spielerCfVersuche: new Map(), spielerCfErfolgGemeldet: new Set(), spielerCfWeiterhinGemeldet: new Set(),
       geraeteWiedergabeMelden() {}, favorites: [], activeFavoriteId: null, normalizeFavoriteUrl: value => value,
-      naechsteFolgeLabel: (_provider, url) => url, spielerRtxStop() {}, console: { log() {} },
+      naechsteFolgeLabel: (_provider, url) => url, spielerRtxStop() {}, spielerHochrechner: null, console: { log() {} },
       watchpartyAdresseFuerProvider: (_provider, url) => url, merkeGeoeffneteFolge() {},
       providerModel: { isHttpUrl: url => /^https?:/.test(url) },
       rundenFassungFuer: () => null, linkFuerFassung: () => null, direktFallbackErfolg() {}

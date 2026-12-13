@@ -3250,11 +3250,7 @@ ipcMain.handle("settings:save", (_event, nextSettings) => {
     spielerView.webContents.send("spieler:skip-einstellung", settings.playback?.skipSegments !== false);
     spielerView.webContents.send("spieler:ton", settings.ton || tonNormalisieren({}));
     if (upscalingGeaendert) spielerRtxStop();
-    // Nicht sofort: der Player wechselt nahtlos und haelt den Strom noch kurz.
-    if (!desktopAnimeJaNai() && spielerHochrechner) {
-      const sitzung = spielerHochrechner;
-      setTimeout(() => { if (spielerHochrechner === sitzung && !desktopAnimeJaNai()) spielerHochrechnerBeenden(); }, 20000);
-    }
+    if (spielerHochrechner && !desktopAnimeJaNai()) spielerHochrechnerRuhen();
     if (upscalingGeaendert) {
       spielerView.webContents.send("spieler:upscaling", spielerUpscalingAktiv(), spielerUpscalingVerfahren(),
         settings.playback?.videoUpscalingResolution, settings.playback?.videoUpscalingMethod || "auto");
@@ -8629,7 +8625,9 @@ function hochrechnerDarfLaden(laden) {
 function syncHochrechner({ laden = false } = {}) {
   hochrechnerLauf = hochrechnerLauf.then(async () => {
     const fernseher = settings.hochrechner?.enabled === true && Boolean(hochrechnerZugang());
-    const soll = fernseher || (desktopAnimeJaNai() && (hochrechnerWerkzeugeDa() || hochrechnerDarfLaden(laden)));
+    // Auch bei ausgeschaltetem Upscaling kann der Player das lokale Original lesen.
+    const soll = fernseher || (desktopAnimeJaNai() && (hochrechnerWerkzeugeDa() || hochrechnerDarfLaden(laden)))
+      || Boolean(spielerHochrechner && spielerHochrechner.lauf === spielerLauf);
     hintergrundAutostartAbgleichen();
     if (!soll) {
       if (hochrechner) await hochrechner.ausschalten();
@@ -8729,7 +8727,18 @@ function spielerHochrechnerAdresse(url) {
 function spielerHochrechnerBeenden() {
   const vorher = spielerHochrechner;
   spielerHochrechner = null;
+  clearTimeout(vorher?.ruheTimer);
   if (vorher?.id) hochrechner?.sitzungBeenden(vorher.id);
+}
+
+// Das Übergangsbild darf noch auslaufen. Danach nur die Berechnung stoppen,
+// beide Fassungen bleiben bis zum Quellenwechsel lokal verfügbar.
+function spielerHochrechnerRuhen() {
+  const sitzung = spielerHochrechner;
+  clearTimeout(sitzung.ruheTimer);
+  sitzung.ruheTimer = setTimeout(() => {
+    if (spielerHochrechner === sitzung && !desktopAnimeJaNai()) hochrechner?.sitzungRuhen(sitzung.id);
+  }, 20000);
 }
 
 /*
@@ -8827,6 +8836,7 @@ ipcMain.handle("spieler:hochrechner-quelle", async (ereignis, id, bild = {}) => 
       && hochrechner?.sitzungHalten(a.id)) {
       const linienVorrat = linienErlaubt;
       const ergebnis = { ok: true, adresse: `http://127.0.0.1:${hochrechnerRegeln.PORT}${a.playlist}`, quelle: a.quelle, ziel: a.ziel,
+        originalAdresse: hochrechner.originalAdresse(a.id),
         linien: linienVorrat, stueck: hochrechnerRegeln.STUECK_S, vorgerechnet: true,
         verfahren: linienVorrat ? `${a.verfahren} + dunkle Linien` : a.verfahren };
       spielerHochrechner = { id: a.id, lauf, antwort: { ...ergebnis, vorgerechnet: false }, verfahren: wahl.verfahren, linien: linienVorrat, signatur };
@@ -8893,6 +8903,7 @@ ipcMain.handle("spieler:hochrechner-quelle", async (ereignis, id, bild = {}) => 
   }
   if (!hochrechner.sitzungHalten(antwort.id)) return { ok: false, grund: "Hochrechner-Sitzung nicht mehr vorhanden" };
   const ergebnis = { ok: true, adresse: `http://127.0.0.1:${hochrechnerRegeln.PORT}${antwort.playlist}`,
+    originalAdresse: hochrechner.originalAdresse(antwort.id),
     quelle: antwort.quelle, ziel: antwort.ziel, linien, stueck: hochrechnerRegeln.STUECK_S,
     verfahren: linien ? `${antwort.verfahren} + dunkle Linien` : antwort.verfahren };
   spielerHochrechner = { id: antwort.id, lauf, antwort: ergebnis, verfahren: wahl.verfahren, linien, signatur };
@@ -12298,12 +12309,7 @@ ipcMain.handle("spieler:upscaling-setzen", (ereignis, id, an, aufloesung, method
   spielerUpscalingPlanSetzen();
   saveSettings();
   if (!an || zielGeaendert) spielerRtxStop();
-  // AnimeJaNai aus: das Ueberbild des Players haelt den Strom noch ein paar
-  // Sekunden (nahtloser Wechsel), danach soll der Hochrechner nicht weiterrechnen.
-  if (!desktopAnimeJaNai() && spielerHochrechner) {
-    const sitzung = spielerHochrechner;
-    setTimeout(() => { if (spielerHochrechner === sitzung && !desktopAnimeJaNai()) spielerHochrechnerBeenden(); }, 20000);
-  }
+  if (spielerHochrechner && !desktopAnimeJaNai()) spielerHochrechnerRuhen();
   spielerUpscalingStatus = null;
   meldeEinstellungen();
   // AnimeJaNai neu gewaehlt oder abgewaehlt: den Hochrechner starten bzw. ruhen lassen.
@@ -12558,6 +12564,7 @@ function spielerLaufSetzen(provider, url, ergebnis, optionen = {}) {
   spielerTakt = { stelle: 0, laeuft: false, puffert: false, rundeWarten: null, at: 0 };
   spielerUpscalingStatus = null;
   spielerRtxStop();
+  if (spielerHochrechner) spielerHochrechnerBeenden();
   spielerLauf = {
     id: ++spielerAuftragId,
     providerId: provider.id,

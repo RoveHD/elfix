@@ -37,6 +37,33 @@ function falscherAbruf({ fehlschlaege = {}, verzoegerung = 0 } = {}) {
   return { abruf, abrufe };
 }
 
+pruefe("Original nach vollem Vorlauf zweimal ohne Hoster aus der Sitzung lesen, inklusive Ton", async () => {
+  const { abruf, abrufe } = falscherAbruf();
+  const ordner = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "elfix-original-"));
+  const p = new Quellenpuffer({ abruf, vorlauf: 0,
+    spuren: { bild: "https://cdn.example/bild.m3u8", ton: "https://cdn.example/ton.m3u8" } });
+  p.ordner = ordner;
+  try {
+    await p.vorbereiten();
+    for (const spur of p.spuren()) {
+      for (const teil of ["init", 0, 1, 2, 3]) await p.stueck(spur, teil);
+    }
+    const vorher = abrufe.length;
+    for (let wechsel = 0; wechsel < 2; wechsel++) {
+      p.speicher.clear();
+      for (const spur of p.spuren()) {
+        const kennung = spur === "bild" ? "v1" : "a1";
+        assert.equal(String(await p.stueck(spur, "init")), "INHALT:init-" + kennung + ".mp4");
+        for (let n = 0; n < 4; n++) assert.equal(String(await p.stueck(spur, n)), `INHALT:seg-${n + 1}-${kennung}.m4s`);
+      }
+    }
+    assert.equal(abrufe.length, vorher);
+  } finally {
+    p.beenden();
+    fs.rmSync(ordner, { recursive: true, force: true });
+  }
+});
+
 pruefe("Medienliste: Stuecke, Dauern, Init; Endungen bleiben (ffmpeg verlangt sie)", () => {
   const liste = medienlisteLesen(BILD, "https://cdn.example/x/bild.m3u8");
   assert.equal(liste.stuecke.length, 4);

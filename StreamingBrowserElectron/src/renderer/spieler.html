@@ -151,7 +151,7 @@
       rgba(255, 255, 255, 0.22);
   }
   #hochrechnerFortschritt { margin: 0 4px 3px; color: #a4e8d2; text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; }
-  #hochrechnerDetails { margin: 0 4px 3px; color: #b6c8df; text-align: right; font-size: 11px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  #hochrechnerFortschritt[title]:not([title=""]) { cursor: help; width: fit-content; margin-left: auto; }
   #lautstaerke { width: 96px; }
   #spulVorschau {
     position: fixed; z-index: 20; pointer-events: none; max-width: calc(100vw - 24px);
@@ -621,7 +621,6 @@
   <div id="leiste" class="schicht">
     <!-- Ueber der Zeitleiste (11.12.2026, Wunsch: "weiter oben"), nicht darunter. -->
     <div id="hochrechnerFortschritt" hidden></div>
-    <div id="hochrechnerDetails" hidden></div>
     <div class="reihe">
       <span id="stelle" class="zeit">0:00</span>
       <input id="regler" type="range" min="0" max="1000" value="0" step="1" aria-label="Wiedergabeposition" aria-describedby="hochrechnerFortschritt">

@@ -843,7 +843,7 @@ class Hochrechner {
     if (anfrage.method === "GET" && url.pathname === "/status") return this.senden(antwort, 200, { ok: true, ...this.status() });
     if (anfrage.method === "POST" && url.pathname === "/sitzung") {
       const auftrag = JSON.parse(await this.lesen(anfrage) || "{}");
-      return this.senden(antwort, 200, await this.sitzungAnlegen(auftrag));
+      return this.senden(antwort, 200, await this.sitzungAnlegen(auftrag, false));
     }
     const pfad = /^\/s\/([0-9a-f]{16})\/(index\.m3u8|stueck(\d{5})\.ts)$/.exec(url.pathname);
     const loeschen = /^\/s\/([0-9a-f]{16})$/.exec(url.pathname);
@@ -874,7 +874,7 @@ class Hochrechner {
    * Der Desktop-Player gibt seine eigene Wahl vor. Der Fernseher meldet den
    * Inhaltstyp, damit Realserien das dafür vorgesehene Modell bekommen.
    */
-  async sitzungAnlegen({ url, start = 0, bild = {}, fassung = "", titel = "", wahl = null, vorrat = false, inhalt = "" }) {
+  async sitzungAnlegen({ url, start = 0, bild = {}, fassung = "", titel = "", wahl = null, vorrat = false, inhalt = "" }, desktop = true) {
     if (this.zustand !== "bereit") throw new Error("Hochrechner nicht bereit");
     if (!/^https?:\/\//.test(String(url || ""))) throw new Error("Folgenadresse fehlt");
     if (!wahl && inhalt === "realfilm") {
@@ -1003,6 +1003,7 @@ class Hochrechner {
     const ordner = path.join(this.ordner, "sitzungen", id);
     try { fs.mkdirSync(ordner, { recursive: true }); }
     catch (fehler) { puffer?.beenden(); throw fehler; }
+    if (puffer && desktop && verfahren.art === "animejanai") puffer.ordner = ordner;
     const gpu = Object.freeze({ ...this.gpu });
     const aji = this.aji ? Object.freeze({ ...this.aji, umgebung: Object.freeze({ ...this.aji.umgebung }),
       geraet: this.aji.geraet ? Object.freeze({ ...this.aji.geraet }) : null }) : null;
@@ -1293,6 +1294,12 @@ class Hochrechner {
     return !sitzung.gehalten && jetzt - sitzung.zuletzt > (sitzung.vorrat ? 5 * 60 * 1000 : LEERLAUF_MS);
   }
 
+  // Nur im Desktop-IPC zurückgeben. Die Adresse enthält das lokale Sitzungstoken.
+  originalAdresse(id) {
+    const sitzung = this.sitzungen.get(id);
+    return sitzung?.puffer?.ordner ? sitzung.ffmpegQuelle : "";
+  }
+
   /** Der eigene Player gibt diese Sitzung beim Quellenwechsel explizit frei. */
   sitzungHalten(id) {
     const sitzung = this.sitzungen.get(id);
@@ -1300,6 +1307,15 @@ class Hochrechner {
     sitzung.gehalten = true;
     sitzung.vorrat = false;
     return true;
+  }
+
+  sitzungRuhen(id) {
+    const sitzung = this.sitzungen.get(id);
+    const lauf = sitzung?.lauf;
+    if (!lauf || lauf.ende) return;
+    // Ein späteres fehlendes Segment startet bei Bedarf wieder denselben Plan.
+    sitzung.lauf = null;
+    lauf.prozess?.kill("SIGKILL");
   }
 
   sitzungBeenden(id) {
