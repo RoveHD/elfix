@@ -186,6 +186,12 @@ pruefe("AnimeJaNai 720p: 1440p, der Fernseher skaliert", r.ajiZiel(1280, 720, 38
   && !r.ajiZiel(1280, 720, 3840, 2160).zurueck);
 const kette = r.ajiArgumente({ quelle: "https://q/x.m3u8", referer: "https://r/", agent: "A", ab: 50, rohr: "\\\\.\\pipe\\elfix-aji-x.mkv",
   ordner: "C:\\s", ajiOrdner: "C:\\aji", stufe: "balanced", fps: 25 });
+const dateiAbruf = r.ajiArgumente({ quelle: "https://cdn.example/signiert", datei: true,
+  referer: "https://playmogo.com/", agent: "Test", ab: 10, rohr: "R", ordner: "o", ajiOrdner: "a" }).holen;
+pruefe("Direktdatei behält Referer und Sprung ohne Optionen des HLS-Demuxers",
+  !dateiAbruf.includes("-http_persistent") && !dateiAbruf.includes("-seg_max_retry")
+  && dateiAbruf.join(" ").includes("Referer: https://playmogo.com/") && dateiAbruf.includes("40")
+  && kette.holen.includes("-seg_max_retry"));
 const gesprungen = kette.holen.indexOf("-ss");
 pruefe("Kette holt genau ab Stueck 50 mit den Hoster-Sicherungen", kette.holen[gesprungen + 1] === "200"
   && gesprungen < kette.holen.indexOf("-i") && kette.holen.includes("-rw_timeout")

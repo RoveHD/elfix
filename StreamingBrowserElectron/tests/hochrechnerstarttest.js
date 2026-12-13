@@ -142,7 +142,8 @@ function pruefe(name, bedingung, detail) {
       const gesperrt = await bestellen({ inhalt: "realfilm" }, "");
       await gesperrt.text();
       pruefe("3a. Serien-Hochrechner braucht weiterhin den Geräteausweis", gesperrt.status === 401 && h.sitzungen.size === 0);
-      const real = await bestellen({ inhalt: "realfilm", playerHls: { adresse: "https://fremd.example/test.m3u8" } });
+      const real = await bestellen({ inhalt: "realfilm", playerHls: { adresse: "https://fremd.example/test.m3u8" },
+        playerDatei: { adresse: "https://fremd.example/video", dauer: 1430, hoster: "Fremd" } });
       const serie = await real.json();
       pruefe("3b. S.to-Serie bestellt Real-ESRGAN Allgemein auf dem PC",
         real.ok && serie.verfahren === "Real-ESRGAN Allgemein" && serie.hoster === "VOE" && serie.ziel?.hoehe === 2160
@@ -227,6 +228,15 @@ function pruefe(name, bedingung, detail) {
         unbekannteBildrate.ok && ohneFps.plan.kette.length === 1 && sdVorbereitet === 2);
       h.sitzungBeenden(ohneFps.id);
       h.aji.tempo = { sharp: 32, balanced: 40, performance: 65 };
+      const datei = { adresse: "https://cdn.example/signiert", hoster: "Doodstream", dauer: 1430,
+        breite: 1280, hoehe: 720, referer: "https://playmogo.com/" };
+      const direkt = await h.sitzungAnlegen({ url: "https://anbieter.example/abgelaufen", fassung: "Deutsch",
+        playerDatei: datei, wahl: { verfahren: "animejanai", automatisch: true, linien: false } });
+      const direktSitzung = h.sitzungen.get(direkt.id);
+      pruefe("Desktop übernimmt die deutsche Videodatei ohne neue Anbietersuche oder HLS-Puffer",
+        direkt.hoster === "Doodstream" && direkt.dauer === 1430 && direkt.ziel.hoehe === 1440
+        && direktSitzung.ffmpegQuelle === datei.adresse && !direktSitzung.puffer);
+      h.sitzungBeenden(direkt.id);
       const lokal = await h.sitzungAnlegen({ url: "https://anbieter.example/abgelaufen", fassung: "Deutsch",
         playerHls: { adresse: master, referer: "https://quelle.example/", hoster: "Vidmoly" },
         wahl: { verfahren: "animejanai", stufe: "balanced" } });

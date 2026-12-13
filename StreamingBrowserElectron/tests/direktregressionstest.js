@@ -629,12 +629,35 @@ pruefe("CDN-Adresse ohne Endung erfordert langes, bestätigtes Video", async () 
   const currentSrc = "https://cdn.example/abcdef";
   for (const [dauer, medienDatei, erwartet] of [[1430, true, true], [30, true, false], [1430, false, false]]) {
     const ergebnis = await beobachtung.beobachten({ kennung: "Test", frist: 50,
-      oeffnen: async () => ({ lesen: async () => ({ seite, currentSrc, dauer, medienDatei, hoehe: 720 }), schliessen() {} })
+      oeffnen: async () => ({ lesen: async () => ({ seite, currentSrc, dauer, medienDatei, breite: 1280, hoehe: 720 }), schliessen() {} })
     }, seite, "https://anbieter.example");
     assert.equal(ergebnis.ok, erwartet);
     if (erwartet) assert.equal(ergebnis.quelle.adresse, currentSrc);
-    if (erwartet) assert.equal(ergebnis.quelle.hoehe, 720);
+    if (erwartet) {
+      assert.equal(ergebnis.quelle.hoehe, 720);
+      assert.equal(ergebnis.quelle.breite, 1280);
+      assert.equal(ergebnis.quelle.dauer, dauer);
+    }
   }
+});
+
+pruefe("Späte Doodstream-Navigation lässt Zeit für das erste Bild derselben Ansicht", async () => {
+  let offen = 0, geschlossen = 0;
+  const seite = "https://playmogo.com/e/test";
+  const ergebnis = await beobachtung.beobachten({ kennung: "Test", frist: 500,
+    oeffnen: async (_url, _von, _aufnehmen, geladen) => {
+      offen++;
+      await new Promise(fertig => setTimeout(fertig, 300));
+      geladen();
+      return { lesen: async () => {
+        await new Promise(fertig => setTimeout(fertig, 300));
+        return { seite, currentSrc: "https://cdn.example/video", medienDatei: true, dauer: 1430 };
+      }, schliessen() { geschlossen++; } };
+    }
+  }, seite, "https://anbieter.example");
+  assert.equal(ergebnis.ok, true);
+  assert.equal(offen, 1);
+  assert.equal(geschlossen, 1);
 });
 
 pruefe("Stream-Beobachtung verwirft Werbung und nimmt die lange Folge", async () => {

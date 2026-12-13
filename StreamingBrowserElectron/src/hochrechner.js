@@ -509,7 +509,7 @@ function ajiZiel(quelleBreite, quelleHoehe, bildBreite, bildHoehe) {
  * Stueckgrenzen: aji_encode kann keine Schluesselbilder nach Zeit erzwingen,
  * also eine feste GOP von 4 s in Bildern - dafuer die Bildrate der Quelle.
  */
-function ajiArgumente({ quelle, referer, agent, ab = 0, rohr, ordner, ajiOrdner, stufe = "balanced", fps = 24,
+function ajiArgumente({ quelle, referer, agent, datei = false, ab = 0, rohr, ordner, ajiOrdner, stufe = "balanced", fps = 24,
   zurueck = 0, bitrate = "15M", praefix = "stueck", linien = null, tempo = 1.5, anlauf = 24, eingang = null, decoder = null }) {
   const start = ab * STUECK_S;
   const kopf = [referer ? `Referer: ${referer}` : "", agent ? `User-Agent: ${agent}` : ""]
@@ -539,7 +539,7 @@ function ajiArgumente({ quelle, referer, agent, ab = 0, rohr, ordner, ajiOrdner,
       ...(eingang.versatz > 0 ? ["-ss", String(eingang.versatz)] : [])
     ] : [
       ...(kopf ? ["-headers", kopf] : []),
-      "-rw_timeout", "6000000", "-http_persistent", "0", "-seg_max_retry", "5",
+      "-rw_timeout", "6000000", ...(datei ? [] : ["-http_persistent", "0", "-seg_max_retry", "5"]),
       "-reconnect", "1", "-reconnect_on_network_error", "1", "-reconnect_delay_max", "5",
       ...(start > 0 ? ["-ss", String(start)] : []),
       ...bremse,

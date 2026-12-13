@@ -3,6 +3,11 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.1.19 — 13. Dezember 2026
+
+- **Doodstream-Quellensuche.** Nach der Weiterleitung auf die bestätigte Doodstream-Hauptseite bekommt der Player ein eigenes Zeitfenster zum Laden. Werbung verlängert es nicht. Damit bricht die Suche bei langsamen Antworten nicht mehr vorzeitig ab, etwa bei Black Clover Folge 175 auf Deutsch, wo Doodstream die einzige deutsche Quelle ist.
+- **AnimeJaNai mit Videodateien.** Hat der Player schon eine Doodstream-Videodatei, übernimmt der Hochrechner genau diese Datei, statt beim Anbieter erneut zu suchen. Bisher gab ELFIX nur HLS-Playlists weiter, und es hieß „AnimeJaNai nicht verfügbar“.
+
 ## 2.1.18 — 13. Dezember 2026
 
 - **Quellensuche.** ELFIX öffnet die einmaligen Links für Doodstream, Filemoon und Byse direkt im eingebetteten Player. Bei Filemoon und Byse kann eine manuelle Bestätigung nötig sein. Ein langsamer Hoster allein öffnet dabei kein zusätzliches Bestätigungsfenster.

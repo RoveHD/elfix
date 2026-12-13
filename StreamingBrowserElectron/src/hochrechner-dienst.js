@@ -903,7 +903,7 @@ class Hochrechner {
    * Der Desktop-Player gibt seine eigene Wahl vor. Der Fernseher meldet den
    * Inhaltstyp, damit Realserien das dafür vorgesehene Modell bekommen.
    */
-  async sitzungAnlegen({ url, start = 0, bild = {}, fassung = "", titel = "", wahl = null, vorrat = false, inhalt = "", playerHls }, desktop = true) {
+  async sitzungAnlegen({ url, start = 0, bild = {}, fassung = "", titel = "", wahl = null, vorrat = false, inhalt = "", playerHls, playerDatei }, desktop = true) {
     if (this.zustand !== "bereit") throw new Error("Hochrechner nicht bereit");
     if (!/^https?:\/\//.test(String(url || ""))) throw new Error("Folgenadresse fehlt");
     if (!wahl && inhalt === "realfilm") {
@@ -928,9 +928,16 @@ class Hochrechner {
     }
     // Nur der lokale Player kennt die bereits aufgelöste, gewählte Playlist.
     // Die TV-Schnittstelle übernimmt keine vom Client gelieferte Medienadresse.
-    const quelle = desktop && !vorrat && playerHls?.adresse
-      ? await hlsQuelleLesen(this.abruf, playerHls.adresse, playerHls.referer, playerHls.hoster, fassung)
-      : await quelleAufloesen(this.abruf, url, fassung, desktop);
+    let quelle;
+    if (desktop && !vorrat && playerDatei?.adresse && /^https:\/\//i.test(playerDatei.adresse)
+      && Number.isFinite(playerDatei.dauer) && playerDatei.dauer > 0) {
+      // Bereits im Hauptvideo dekodiert. Die signierte Datei ist keine HLS-Playlist.
+      quelle = { ...playerDatei, datei: true, sprache: fassung };
+    } else if (desktop && !vorrat && playerHls?.adresse) {
+      quelle = await hlsQuelleLesen(this.abruf, playerHls.adresse, playerHls.referer, playerHls.hoster, fassung);
+    } else {
+      quelle = await quelleAufloesen(this.abruf, url, fassung, desktop);
+    }
     if (vorrat && quelle.dauer > 0) {
       // 15 Mbit/s Video, AAC und Platz für Transportstrom und laufende Schreibvorgänge.
       const platz = await fs.promises.statfs(this.ordner);
@@ -1033,10 +1040,10 @@ class Hochrechner {
     // quellenpuffer.js). Kann der Puffer sie nicht tragen, direkt wie bisher.
     const manifestToken = crypto.randomBytes(16).toString("hex");
     const lokal = `http://127.0.0.1:${this.server.address().port}/quelle/${manifestToken}`;
-    let puffer = new Quellenpuffer({ abruf: this.abruf, referer: quelle.referer, agent: AGENT,
+    let puffer = quelle.datei ? null : new Quellenpuffer({ abruf: this.abruf, referer: quelle.referer, agent: AGENT,
       spuren: { bild: quelle.adresse, ...(quelle.tonAdresse ? { ton: quelle.tonAdresse } : {}) } });
     try {
-      await puffer.vorbereiten();
+      await puffer?.vorbereiten();
     } catch (fehler) {
       this.log(`[ELFIX HOCHRECHNER] Quellenpuffer aus (${String(fehler?.message || fehler)}) - direkt vom Hoster`);
       puffer.beenden();
@@ -1128,7 +1135,7 @@ class Hochrechner {
   /** Bildrate der Quelle; fuer die GOP gilt bei unbekanntem Wert weiterhin 24. */
   async bildrateHolen(quelle, unbekannt = 24) {
     const ffprobe = path.join(path.dirname(this.exe), "ffprobe.exe");
-    const kopf = `Referer: ${quelle.referer}\r\nUser-Agent: ${AGENT}\r\n`;
+    const kopf = `Referer: ${quelle.referer}\r\nUser-Agent: ${quelle.agent || AGENT}\r\n`;
     const aus = await ausfuehren(ffprobe, ["-v", "error", "-headers", kopf, "-rw_timeout", "6000000",
       "-select_streams", "v:0", "-show_entries", "stream=avg_frame_rate,r_frame_rate,codec_name,pix_fmt,bit_rate,width,height", "-of", "json", quelle.adresse], 20000);
     try {
@@ -1205,7 +1212,8 @@ class Hochrechner {
     const v = sitzung.verfahren;
     const laufzeit = sitzung.laufzeit || { exe: this.exe, aji: this.aji };
     const rohr = path.join("\\\\.\\pipe\\", `elfix-aji-${sitzung.id}-${ab}-${Date.now()}.mkv`);
-    const argumenteFuer = (eingang) => regeln.ajiArgumente({ quelle: sitzung.ffmpegQuelle, referer: sitzung.quelle.referer, agent: AGENT,
+    const argumenteFuer = (eingang) => regeln.ajiArgumente({ quelle: sitzung.ffmpegQuelle, referer: sitzung.quelle.referer,
+      datei: sitzung.quelle.datei, agent: sitzung.quelle.agent || AGENT,
       ab, rohr, ordner: sitzung.ordner, ajiOrdner: laufzeit.aji.ordner, stufe: v.stufe, fps: v.fps, zurueck: v.zurueck,
       linien: v.linien ? { ziel: sitzung.ziel } : null, eingang, decoder: laufzeit.decoder });
     const glieder = [];

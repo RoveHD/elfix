@@ -17,12 +17,21 @@ async function beobachten(umgebung, adresse, referer, signal) {
   const geprueft = new Map();
   let bestaetigungen = 0;
   let medienStart = false;
+  let playerGeladen = false;
   let ende = Date.now() + frist;
   const fehlschlag = { ok: false, grund: "Keine spielbare Quelle beobachtet" };
   try {
     if (arbeitsSignal.aborted) return fehlschlag;
     ansicht = await umgebung.oeffnen(adresse, referer, (eintrag) => {
       if (beobachtungen.length < 400) beobachtungen = spur.aufnehmen(beobachtungen, eintrag);
+    }, () => {
+      // Die bestätigte Doodstream-Hauptseite ist erst nach der Weiterleitung da.
+      // Einmal eigenes Zeitfenster für den Player, keine Verlängerung durch Werbung.
+      if (playerGeladen || arbeitsSignal.aborted || medienStart) return;
+      playerGeladen = true;
+      fristSignal = AbortSignal.timeout(frist);
+      arbeitsSignal = externesSignal ? AbortSignal.any([externesSignal, fristSignal]) : fristSignal;
+      ende = Date.now() + frist;
     });
     const schliessen = () => ansicht?.schliessen();
     // Nur ein echter Abbruch schliesst die Ansicht. Die kurze Beobachtungsfrist
@@ -98,7 +107,8 @@ async function beobachten(umgebung, adresse, referer, signal) {
         // und einem decodierten Bild des langen Hauptvideos übernehmen.
         if (lage.medienDatei && Number.isFinite(laenge) && laenge >= spur.MINDESTLAUFZEIT_S
           && /^https:\/\//i.test(lage.currentSrc) && spur.art(lage.currentSrc) === "nichts" && !arbeitsSignal.aborted) {
-          return { ok: true, quelle: { adresse: lage.currentSrc, typ: "datei", hoehe: Number(lage.hoehe) || 0 },
+          return { ok: true, quelle: { adresse: lage.currentSrc, typ: "datei", dauer: laenge,
+            breite: Number(lage.breite) || 0, hoehe: Number(lage.hoehe) || 0 },
             kopfzeilen, stationen: [adresse], seite };
         }
         const datei = /^https?:/i.test(lage.currentSrc || "") && spur.art(lage.currentSrc) === "datei"

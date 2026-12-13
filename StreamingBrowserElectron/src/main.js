@@ -5065,13 +5065,13 @@ async function readBestMediaProgress(view, script) {
   return valid[0] || null;
 }
 
-async function executeJavaScriptInMediaFrames(view, script) {
+async function executeJavaScriptInMediaFrames(view, script, nurHauptframe = false) {
   if (!isLiveView(view)) return [];
   const frames = [];
   const collectFrames = (frame) => {
     if (!frame || frames.includes(frame)) return;
     frames.push(frame);
-    for (const child of frame.frames || []) collectFrames(child);
+    if (!nurHauptframe) for (const child of frame.frames || []) collectFrames(child);
   };
   collectFrames(view.webContents.mainFrame);
 
@@ -8893,6 +8893,11 @@ ipcMain.handle("spieler:hochrechner-quelle", async (ereignis, id, bild = {}) => 
   const auftrag = hochrechner.sitzungAnlegen({ url: lauf.url, start: ab,
     bild: { breite: Number(bild.breite) || 3840, hoehe: Number(bild.hoehe) || 2160 },
     fassung: sprache, titel: lauf.titel || lauf.url,
+    playerDatei: lauf.quelle?.typ === "datei" && lauf.quelle.dauer > 0 ? {
+      adresse: lauf.quelle.adresse, hoster: lauf.hoster, referer: spielerKopfzeilen?.referer || "",
+      agent: spielerKopfzeilen?.["user-agent"], dauer: lauf.quelle.dauer,
+      breite: lauf.quelle.breite, hoehe: lauf.quelle.hoehe
+    } : undefined,
     playerHls: lauf.quelle?.typ === "hls" ? { adresse: lauf.quelle.adresse, hoster: lauf.hoster,
       referer: spielerKopfzeilen?.referer || "" } : undefined,
     // Die Linien zeichnet der Player selbst auf der Karte, die das Video zeigt -
@@ -11559,7 +11564,7 @@ async function direktQuelleBeobachten(provider, adresse, referer, signal, hoster
   return direktbeobachtung.beobachten({
     kennung: browserSession.getUserAgent(),
     holen: (url, optionen) => browserSession.fetch(url, optionen),
-    oeffnen: async (url, von, aufnehmen) => {
+    oeffnen: async (url, von, aufnehmen, playerGeladen) => {
       const view = new WebContentsView({ webPreferences: {
         session: browserSession, contextIsolation: true, sandbox: true,
         nodeIntegration: false, backgroundThrottling: false, autoplayPolicy: "no-user-gesture-required"
@@ -11590,6 +11595,7 @@ async function direktQuelleBeobachten(provider, adresse, referer, signal, hoster
       let blockiert = false;
       let ladefehler = "";
       inhalt.on("did-navigate", (_event, _ziel, status) => {
+        if (status === 200 && beobachter.playerAdresse === _ziel.split("#")[0]) playerGeladen();
         if (status === 404 || status === 410) ladefehler = `Video nicht mehr verfügbar (HTTP ${status})`;
       });
       inhalt.loadURL(url, { httpReferrer: von }).catch(fehler => {
@@ -11626,9 +11632,9 @@ async function direktQuelleBeobachten(provider, adresse, referer, signal, hoster
             }
             return { startknopf, currentSrc: video?.currentSrc || "", dauer: Number(video?.duration) || 0,
               einbettung: ${eingebettet} && window === window.top && document.querySelector(".jw8-player-shell > iframe")?.src,
-              seite: location.href, menschentor, haupt: window === window.top, hoehe: video?.videoHeight || 0,
+              seite: location.href, menschentor, haupt: window === window.top, breite: video?.videoWidth || 0, hoehe: video?.videoHeight || 0,
               bild: Boolean(video?.videoWidth && video.readyState >= 2 && !video.error) };
-          })()`);
+          })()`, Boolean(beobachter.playerAdresse && beobachter.playerAdresse === inhalt.getURL().split("#")[0]));
           const lagen = ergebnisse.map((ergebnis) => ergebnis?.value || ergebnis || {});
           if (eingebettet) {
             const rahmen = lagen.find(lage => lage.haupt)?.einbettung;
