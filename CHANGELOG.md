@@ -3,7 +3,7 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
-## 2.1.17 — 13. Dezember 2026
+## 2.1.18 — 13. Dezember 2026
 
 - **Quellensuche.** ELFIX öffnet die einmaligen Links für Doodstream, Filemoon und Byse direkt im eingebetteten Player. Bei Filemoon und Byse kann eine manuelle Bestätigung nötig sein. Ein langsamer Hoster allein öffnet dabei kein zusätzliches Bestätigungsfenster.
 - **Upscaling.** Der Desktop übernimmt die gewählte HLS-Quelle. Beim Vorrechnen berücksichtigt er die Fassung und unterscheidet deutschen Ton von deutschen Untertiteln. Abgebrochene lokale Abrufe der Spulvorschau geben ihre Verbindung frei.

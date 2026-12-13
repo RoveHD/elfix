@@ -26,7 +26,7 @@
  */
 
 const bruecke = window.elfixSpieler || {
-  aufAuftrag() {}, aufNaechste() {}, aufSteuern() {}, bereit() {}, autoplay() {}, schlussNachFolge() {}, stand() {},
+  abrufAbbrechen() {}, aufAuftrag() {}, aufNaechste() {}, aufSteuern() {}, bereit() {}, autoplay() {}, schlussNachFolge() {}, stand() {},
   skipSegmente() {}, aufSkipEinstellung() {}, untertitelMerken() {}, upscalingSetzen() {}, aufFillerEinstellung() {},
   fillerUeberspringenSetzen() { return Promise.resolve({ ok: false }); }, naechste() { return Promise.resolve({ ok: false }); },
   hochrechnerQuelle() { return Promise.resolve({ ok: false, grund: "ohne Bruecke" }); },
