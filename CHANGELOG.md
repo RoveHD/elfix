@@ -3,6 +3,10 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.1.21 — 14. Dezember 2026
+
+- **KI-Bild wieder sichtbar.** In 2.1.20 lag das stumme AnimeJaNai-/Real-ESRGAN-Video hinter dem weiterhin sichtbaren Original. Es liegt jetzt davor; Originalton, Zeitachse und Watchparty bleiben erhalten. Ein Chromium-Bildtest prueft den sichtbaren Wechsel zwischen verschiedenfarbiger Original- und KI-Quelle.
+
 ## 2.1.20 — 14. Dezember 2026
 
 - **Upscaling im Player.** Originalvideo, Ton, Position und Watchparty laufen beim Ein- und Ausschalten weiter. Das KI-Bild wird stumm zugeschaltet. Bereits geladene Bilder und dieselbe Hochrechner-Sitzung bleiben beim Umschalten erhalten.

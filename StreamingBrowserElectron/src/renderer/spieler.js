@@ -1116,7 +1116,10 @@ function ueberVorbereiten(adresse, ab, linien, typ = "hls") {
   const leinwand = document.createElement("canvas");
   leinwand.hidden = true;
   huelle.append(video, leinwand);
-  document.getElementById("linienBild").after(huelle);
+  // Das Original bleibt fuer Ton und Uhr sichtbar im DOM. Sein <video> steht
+  // nach den Canvas-Ebenen; die KI-Huelle muss deshalb *danach* stehen, sonst
+  // zeichnet Chromium das Original ueber jedes fertig gerechnete KI-Bild.
+  bild.after(huelle);
   const filter = linien && window.ElfixSpielerFsr
     ? window.ElfixSpielerFsr.erstellen({ video, canvas: leinwand, verfahren: "linien" }) : null;
   const instanz = typ === "hls" ? new Hls({ autoStartLoad: false, startPosition: ab, testBandwidth: false,

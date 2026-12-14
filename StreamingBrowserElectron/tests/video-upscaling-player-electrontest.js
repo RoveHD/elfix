@@ -38,6 +38,10 @@ app.whenReady().then(async () => {
   recorder = new BrowserWindow({ show: false, webPreferences: { backgroundThrottling: false } });
   await recorder.loadURL("about:blank");
   const bytes = await require("./komfort-video")(recorder, path.join(profile, "fixture.webm"), { durationMs: 8000 });
+  // Einfarbig rot gegen das zu diesem Zeitpunkt gruen/blaue Original: ein
+  // sichtbares KI-Bild muss in einem echten Chromium-Screenshot rot werden.
+  const kiBytes = await require("./komfort-video")(recorder, path.join(profile, "ki.webm"),
+    { durationMs: 8000, colorDurationMs: 9000 });
   recorder.destroy(); recorder = null;
   server = http.createServer((req, res) => {
     const pfad = new URL(req.url, "http://test/").pathname;
@@ -55,13 +59,15 @@ app.whenReady().then(async () => {
     requests.push({ cookie: req.headers.cookie, range: req.headers.range, origin: req.headers.origin });
     const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || "");
     const from = range ? Number(range[1]) : 0;
-    const to = range?.[2] ? Math.min(Number(range[2]), bytes.length - 1) : bytes.length - 1;
+    const medium = pfad === "/ki.webm" ? kiBytes : bytes;
+    const to = range?.[2] ? Math.min(Number(range[2]), medium.length - 1) : medium.length - 1;
     res.writeHead(range ? 206 : 200, { "Content-Type": "video/webm", "Accept-Ranges": "bytes",
-      "Content-Length": to - from + 1, ...(range ? { "Content-Range": `bytes ${from}-${to}/${bytes.length}` } : {}) });
-    res.end(bytes.subarray(from, to + 1));
+      "Content-Length": to - from + 1, ...(range ? { "Content-Range": `bytes ${from}-${to}/${medium.length}` } : {}) });
+    res.end(medium.subarray(from, to + 1));
   });
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   const url = `http://127.0.0.1:${server.address().port}/video.webm`;
+  const kiUrl = `http://127.0.0.1:${server.address().port}/ki.webm`;
   const provider = session.fromPartition("persist:fsr-provider");
   await provider.cookies.set({ url, name: "fsr-auth", value: "fixture", path: "/" });
   const player = session.fromPartition("fsr-player");
@@ -235,7 +241,7 @@ app.whenReady().then(async () => {
   // Quelle hält ihre Identität, ihre Medienpuffer und die Audio-Zeitachse.
   await js("bild.pause(); bild.currentTime=2");
   await until(() => js("!bild.seeking && Math.abs(bild.currentTime-2)<0.05"));
-  kiAntwort = { ok: true, adresse: url, typ: "datei", quelle: {breite:160, hoehe:90}, ziel: {breite:2560, hoehe:1440} };
+  kiAntwort = { ok: true, adresse: kiUrl, typ: "datei", quelle: {breite:160, hoehe:90}, ziel: {breite:2560, hoehe:1440} };
   const master = await js(`(() => {
     window.originalEvents=[];window.originalVideo=bild;
     for (const art of ['emptied','loadstart','seeking','pause','play']) bild.addEventListener(art,()=>originalEvents.push(art));
@@ -253,6 +259,24 @@ app.whenReady().then(async () => {
     [true,master.quelle,2,true,false,true,[]], "KI activation preserves the paused original decoder, its audio and position in a Watchparty");
   assert.deepEqual(await js(`[upscalingMethodeWahl.text.textContent, upscalingHinweis.textContent]`),
     ["Real-ESRGAN", "Real-ESRGAN · 160 × 90 → 2560 × 1440"]);
+  window.setOpacity(0); window.showInactive();
+  const bildFarbe = async () => {
+    await js("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
+    const aufnahme = await window.webContents.capturePage();
+    const { width, height } = aufnahme.getSize(), rgba = aufnahme.toBitmap();
+    const stelle = (Math.round(height / 2) * width + Math.round(width * .12)) * 4;
+    return [rgba[stelle + 2], rgba[stelle + 1], rgba[stelle]];
+  };
+  const kiFarbe = await bildFarbe();
+  assert.ok(kiFarbe[0] > kiFarbe[2] * 1.5, `Visible KI frame must be red, got ${kiFarbe}`);
+  await js("upscalingKnopf.click()");
+  await until(() => js("!upscalingSchaltet && !ueber.sichtbar"));
+  const originalFarbe = await bildFarbe();
+  assert.ok(Math.max(originalFarbe[1], originalFarbe[2]) > 100
+    && Math.max(originalFarbe[1], originalFarbe[2]) > originalFarbe[0] * 1.5,
+    `Disabling KI must reveal the non-red original, got ${originalFarbe}`);
+  await js("upscalingKnopf.click()");
+  await until(() => js("!upscalingSchaltet && ueber.sichtbar"));
   const anfragen = hochrechnerAnfragen.length;
   await js("window.originalKI=ueber.video; ueber.video.loop=true");
   for (let i=0;i<3;i++) {
