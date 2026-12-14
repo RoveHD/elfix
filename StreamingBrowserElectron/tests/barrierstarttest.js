@@ -556,6 +556,9 @@ async function absichtNachBereitmeldung() {
       geraet.senden({ type: "here", key, position: 0, paused: true,
         season: 1, episode: 2, playerSessionId: `${geraet.name}-player2` });
     }
+    // Der Gast muss vor der Pause tatsaechlich bei Folge 2 stehen. Seine
+    // Anwesenheitsmeldung kommt ueber einen anderen Socket als die des Hosts.
+    await abwarten(gast, marken[1]);
     host.senden({ type: "syncready", key, syncId });
     await abwarten(host, marken[0]);
 
