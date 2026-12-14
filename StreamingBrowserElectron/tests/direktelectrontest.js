@@ -89,6 +89,7 @@ app.whenReady().then(async () => {
   };
   const beobachter = new Map();
   const c = vm.createContext({ console, app, WebContentsView, direktbeobachtung, dynexVideo,
+    cfSession: require("../src/cf-session"),
     browserSession: session.fromPartition("elfix-direkt-test"), direktBeobachter: beobachter,
     webContentsProvider: new Map(), providerModel: { isHttpUrl: (wert) => /^https?:/.test(wert) },
     frameQuelle: (details) => details.referrer || "", setTimeout, FRAME_SCRIPT_TIMEOUT_MS: 1000 });

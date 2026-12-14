@@ -3,6 +3,12 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.1.20 — 14. Dezember 2026
+
+- **Upscaling im Player.** Originalvideo, Ton, Position und Watchparty laufen beim Ein- und Ausschalten weiter. Das KI-Bild wird stumm zugeschaltet. Bereits geladene Bilder und dieselbe Hochrechner-Sitzung bleiben beim Umschalten erhalten.
+- **Gemeinsamer Medieneingang.** Der Hochrechner verwendet die aufgelöste Quelle und die Browsersitzung des Players. Cookies, Referer, Weiterleitungen und Byte-Bereiche bleiben beim Lesen erhalten. HLS, direkte Videodateien und ungeschütztes DASH werden unterstützt. Der lokale Eingang puffert progressive Dateien nicht zusätzlich.
+- **Formate und Qualität.** Fehlende Metadaten werden vor dem Start gemessen. Eine ausdrücklich gewählte HLS-Qualität wird an den Hochrechner übergeben. Die formatabhängigen Grenzen und tatsächlich getesteten Hoster sind in `docs/formatpruefung.md` und `docs/hoster-kompatibilitaet.md` dokumentiert.
+
 ## 2.1.19 — 13. Dezember 2026
 
 - **Doodstream-Quellensuche.** Nach der Weiterleitung auf die bestätigte Doodstream-Hauptseite bekommt der Player ein eigenes Zeitfenster zum Laden. Werbung verlängert es nicht. Damit bricht die Suche bei langsamen Antworten nicht mehr vorzeitig ab, etwa bei Black Clover Folge 175 auf Deutsch, wo Doodstream die einzige deutsche Quelle ist.

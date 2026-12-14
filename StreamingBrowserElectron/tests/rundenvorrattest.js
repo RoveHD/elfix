@@ -53,7 +53,9 @@ function videoBauen() {
   const horcher = {};
   const textTracks = [];
   textTracks.addEventListener = () => {};
-  return {
+  let quelle = "";
+  const video = {
+    quellenwechsel: 0,
     paused: true, ended: false, seeking: false, readyState: 4,
     duration: 1464, currentTime: 0, volume: 1, muted: false,
     playbackRate: 1, defaultPlaybackRate: 1,
@@ -73,6 +75,9 @@ function videoBauen() {
     setAttribute() {}, getAttribute() { return ""; }, removeAttribute() {},
     append() {}, appendChild() {}, replaceChildren() {}
   };
+  Object.defineProperty(video, "src", {get: () => quelle, set: value => {quelle = value;video.quellenwechsel++;}});
+  Object.defineProperty(video, "currentSrc", {get: () => quelle});
+  return video;
 }
 
 function spielerKontext(bild) {
@@ -164,10 +169,12 @@ const ajnAuftrag = `{ id: 3, adresse: "https://example.invalid/v.mp4", typ: "dat
     await schlaf(20);
     pruefe(`${name}: der Hochrechner wird direkt ab der Startstelle gefragt`,
       quellenAnfragen.length === 1 && quellenAnfragen[0][1].ab === 0, JSON.stringify(quellenAnfragen));
-    pruefe(`${name}: waehrend des Wartens keine Quelle - kein Anime4K vorweg`, !bild.src, String(bild.src));
+    pruefe(`${name}: Originaldecoder läuft während der KI-Vorbereitung einmal an`,
+      bild.src === "https://example.invalid/v.mp4" && bild.quellenwechsel === 1, String(bild.src));
     offeneAntworten[0]({ ok: false, grund: "test" });
     await start;
-    pruefe(`${name}: scheitert der Hochrechner, kommt das Original`, bild.src === "https://example.invalid/v.mp4", String(bild.src));
+    pruefe(`${name}: KI-Fehler behält denselben Originaldecoder ohne Neuladen`,
+      bild.src === "https://example.invalid/v.mp4" && bild.quellenwechsel === 1, String(bild.src));
   }
   {
     const bild = videoBauen();
@@ -195,13 +202,14 @@ const ajnAuftrag = `{ id: 3, adresse: "https://example.invalid/v.mp4", typ: "dat
     const bild = videoBauen();
     const { c } = spielerKontext(bild);
     bild.currentTime = 33;
+    bild.src = "https://example.invalid/v.mp4";
     vm.runInContext(`inRunde = true; standBereit = true; auftrag = ${ajnAuftrag};
       hochrechnerStrom = hochrechnerSoll = true; hochrechnerStromMethode = "animejanai";
       hochrechnerAntwort = { ok: true, originalAdresse: "http://127.0.0.1:47820/quelle/test.m3u8" };
       hlsStarten = url => { bild.src = url; };
       upscalingAnwenden(false, "animejanai", "auto");`, c);
-    pruefe("Runde: Original bei 33 Sekunden kommt aus der lokalen Sitzung statt vom Hoster",
-      bild.src === "http://127.0.0.1:47820/quelle/test.m3u8" && vm.runInContext("auftrag.startzeit === 33", c));
+    pruefe("Runde: Aus behält Originaladresse und Stelle ohne Zugriff auf einen Sitzungspuffer",
+      bild.src === "https://example.invalid/v.mp4" && bild.currentTime === 33 && bild.quellenwechsel === 1);
     vm.runInContext(`starten({ ...auftrag, id: 4, adresse: "https://example.invalid/neu.mp4" })`, c);
     pruefe("Keine Übernahme des lokalen Originals in die nächste Folge", bild.src === "https://example.invalid/neu.mp4");
   }
@@ -212,18 +220,17 @@ const ajnAuftrag = `{ id: 3, adresse: "https://example.invalid/v.mp4", typ: "dat
     // danach um den gemeinsamen Start gebeten wird.
     const bild = videoBauen();
     bild.currentTime = 333.1;
+    bild.src = "https://example.invalid/v.mp4";
     const { c, aktionen } = spielerKontext(bild);
     vm.runInContext(`inRunde = true; standBereit = true; auftrag = ${ajnAuftrag};
       hochrechnerStrom = true; hochrechnerSoll = true; hochrechnerStromMethode = "animejanai";`, c);
     bild.paused = false;
     vm.runInContext('upscalingAnwenden(false, "animejanai", "auto")', c);
-    const pause = aktionen.find((a) => a.includes("pause"));
-    pruefe("Runde: Upscaling aus gilt sofort - die Runde haelt an der Stelle an",
-      pause && bild.paused, JSON.stringify(aktionen));
-    pruefe("Runde: dieselbe Stelle laedt mit dem Original neu, danach wird um den Start gebeten",
-      bild.src === "https://example.invalid/v.mp4"
-      && vm.runInContext("auftrag.startzeit > 333 && auftrag.startzeit < 334 && auftrag.rundenWechsel?.weiter === true", c),
-      String(bild.src));
+    pruefe("Runde: Upscaling aus hält weder Original noch Raum an",
+      !bild.paused && aktionen.length === 0, JSON.stringify(aktionen));
+    pruefe("Runde: Originalquelle und aktuelle Stelle bleiben ohne Neuladen erhalten",
+      bild.src === "https://example.invalid/v.mp4" && bild.currentTime === 333.1 && bild.quellenwechsel === 1
+      && vm.runInContext("!auftrag.rundenWechsel && !auftrag.videoUpscaling", c), String(bild.src));
     pruefe("Runde: kein Hinweis \"ab nächster Folge\" mehr",
       vm.runInContext('!upscalingHinweis.textContent.includes("nächster Folge")', c), vm.runInContext("upscalingHinweis.textContent", c));
   }
@@ -235,7 +242,7 @@ const ajnAuftrag = `{ id: 3, adresse: "https://example.invalid/v.mp4", typ: "dat
     vm.runInContext(`inRunde = true; auftrag = ${ajnAuftrag}; hochrechnerStrom = false;
       naechste = { url: "https://example.invalid/folge-2", beschriftung: "Folge 2" };`, c);
     vm.runInContext("vorratPruefen()", c);
-    pruefe("4. In der Runde mit Anime4K wird die naechste Folge trotzdem vorgerechnet", vorrechnen.length === 1,
+    pruefe("4. In der Runde wird die naechste gewählte KI-Ausgabe schon während der Vorbereitung vorgerechnet", vorrechnen.length === 1,
       JSON.stringify(vorrechnen));
   }
   {

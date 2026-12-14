@@ -440,7 +440,7 @@ function vorschauAnfragePlanen() {
 function spulVorschauZeigen(stelle) {
   const dauer = Number(bild.duration);
   if (!Number.isFinite(dauer) || dauer <= 0 || !auftrag?.adresse || auftrag.laden || auftrag.auswahl) return;
-  const adresse = hochrechnerAntwort?.originalAdresse || auftrag.adresse;
+  const adresse = auftrag.adresse;
   const key = `${auftrag.id}:${adresse}:${dauer}`;
   if (key !== vorschauQuelle) {
     vorschauGeneration += 1;
@@ -448,7 +448,7 @@ function spulVorschauZeigen(stelle) {
     vorschauTimer = 0;
     vorschauBildZeit = null;
     vorschauBild.hidden = true;
-    spulVorschau.quelle({ adresse, typ: hochrechnerAntwort?.originalAdresse ? "hls" : auftrag.typ, dauer, id: auftrag.id });
+    spulVorschau.quelle({ adresse, typ: auftrag.typ, dauer, id: auftrag.id });
     vorschauQuelle = key;
   }
   vorschauZiel = Math.max(0, Math.min(dauer, stelle));
@@ -681,6 +681,12 @@ function upscalingZeigen() {
     upscalingKnopf.title = `${name} ${an ? "ausschalten" : "einschalten"}`;
   }
   if (!upscalingHinweis) return;
+  if (document.pictureInPictureElement === bild && auftrag?.videoUpscaling && istHochrechnerVerfahren(auftrag.videoUpscalingMethod)) {
+    upscalingHinweis.hidden = false;
+    upscalingHinweis.textContent = "Mini-Player zeigt das Originalbild";
+    upscalingHinweis.title = "Beim Zurückkehren zeigt der Player wieder die KI-Ausgabe. Ton und Wiedergabe laufen weiter.";
+    return;
+  }
   const aufloesung = wert => Number.isInteger(wert?.breite) && wert.breite > 0
     && Number.isInteger(wert?.hoehe) && wert.hoehe > 0 ? `${wert.breite} × ${wert.hoehe}` : "";
   const eingang = aufloesung(upscalingStand.eingang);
@@ -803,6 +809,9 @@ for (const ereignis of ["loadedmetadata", "resize", "emptied"]) bild.addEventLis
 window.addEventListener("pagehide", () => videoUpscaler?.zerstoeren(), { once: true });
 /** Die Bibliothek fuer HLS, falls eine gebraucht wird. */
 let hls = null;
+let dash = null;
+let dashAbbruch = null;
+let originalGestartet = false;
 
 /*
  * AnimeJaNai im eigenen Player (8.12.2026). Der Hochrechner am selben Rechner
@@ -883,12 +892,27 @@ async function hochrechnerFortschrittLesen() {
 setInterval(hochrechnerFortschrittLesen, 2000);
 
 function quelleOriginalStarten() {
-  hochrechnerStrom = false;
-  hochrechnerSoll = false;
-  hochrechnerFortschrittZeigen(null);
+  if (originalGestartet) return;
+  originalGestartet = true;
   linienFilter?.setzeAktiv(false);
-  if (hochrechnerAntwort?.originalAdresse) hlsStarten(hochrechnerAntwort.originalAdresse);
-  else if (auftrag.typ === "hls") hlsStarten(auftrag.adresse);
+  if (auftrag.typ === "hls") hlsStarten(auftrag.adresse);
+  else if (auftrag.typ === "dash") {
+    if (!window.ElfixDash) { aufgeben("Für diese DASH-Quelle fehlt der Abspieler.", "dash-fehlt"); return; }
+    const generation = quellenGeneration;
+    const abbruch = dashAbbruch = new AbortController();
+    const aktuell = () => generation === quellenGeneration && dashAbbruch === abbruch && !abbruch.signal.aborted;
+    stufenStatus("Bildqualität wird automatisch gewählt");
+    window.ElfixDash.attach(bild, auftrag.adresse, {
+      autoplay: false,
+      signal: abbruch.signal,
+      onError: fehler => { if (aktuell()) aufgeben(fehler?.message || "Die DASH-Quelle konnte nicht geladen werden.", "dash-quelle"); }
+    }).then(controller => {
+      if (aktuell()) dash = controller;
+      else controller.destroy();
+    }).catch(fehler => {
+      if (aktuell()) aufgeben(fehler?.message || "Die DASH-Quelle konnte nicht geladen werden.", "dash-quelle");
+    });
+  }
   else bild.src = auftrag.adresse;
 }
 
@@ -899,18 +923,15 @@ function hochrechnerGewuenscht() {
 
 async function quelleStarten() {
   hochrechnerStartet = null;
+  quelleOriginalStarten();
   // Zweiter Teil eines Uebergangs: die Sitzung steht schon, direkt auf den Strom.
   if (startUebergang.fertig?.ok) { hochrechnerStromStarten(startUebergang.fertig); return; }
   if (!hochrechnerGewuenscht()) { quelleOriginalStarten(); return; }
   hochrechnerStrom = false;
   hochrechnerSoll = true;
   hochrechnerWartezeit(`${hochrechnerName()} wird vorbereitet`);
-  // Am Folgenanfang auf AnimeJaNai warten, ohne Anime4K vorweg (10.12.2026:
-  // "AnimeJaNai soll einfach am Start laenger laden, Anfang der Folge braucht
-  // kein Anime4K"). Allein wie in der Runde. Am 9.12. startete der Player erst
-  // mit Anime4K und wechselte per Ueberbild - in der Runde blieb er dann ganz
-  // bei Anime4K ("Watchparty wechselt nicht auf AnimeJaNai"). Das Ueberbild
-  // bleibt fuer das Umschalten mitten in der Folge.
+  // Das Original ist bereits geöffnet. Vorbereitung und KI-Puffer verändern
+  // dessen Decoder und die Bereitschaft der Watchparty nicht.
   const generation = quellenGeneration;
   const id = auftrag.id;
   const anfrage = hochrechnerStartet = {};
@@ -941,43 +962,36 @@ async function quelleStarten() {
     return;
   }
   hochrechnerProblem(antwort?.grund);
-  if (auftrag.videoUpscalingMethodWahl === "auto") {
-    // Das Video hat noch nicht begonnen. Automatisch startet sichtbar im Original.
-    quelleOriginalStarten();
-  } else {
-    aufgeben(upscalingRueckfallGrund, "upscaling-profil");
-  }
 }
 
 /** Eine Sitzung beim Hochrechner, ab {@code ab} Sekunden. */
 async function hochrechnerFragen(ab) {
   const hoehe = upscalingZielHoehe;
+  // Nur eine ausdrückliche Qualitätswahl ändert die KI-Quelle. ABR bleibt lokal.
+  const stufe = hls && Number(stufenWahl.value) >= 0 ? hls.levels?.[Number(stufenWahl.value)] : null;
+  const variante = stufe?.width > 0 && stufe?.height > 0 ? { breite: stufe.width, hoehe: stufe.height } : undefined;
   try {
-    return await bruecke.hochrechnerQuelle(auftrag.id, { breite: Math.round(hoehe * 16 / 9), hoehe, ab });
+    return await bruecke.hochrechnerQuelle(auftrag.id, { breite: Math.round(hoehe * 16 / 9), hoehe, ab, ...(variante ? { variante } : {}) });
   } catch (_) {
     return null;
   }
 }
 
 function hochrechnerStromStarten(antwort) {
-  hochrechnerWartezeit(`${hochrechnerName()} · Video wird gepuffert`, true);
-  upscalingRueckfallText = "";
-  upscalingRueckfallGrund = "";
-  hochrechnerSoll = true;
-  hochrechnerStrom = true;
   hochrechnerAntwort = antwort;
-  void hochrechnerFortschrittLesen();
-  // Genau auf einer Stueckgrenze holte hls.js nach dem ersten Stueck noch das
-  // davor (der Ton beginnt 23 ms frueher als das Bild) - und der Hochrechner
-  // fing dafuer neu an: 20 statt 8 s bis zum Bild (gemessen 8.12.2026).
-  const stueck = Number(antwort.stueck) || 4;
-  const start = Number(auftrag.startzeit) || 0;
-  if (start > 0 && start % stueck < 0.3) auftrag.startzeit = start + 0.3;
-  hlsStarten(antwort.adresse, { absolut: true });
-  linienFilter?.setzeAktiv(antwort.linien === true);
+  // Originalton und Quelluhr laufen über die ganze Folge im selben Decoder.
+  quelleOriginalStarten();
+  hochrechnerSoll = true;
   hochrechnerStromMethode = auftrag.videoUpscalingMethod;
-  upscalingMelden({ zustand: "aktiv", verfahren: hochrechnerStromMethode, eingang: antwort.quelle, ausgang: antwort.ziel }, hochrechnerStromMethode);
-  if (upscalingHinweis) upscalingHinweis.title = antwort.verfahren || hochrechnerName();
+  hochrechnerWartezeit(`${hochrechnerName()} · Video wird gepuffert`, true);
+  const generation = quellenGeneration;
+  const start = Math.max(0, Number(auftrag.startzeit) || 0);
+  ueberVorbereiten(antwort.adresse, start, antwort.linien === true, antwort.typ || "hls").then(bereit => {
+    if (generation !== quellenGeneration || !hochrechnerSoll || hochrechnerAntwort !== antwort) return;
+    if (bereit) ueberAbgleichen();
+    else { ueberAbbauen(); hochrechnerProblem("KI-Video wurde nicht rechtzeitig bereit"); }
+  });
+  void hochrechnerFortschrittLesen();
 }
 
 bild.addEventListener("canplay", () => {
@@ -987,30 +1001,18 @@ bild.addEventListener("canplay", () => {
 });
 
 /*
- * Nahtlos umschalten (9.12.2026). Bisher stand das Bild beim Start mit
- * AnimeJaNai 10-15 s, beim Ausschalten 5 s mit Ladekreis. Jetzt haelt ein
- * zweites Video (das Ueberbild) Bild und Ton, waehrend `bild` verdeckt die
- * Quelle wechselt. Es spielt immer den Strom des Hochrechners: dessen
- * Zeitachse ist absolut (Stueck N beginnt bei N x 4 s), seine Stelle passt
- * also genau zu der von `bild`. Der Ton laeuft durch dieselbe Ton-Kette.
- *
- *   An:  bild spielt das Original -> Hochrechner rechnet ab ein paar Sekunden
- *        voraus -> Ueberbild steht dort bereit -> blendet ein, wenn bild die
- *        Stelle erreicht -> bild laedt verdeckt den Strom -> blendet aus.
- *   Aus: Ueberbild uebernimmt den laufenden Strom -> bild laedt verdeckt das
- *        Original -> blendet aus.
+ * Der Originaldecoder bleibt während der ganzen Folge für Audio, Uhr,
+ * Puffer und Watchparty zuständig. Die KI-Ausgabe liegt stumm darüber.
+ * Umschalten ändert nur die Darstellung und lädt das Original niemals neu.
  */
-const UEBERGANG_VORLAUF_S = 8;
 let hochrechnerAntwort = null;
 let ueber = null;
 let startUebergang = { fertig: null, aktiv: false };
 let vorratAngestossen = false;
+let hochrechnerNachzug = null;
 
-/** Auto nutzt den freien Encoder schon nach dem letzten fertig gerechneten Segment. */
 function vorratPruefen(fertig = false) {
-  // Auch in einer Runde, die diese Folge mit Anime4K spielt (siehe
-  // quelleStarten): sonst kaeme AnimeJaNai dort nie zum Zug.
-  const gewollt = hochrechnerStrom || (inRunde && hochrechnerGewuenscht());
+  const gewollt = hochrechnerSoll || hochrechnerStrom || (inRunde && hochrechnerGewuenscht());
   if (vorratAngestossen || !gewollt || !naechste || !bruecke.hochrechnerVorrechnen) return;
   if (!fertig && hochrechnerStrom && auftrag.videoUpscalingMethodWahl === "auto") return;
   const dauer = Number(bild.duration);
@@ -1021,91 +1023,91 @@ function vorratPruefen(fertig = false) {
   bruecke.hochrechnerVorrechnen(auftrag.id, { breite: Math.round(hoehe * 16 / 9), hoehe }).catch(() => {});
 }
 
-/** Kurz vor Folgenende kein Uebergang: der Start dort springt nicht an die Stelle (Abspann-Regel). */
-function uebergangMoeglich() {
-  const dauer = Number(bild.duration);
-  return !inRunde && (!Number.isFinite(dauer) || dauer <= 0 || dauer - (Number(bild.currentTime) || 0) > 40);
-}
-
-/** Pause waehrend des Uebergangs: bild uebernimmt sofort an der Stelle des Ueberbilds und steht. */
-function ueberUebergeben() {
-  const u = ueber;
-  if (!u) return;
-  const stelle = Number(u.video.currentTime) || Number(bild.currentTime) || 0;
-  const stumm = u.bildStumm;
-  vorgeladen = false;
-  ueberAbbauen();
-  bild.muted = stumm;
-  bild.pause();
-  if (Math.abs((Number(bild.currentTime) || 0) - stelle) > 0.3) bild.currentTime = stelle;
-}
-
-/*
- * Ueberblenden statt hart umschalten (9.12.2026, "seamless von Anime4K zu
- * AnimeJaNai"). Das Ueberbild ist jetzt eine Huelle mit Video und eigenem
- * Linien-Durchgang: vorher zeigte es AnimeJaNai ohne die dunklen Linien, und
- * Sekunden spaeter - als bild uebernahm - kamen sie ploetzlich dazu. So
- * aenderte sich das Bild zweimal. Jetzt: einmal weich von Anime4K auf
- * AnimeJaNai mit Linien, und beim Ausschalten weich zurueck.
- */
-const UEBERGANG_BLENDE_MS = 500;
-/** Neue Sitzungen aus dem Uebergang hoechstens so oft (gemessen 9.12.: vier in zwei Sekunden). */
-const UEBERGANG_NEU_FRIST_MS = 10000;
-let letzterNachzug = 0;
-let hochrechnerNachzug = null;
-
 function hochrechnerHinweis(text) {
   try { bruecke.hinweis?.(text); } catch (_) { /* nur Protokoll */ }
 }
 
+/** An/Aus behält Decoder, MediaSource und bereits gepufferte KI-Segmente. */
+function ueberVerbergen() {
+  const u = ueber;
+  if (!u) return;
+  u.sichtbar = false;
+  u.huelle.style.visibility = "hidden";
+  u.filter?.setzeAktiv(false);
+  u.video.pause();
+  u.hls?.stopLoad();
+  hochrechnerStrom = false;
+}
+
+/** Nur eine neue Folge oder ein ausdrücklich geändertes Modell räumt auf. */
 function ueberAbbauen() {
   const u = ueber;
   if (!u) return;
   ueber = null;
-  clearTimeout(u.uhr);
+  clearInterval(u.uhr);
   u.vorbereitungAbbrechen?.();
-  u.einblendenAbbrechen?.();
-  if (u.sichtbar) bild.muted = u.bildStumm;
   try { u.filter?.zerstoeren(); } catch (_) { /* schon weg */ }
   try { u.hls?.destroy(); } catch (_) { /* schon weg */ }
-  try { u.tonQuelle?.disconnect(); } catch (_) { /* schon getrennt */ }
   u.video.pause();
   u.video.removeAttribute("src");
   u.video.load();
   u.huelle.remove();
-  pufferZeigen(false);
+  hochrechnerStrom = false;
 }
 
-/** Weich ausblenden, dann abbauen. Bild und Ton gehoeren ab sofort wieder bild. */
-function ueberAusblenden() {
+/** Die KI folgt nur der Quelluhr. Sie sendet keine Watchparty-Steuerung. */
+function ueberAbgleichen() {
   const u = ueber;
-  if (!u) return;
-  u.video.muted = true;
-  bild.muted = u.bildStumm;
-  // "Kein Sound nach dem Wechsel auf AnimeJaNai" (10.12.2026). Im Code fand
-  // sich keine Stelle, die den Ton verliert; der Audiokontext wird hier
-  // ausdruecklich geweckt, und der Zustand nach der Uebernahme kommt ins
-  // Protokoll - steht der Ton wieder still, sagt die Zeile warum.
-  tonKette?.kontext?.resume?.().catch(() => {});
-  setTimeout(() => {
-    hochrechnerHinweis(`Ton nach Uebernahme: stumm=${bild.muted} lautstaerke=${Number(bild.volume).toFixed(2)}`
-      + ` spielt=${!bild.paused} kette=${tonKette ? tonKette.kontext.state : "keine"} knopf=${knopfTon?.textContent || "?"}`);
-  }, 2000);
-  u.sichtbar = false;
-  u.huelle.style.opacity = "0";
-  setTimeout(() => { if (ueber === u) ueberAbbauen(); }, UEBERGANG_BLENDE_MS + 50);
+  if (!u || u.generation !== quellenGeneration || !hochrechnerSoll) return;
+  const t = Number(bild.currentTime) || 0;
+  const v = u.video;
+  // Eine geänderte Position darf niemals eine alte KI-Szene über dem neuen Ton zeigen.
+  const abstand = t - (Number(v.currentTime) || 0);
+  const zielGepuffert = Array.from({ length: v.buffered.length }, (_, i) => i)
+    .some(i => v.buffered.start(i) <= t && v.buffered.end(i) >= t);
+  // Während ein Segment noch gerechnet wird nicht bei jedem Tick den Seek
+  // verschieben. Ein bereits gepuffertes Bild darf sich sofort synchronisieren.
+  const neuesLadeziel = u.ladeZiel == null || Math.abs(t - u.ladeZiel) >= (Number(hochrechnerAntwort?.stueck) || 4);
+  if (Number.isFinite(v.duration) && Math.abs(abstand) > 0.12 && !v.seeking && (zielGepuffert || neuesLadeziel)) {
+    u.ladeZiel = t;
+    try { v.currentTime = t; } catch (_) { /* Metadaten noch unterwegs */ }
+  }
+  const bereit = standBereit && !bild.seeking && !v.seeking && v.readyState >= 2
+    && Math.abs(t - (Number(v.currentTime) || 0)) <= 0.12 && !u.fehler;
+  if (!bereit) {
+    u.sichtbar = false;
+    u.huelle.style.visibility = "hidden";
+    v.pause();
+    if (standBereit && !u.fehler) hochrechnerWartezeit(`${hochrechnerName()} puffert · Original läuft weiter`, true);
+    return;
+  }
+  const rate = bild.playbackRate || 1;
+  // Kleine Decoderabweichungen langsam ausgleichen, ohne den Originalton zu berühren.
+  const korrigiert = bild.paused || Math.abs(abstand) < 0.025 ? rate
+    : Math.max(0.1, Math.min(16, rate * (abstand > 0 ? 1.04 : 0.96)));
+  if (v.playbackRate !== korrigiert) v.playbackRate = korrigiert;
+  v.muted = true;
+  if (bild.paused || bild.ended) v.pause();
+  else if (v.paused) v.play().catch(() => {});
+  if (!u.sichtbar) {
+    u.sichtbar = true;
+    u.huelle.style.visibility = "visible";
+    u.filter?.setzeAktiv(true);
+    hochrechnerStrom = true;
+    hochrechnerWartezeit("");
+    upscalingMelden({ zustand: "aktiv", verfahren: hochrechnerStromMethode,
+      eingang: hochrechnerAntwort?.quelle, ausgang: hochrechnerAntwort?.ziel }, hochrechnerStromMethode);
+  }
 }
 
-/** Ueberbild laden und bei {@code ab} bereitstellen. Wahr, wenn es dort spielbar steht. */
-function ueberVorbereiten(adresse, ab, linien) {
+/** Dieselbe Quelle kann als HLS oder als native Datei vorgeladen werden. */
+function ueberVorbereiten(adresse, ab, linien, typ = "hls") {
   ueberAbbauen();
-  if (typeof Hls === "undefined" || !Hls.isSupported()) return Promise.resolve(false);
+  if (typ === "hls" && (typeof Hls === "undefined" || !Hls.isSupported())) return Promise.resolve(false);
   const huelle = document.createElement("div");
   huelle.id = "ueberbild";
   huelle.setAttribute("aria-hidden", "true");
   huelle.style.visibility = "hidden";
-  huelle.style.opacity = "0";
-  huelle.style.transition = `opacity ${UEBERGANG_BLENDE_MS}ms ease`;
   const video = document.createElement("video");
   video.crossOrigin = "anonymous";
   video.playsInline = true;
@@ -1115,367 +1117,142 @@ function ueberVorbereiten(adresse, ab, linien) {
   leinwand.hidden = true;
   huelle.append(video, leinwand);
   document.getElementById("linienBild").after(huelle);
-  // Dieselben Linien wie auf bild - auf der Karte, die auch das Video zeigt.
   const filter = linien && window.ElfixSpielerFsr
     ? window.ElfixSpielerFsr.erstellen({ video, canvas: leinwand, verfahren: "linien" }) : null;
-  const instanz = new Hls({ autoStartLoad: false, startPosition: ab, testBandwidth: false, maxBufferLength: 30,
+  const instanz = typ === "hls" ? new Hls({ autoStartLoad: false, startPosition: ab, testBandwidth: false,
+    maxBufferLength: 180, maxBufferSize: 400 * 1000 * 1000, backBufferLength: 180,
     fragLoadPolicy: { default: { maxTimeToFirstByteMs: 30000, maxLoadTimeMs: 120000,
       timeoutRetry: { maxNumRetry: 4, retryDelayMs: 0, maxRetryDelayMs: 0 },
-      errorRetry: { maxNumRetry: 6, retryDelayMs: 1000, maxRetryDelayMs: 8000 } } } });
-  const u = { huelle, video, filter, hls: instanz, generation: quellenGeneration, sichtbar: false, bildStumm: bild.muted, uhr: 0 };
+      errorRetry: { maxNumRetry: 6, retryDelayMs: 1000, maxRetryDelayMs: 8000 } } } }) : null;
+  const u = { huelle, video, filter, hls: instanz, generation: quellenGeneration, sichtbar: false,
+    methode: auftrag.videoUpscalingMethod, ziel: upscalingWahl(auftrag.videoUpscalingResolution), uhr: 0, adresse, typ };
   ueber = u;
-  return new Promise((fertig) => {
+  u.uhr = setInterval(ueberAbgleichen, 80);
+  return new Promise(fertig => {
     let erledigt = false;
-    const ende = (ok) => {
+    const ende = ok => {
       if (erledigt) return;
       erledigt = true;
-      u.vorbereitungAbbrechen = null;
       clearTimeout(frist);
-      video.removeEventListener("canplay", bereit);
+      u.vorbereitungAbbrechen = null;
       fertig(ok && ueber === u);
     };
     const frist = setTimeout(() => ende(false), 45000);
     u.vorbereitungAbbrechen = () => ende(false);
-    const bereit = () => { if (Math.abs(video.currentTime - ab) < 1.5) ende(true); else video.currentTime = ab; };
-    instanz.on(Hls.Events.MANIFEST_PARSED, () => instanz.startLoad(ab));
-    instanz.on(Hls.Events.ERROR, (_e, daten) => { if (daten?.fatal) ende(false); });
-    video.addEventListener("canplay", bereit);
-    instanz.attachMedia(video);
-    instanz.loadSource(adresse);
-  });
-}
-
-/** Ueberbild einblenden und hoerbar machen - genau an der Stelle von bild. */
-function ueberEinblenden() {
-  const u = ueber;
-  const video = u.video;
-  video.playbackRate = bild.playbackRate || 1;
-  video.volume = bild.volume;
-  u.bildStumm = bild.muted;
-  if (tonKette && !u.tonQuelle) {
-    // Durch dieselbe Kette wie bild: gleiche Lautstaerke, gleiches Geraet.
-    try { u.tonQuelle = tonKette.kontext.createMediaElementSource(video); u.tonQuelle.connect(tonKette.nacht); } catch (_) { /* dann direkt */ }
-  } else if (bild.sinkId && video.setSinkId) {
-    video.setSinkId(bild.sinkId).catch(() => {});
-  }
-  video.muted = u.bildStumm;
-  video.play().catch(() => {});
-  u.filter?.setzeAktiv(true);
-  u.huelle.style.visibility = "visible";
-  // Erst nach einem Bild auf 1 setzen, sonst springt der Browser ohne Uebergang.
-  requestAnimationFrame(() => { if (ueber === u) u.huelle.style.opacity = "1"; });
-  bild.muted = true;
-  u.sichtbar = true;
-  pufferZeigen(false);
-  video.addEventListener("timeupdate", () => {
-    if (ueber !== u || reglerGefasst || !Number.isFinite(bild.duration) || bild.duration <= 0) return;
-    anzeigeStelle.textContent = zeit(video.currentTime);
-    regler.value = String(Math.round((video.currentTime / bild.duration) * 1000));
-  });
-}
-
-/*
- * Warten, bis bild bei {@code ziel} ankommt, dann einblenden. Laeuft bild
- * nicht (Pause, Puffer), wird weiter gewartet. Ist es schon vorbei, rueckt
- * das Ueberbild in derselben Sitzung auf die naechste Stueckgrenze nach -
- * statt eine neue Sitzung zu verlangen. Der Hochrechner rechnet schneller
- * als Echtzeit und holt bild so ein. Nur ein weiter Sprung (ueber eine
- * Minute) gibt auf.
- */
-function ueberEinblendenBei(ziel) {
-  const u = ueber;
-  let nachgerueckt = 0;
-  return new Promise((fertig) => {
-    const ende = (erfolg) => {
-      u.einblendenAbbrechen = null;
-      fertig(erfolg);
-    };
-    u.einblendenAbbrechen = () => ende(false);
-    const pruefen = () => {
-      if (ueber !== u || u.generation !== quellenGeneration) { ende(false); return; }
-      const t = Number(bild.currentTime) || 0;
-      if (bild.paused || bild.seeking || bild.readyState < 3 || t < ziel - 0.6) { u.uhr = setTimeout(pruefen, 150); return; }
-      if (t > ziel + 0.15) {
-        // Ist der Strom schon gepuffert, direkt an die naechste erreichbare
-        // Stelle. Eine weitere Stueckgrenze kostet sonst bis zu sieben Sekunden.
-        const nah = t + 1;
-        const gepuffert = Array.from({ length: u.video.buffered.length }, (_, i) => i)
-          .some((i) => u.video.buffered.start(i) <= nah && u.video.buffered.end(i) >= nah + 0.5);
-        const neu = gepuffert ? nah : Math.ceil((t + 3) / 4) * 4 + 0.3;
-        if (neu - ziel > 60) {
-          hochrechnerHinweis(`Uebergang: Player sprang von ${Math.round(ziel)} auf ${Math.round(t)} s`);
-          ende(false);
-          return;
-        }
-        nachgerueckt += 1;
-        if (nachgerueckt === 1 || nachgerueckt % 5 === 0) {
-          hochrechnerHinweis(`Uebergang: ${hochrechnerName()} noch nicht so weit, rueckt nach auf ${Math.round(neu)} s (${nachgerueckt}.)`);
-        }
-        ziel = neu;
-        u.video.currentTime = neu;
-        u.uhr = setTimeout(pruefen, 150);
-        return;
-      }
-      // Das Ueberbild muss an seiner Stelle wirklich spielbar stehen.
-      // Pausiert und vorgeladen meldet ein Video HAVE_CURRENT_DATA (2), nicht mehr.
-      if (u.video.seeking || u.video.readyState < 2) { u.uhr = setTimeout(pruefen, 100); return; }
-      u.uhr = setTimeout(() => {
-        if (ueber !== u) { ende(false); return; }
-        ueberEinblenden();
-        ende(true);
-      }, Math.max(0, ((ziel - t) / (bild.playbackRate || 1)) * 1000));
-    };
-    pruefen();
-  });
-}
-
-/*
- * Unter dem Ueberbild die Quelle von bild wechseln: vorgeladen und pausiert
- * bei einer Stelle etwas voraus; holt das Ueberbild sie ein, laeuft bild an
- * genau dort weiter und das Ueberbild blendet aus.
- */
-function ueberUmschalten(neuerAuftrag, vorsprung) {
-  const u = ueber;
-  let ziel = Number(u.video.currentTime) + vorsprung;
-  starten({ ...neuerAuftrag, startzeit: ziel, vorladen: true, uebergang: true, gelaufenBisher: gelaufen });
-  const generation = quellenGeneration;
-  u.generation = generation;
-  const pruefen = () => {
-    if (ueber !== u || generation !== quellenGeneration) return;
-    const t = Number(u.video.currentTime) || 0;
-    const bereit = standBereit && bild.readyState >= 3 && !bild.seeking;
-    if (bereit && t > ziel + 0.15) {
-      // Verpasst (bild war noch nicht so weit): neues Ziel etwas voraus.
-      ziel = t + 1.5;
-      bild.currentTime = ziel;
-      u.uhr = setTimeout(pruefen, 150);
-      return;
-    }
-    if (!bereit || t < ziel - 0.6) { u.uhr = setTimeout(pruefen, 150); return; }
-    u.uhr = setTimeout(() => {
+    video.addEventListener("loadedmetadata", () => {
+      try { video.currentTime = Math.max(0, Number(bild.currentTime) || ab); } catch (_) { /* später */ }
+    });
+    video.addEventListener("canplay", () => { ende(true); ueberAbgleichen(); });
+    video.addEventListener("seeked", ueberAbgleichen);
+    const fehler = grund => {
       if (ueber !== u) return;
-      vorgeladen = false;
-      bild.play().catch(() => {});
-      ueberAusblenden();
-    }, Math.max(0, ((ziel - t) / (u.video.playbackRate || 1)) * 1000));
-  };
-  pruefen();
+      u.fehler = true;
+      ueberVerbergen();
+      hochrechnerProblem(grund);
+      ende(false);
+    };
+    video.addEventListener("error", () => fehler(video.error?.message || "KI-Video kann nicht dekodiert werden"));
+    if (instanz) {
+      instanz.on(Hls.Events.MANIFEST_PARSED, () => { if (ueber === u) instanz.startLoad(ab); });
+      instanz.on(Hls.Events.ERROR, (_e, daten) => { if (daten?.fatal) fehler(daten.details || daten.type); });
+      instanz.attachMedia(video);
+      instanz.loadSource(adresse);
+    } else video.src = adresse;
+  });
 }
 
-const pauseKurz = (ms) => new Promise((fertig) => setTimeout(fertig, ms));
+for (const ereignis of ["play", "pause", "seeked", "ratechange", "timeupdate"]) {
+  bild.addEventListener(ereignis, ueberAbgleichen);
+}
+bild.addEventListener("seeking", () => {
+  if (!ueber || !hochrechnerSoll) return;
+  ueber.huelle.style.visibility = "hidden";
+  ueber.sichtbar = false;
+  ueber.video.pause();
+});
 
-/** An: AnimeJaNai im Hintergrund vorbereiten und nahtlos uebernehmen. */
+/** Ein neuer KI-Auftrag verändert den laufenden Originaldecoder nicht. */
 async function hochrechnerNachziehen() {
   const generation = quellenGeneration;
   const id = auftrag.id;
   const anfrage = hochrechnerNachzug = {};
   const alt = () => hochrechnerNachzug !== anfrage || generation !== quellenGeneration || auftrag?.id !== id || !hochrechnerSoll;
-  // Nie mehrere Sitzungen kurz hintereinander: jede neue wirft die vorige weg.
-  const warten = letzterNachzug + UEBERGANG_NEU_FRIST_MS - Date.now();
-  if (warten > 0) {
-    await pauseKurz(warten);
-    if (alt() || ueber) return;
-  }
-  letzterNachzug = Date.now();
-  // Die Stelle, an der bild jetzt steht - nach dem Start ist das nicht mehr startzeit.
-  const jetzt = standBereit ? (Number(bild.currentTime) || 0) : Math.max(Number(bild.currentTime) || 0, Number(auftrag.startzeit) || 0);
-  const stueck = 4;
-  const erstes = Math.ceil((jetzt + UEBERGANG_VORLAUF_S) / stueck);
-  const antwort = await hochrechnerFragen(erstes * stueck);
+  const jetzt = standBereit ? Number(bild.currentTime) || 0 : Number(auftrag.startzeit) || 0;
+  const antwort = await hochrechnerFragen(jetzt);
   if (alt()) return;
+  hochrechnerNachzug = null;
   if (!antwort?.ok) {
     if (antwort?.grund !== "alt") hochrechnerProblem(antwort?.grund);
     return;
   }
   hochrechnerAntwort = antwort;
-  const ziel = erstes * (Number(antwort.stueck) || stueck) + 0.3;
-  if (!await ueberVorbereiten(antwort.adresse, ziel, antwort.linien === true) || alt()) {
-    if (!alt()) { ueberAbbauen(); hochrechnerHinweis("Upscaling-Übergang: Strom kam nicht rechtzeitig"); hochrechnerProblem("Strom kam nicht rechtzeitig"); }
-    return;
-  }
-  const eingeblendet = await ueberEinblendenBei(ziel);
-  if (alt()) return;
-  if (!eingeblendet) {
+  hochrechnerStromMethode = auftrag.videoUpscalingMethod;
+  const bereit = await ueberVorbereiten(antwort.adresse, jetzt, antwort.linien === true, antwort.typ || "hls");
+  if (generation !== quellenGeneration || !hochrechnerSoll || hochrechnerAntwort !== antwort) return;
+  if (!bereit) {
     ueberAbbauen();
-    // Weit gesprungen: von der neuen Stelle aus noch einmal (hoechstens alle 10 s).
-    if (!alt()) hochrechnerNachziehen();
-    return;
-  }
-  // Erst ueberblenden lassen, dann bild darunter umbauen.
-  await pauseKurz(UEBERGANG_BLENDE_MS + 50);
-  if (alt() || !ueber) return;
-  ueberUmschalten({ ...auftrag, hochrechnerFertig: antwort }, 2.5);
+    hochrechnerProblem("KI-Video wurde nicht rechtzeitig bereit");
+  } else ueberAbgleichen();
 }
 
-/** Aus: das Ueberbild haelt den laufenden Strom, bild laedt verdeckt das Original. */
-async function hochrechnerVerlassen() {
-  const generation = quellenGeneration;
-  const antwort = hochrechnerAntwort;
-  hochrechnerSoll = false;
-  const alt = () => generation !== quellenGeneration || hochrechnerSoll;
-  const stueck = Number(antwort?.stueck) || 4;
-  const ziel = Math.ceil(((Number(bild.currentTime) || 0) + 1.5) / stueck) * stueck + 0.3;
-  const bereit = antwort?.ok && !bild.paused && await ueberVorbereiten(antwort.adresse, ziel, antwort.linien === true);
-  if (alt()) return;
-  const eingeblendet = bereit && await ueberEinblendenBei(ziel);
-  if (alt()) return;
-  if (!eingeblendet) {
-    ueberAbbauen();
-    starten({ ...auftrag, startzeit: Number(bild.currentTime) || Number(auftrag.startzeit) || 0, vorladen: false, gelaufenBisher: gelaufen });
-    return;
-  }
-  hochrechnerStrom = false;
-  await pauseKurz(UEBERGANG_BLENDE_MS + 50);
-  if (alt() || !ueber) return;
-  ueberUmschalten({ ...auftrag, hochrechnerFertig: null }, 7);
-}
-
-/*
- * Upscaling in der Runde umstellen: die Runde an der Stelle anhalten, dieselbe
- * Stelle mit dem neuen Verfahren laden (ohne selbst loszuspielen) und, sobald
- * das Bild steht, um einen gemeinsamen Start bitten - lief sie vorher. Die
- * anderen warten so lange; der Start selbst geht ueber die Bereitschaftsschranke.
- */
-function rundenUpscalingWechsel(name) {
-  const stelle = Number(bild.currentTime) || Number(auftrag.startzeit) || 0;
-  const weiter = !bild.paused || startAusstehend;
-  hochrechnerHinweis(`Runde: Upscaling-Wechsel auf ${name} bei ${Math.round(stelle)} s${weiter ? ", Runde wartet" : ""}`);
-  if (weiter) pauseAnfordern();
-  ueberAbbauen();
-  starten({ ...auftrag, startzeit: stelle, vorladen: false, gelaufenBisher: gelaufen, rundenWechsel: { weiter } });
-  hochrechnerWartezeit(`${name} lädt – Runde wartet`);
-}
-
-/** Ein Ausfall ändert die Modellauswahl nicht. Die aktuelle Methode bleibt sichtbar. */
 function hochrechnerProblem(grund) {
   hochrechnerSoll = false;
   hochrechnerWartezeit("");
   const name = hochrechnerName();
-  upscalingRueckfallText = auftrag.videoUpscalingMethodWahl === "auto" && /Originalbild|Leistungsreserve|wird noch vorbereitet|ist nicht installiert|Hochrechner nicht bereit/.test(grund || "")
-    ? grund : `${name} nicht verfügbar`;
-  upscalingRueckfallGrund = [grund, "Wähle im Player eine schnellere Methode oder schalte Upscaling aus."].filter(Boolean).join(" ");
+  upscalingRueckfallText = grund || `${name} nicht verfügbar`;
+  upscalingRueckfallGrund = [grund, "Das Original läuft weiter. Wähle eine schnellere Methode oder schalte Upscaling aus."].filter(Boolean).join(" ");
   hochrechnerFortschrittZeigen(null);
   auftrag.hochrechnerAbgelehnt = true;
   upscalingZeigen();
 }
 
 function upscalingAnwenden(an, methode, aufloesung, methodeWahl) {
-  const vorher = auftrag?.videoUpscalingMethod;
+  if (!auftrag) return;
+  const vorher = auftrag.videoUpscalingMethod;
   const zielWahl = upscalingWahl(aufloesung);
-  const zielGeaendert = zielWahl !== auftrag?.videoUpscalingResolution;
-  const abgelehnt = auftrag?.hochrechnerAbgelehnt;
-  if (auftrag) {
-    const neuAktiviert = an === true && auftrag.videoUpscaling !== true;
-    const wahlGeaendert = methodeWahl && methodeWahl !== auftrag.videoUpscalingMethodWahl;
-    // Der nächste Quellauftrag übernimmt die bestätigte Menüauswahl.
-    if (methodeWahl) auftrag.videoUpscalingMethodWahl = methodeWahl;
-    if (neuAktiviert || !an || wahlGeaendert || zielGeaendert || (upscalingSchaltet && abgelehnt)) {
-      delete auftrag.hochrechnerAbgelehnt;
-      upscalingRueckfallText = "";
-      upscalingRueckfallGrund = "";
-    }
-    auftrag.videoUpscaling = an === true;
-    auftrag.videoUpscalingMethod = upscalingVerfahren(methode);
-    auftrag.videoUpscalingResolution = zielWahl;
-    if (zielGeaendert) auftrag.videoUpscalingZiel = zielWahl === "auto" ? monitorZiel() : zielWahl;
+  const zielGeaendert = zielWahl !== auftrag.videoUpscalingResolution;
+  const neuAktiviert = an === true && auftrag.videoUpscaling !== true;
+  const wahlGeaendert = methodeWahl && methodeWahl !== auftrag.videoUpscalingMethodWahl;
+  if (methodeWahl) auftrag.videoUpscalingMethodWahl = methodeWahl;
+  if (neuAktiviert || !an || wahlGeaendert || zielGeaendert || upscalingSchaltet) {
+    delete auftrag.hochrechnerAbgelehnt;
+    upscalingRueckfallText = "";
+    upscalingRueckfallGrund = "";
   }
-  // Einmal abgelehnt (Karte, Download): bis zur naechsten Folge nicht bei jedem Speichern neu fragen.
-  const willStrom = an === true && istHochrechnerVerfahren(upscalingVerfahren(methode)) && !auftrag?.hochrechnerAbgelehnt;
-  if (inRunde && standBereit && (willStrom || hochrechnerStrom)) {
-    const wechsel = hochrechnerStrom !== willStrom
-      || (willStrom && (hochrechnerStromMethode !== auftrag.videoUpscalingMethod || zielGeaendert));
-    if (!wechsel) { hochrechnerWartezeit(""); upscalingZeigen(); return; }
-    // Sofort, auch in der Runde (11.12.2026: "ich will jederzeit wechseln, die
-    // anderen muessen dann halt warten"). Bisher galt es ab der naechsten Folge.
-    rundenUpscalingWechsel(willStrom ? hochrechnerName() : an ? UPSCALING_NAMEN[upscalingVerfahren(methode)] : "Originalbild");
-    return;
-  }
-  if (!willStrom) {
-    hochrechnerNachzug = null;
-    if (!inRunde) hochrechnerWartezeit("");
-  }
-  upscalingZeigen();
-  if (abgelehnt && !auftrag.hochrechnerAbgelehnt && !fehlerKasten.hidden && auftrag.adresse) {
-    starten({ ...auftrag, startzeit: Number(bild.currentTime) || Number(auftrag.startzeit) || 0,
-      vorladen: false, gelaufenBisher: gelaufen });
-    return;
-  }
-  if (!willStrom && hochrechnerStartet && !inRunde) {
-    // Beim Folgenstart wartet der Player noch ohne Originalquelle. Sofort
-    // die Originalquelle laden und die spaete Hochrechner-Antwort verwerfen.
-    starten({ ...auftrag });
-    return;
-  }
-  if (willStrom && !inRunde && hochrechnerSoll && !hochrechnerStrom && vorher !== auftrag.videoUpscalingMethod) {
-    if (hochrechnerStartet) { starten({ ...auftrag }); return; }
-    ueberAbbauen();
-    hochrechnerWartezeit(`${hochrechnerName()} wird vorbereitet`);
-    hochrechnerNachziehen();
-    return;
-  }
-  // Von AnimeJaNai auf Real-ESRGAN oder zurueck: anderer Strom, gleiche Stelle.
-  // In einer Runde erst ab der naechsten Folge, wie jeder Wechsel dort.
-  if (willStrom && hochrechnerStrom && hochrechnerStromMethode
-    && (hochrechnerStromMethode !== upscalingVerfahren(methode) || zielGeaendert)
-    && auftrag?.adresse && !auftrag.laden && !auftrag.auswahl && !inRunde) {
-    const sichtbar = ueber?.sichtbar ? ueber.video : bild;
-    starten({ ...auftrag, startzeit: Number(sichtbar.currentTime) || Number(auftrag.startzeit) || 0,
-      vorladen: sichtbar.paused, startzeitExakt: true, gelaufenBisher: gelaufen });
-    return;
-  }
-  if (auftrag?.adresse && !auftrag.laden && !auftrag.auswahl && !inRunde && willStrom !== hochrechnerSoll) {
-    if (willStrom && hochrechnerStrom && hochrechnerStromMethode === auftrag.videoUpscalingMethod && !ueber?.sichtbar) {
-      // Das Ausschalten war noch in Vorbereitung. Der laufende Strom passt
-      // wieder zur Einstellung und muss nicht neu geladen werden.
-      hochrechnerSoll = true;
-      ueberAbbauen();
-      videoUpscaler.setzeAktiv(true, auftrag.videoUpscalingMethod, aufloesung);
-      return;
-    }
-    // Nahtlos statt Neustart (9.12.2026): an -> erst Anime4K, dann AnimeJaNai
-    // unter dem Ueberbild; aus -> das Ueberbild haelt, bis das Original steht.
-    // Umgeschaltet, waehrend das Ueberbild noch haelt: nur das Ziel darunter
-    // wechseln (gemessen: sonst harter Neustart, 13 s Standbild).
-    if (ueber?.sichtbar && hochrechnerAntwort?.ok) {
-      clearTimeout(ueber.uhr);
-      hochrechnerSoll = willStrom;
-      if (!willStrom) hochrechnerStrom = false;
-      ueberUmschalten({ ...auftrag, hochrechnerFertig: willStrom ? hochrechnerAntwort : null }, willStrom ? 2.5 : 7);
-      return;
-    }
-    // Bei Pause läuft keine Uhr bis zum Überblendpunkt. Direkt dieselbe Stelle
-    // der anderen Fassung bereitstellen und auf den nächsten Start warten.
-    if (!ueber && bild.paused && standBereit && hochrechnerAntwort?.originalAdresse && (willStrom || hochrechnerStrom)) {
-      starten({ ...auftrag, startzeit: Number(bild.currentTime) || 0, startzeitExakt: true,
-        vorladen: true, gelaufenBisher: gelaufen });
-      return;
-    }
-    if (willStrom && hochrechnerGewuenscht() && !ueber && uebergangMoeglich()) {
-      hochrechnerSoll = true;
-      hochrechnerWartezeit(`${hochrechnerName()} wird vorbereitet`);
-      hochrechnerNachziehen();
-      return;
-    }
-    if (!willStrom && hochrechnerStrom && !ueber && uebergangMoeglich()) {
-      videoUpscaler?.setzeAktiv(an === true, upscalingVerfahren(methode), aufloesung);
-      hochrechnerVerlassen();
-      return;
-    }
-    if (!willStrom && !hochrechnerStrom) {
-      // Noch nicht uebernommen: Vorbereitung abbrechen, das Original laeuft ja schon.
-      hochrechnerSoll = false;
-      hochrechnerFortschrittZeigen(null);
-      ueberAbbauen();
-      videoUpscaler?.setzeAktiv(an === true, upscalingVerfahren(methode), aufloesung);
-      return;
-    }
-    starten({ ...auftrag, startzeit: Number(bild.currentTime) || Number(auftrag.startzeit) || 0, vorladen: false, gelaufenBisher: gelaufen });
-    return;
-  }
-  if (willStrom && hochrechnerSoll) return;
-  if (auftrag?.hochrechnerAbgelehnt && istHochrechnerVerfahren(upscalingVerfahren(methode))) return;
+  auftrag.videoUpscaling = an === true;
+  auftrag.videoUpscalingMethod = upscalingVerfahren(methode);
+  auftrag.videoUpscalingResolution = zielWahl;
+  if (zielGeaendert) auftrag.videoUpscalingZiel = zielWahl === "auto" ? monitorZiel() : zielWahl;
+  const willStrom = an === true && istHochrechnerVerfahren(auftrag.videoUpscalingMethod) && !auftrag.hochrechnerAbgelehnt;
   videoUpscaler?.setzeAktiv(an === true, methode, aufloesung);
+  if (!willStrom) {
+    hochrechnerSoll = false;
+    hochrechnerStartet = null;
+    hochrechnerNachzug = null;
+    hochrechnerWartezeit("");
+    ueberVerbergen();
+    hochrechnerFortschrittZeigen(null);
+    // Vor der ersten Quelle existiert noch kein Decoder, der erhalten werden kann.
+    if (auftrag.adresse && !auftrag.laden && !auftrag.auswahl && !bild.currentSrc && !bild.getAttribute("src") && !hls && !dash) quelleOriginalStarten();
+    return;
+  }
+  if (auftrag.laden || auftrag.auswahl || !auftrag.adresse) return;
+  const gleicheAusgabe = ueber && !ueber.fehler && ueber.methode === auftrag.videoUpscalingMethod
+    && ueber.ziel === zielWahl && !zielGeaendert;
+  hochrechnerSoll = true;
+  if (gleicheAusgabe) {
+    ueber.hls?.startLoad(Number(bild.currentTime) || 0);
+    ueberAbgleichen();
+    return;
+  }
+  if (hochrechnerStartet && vorher === auftrag.videoUpscalingMethod && !zielGeaendert) return;
+  if (hochrechnerNachzug && vorher === auftrag.videoUpscalingMethod && !zielGeaendert) return;
+  hochrechnerStartet = null;
+  ueberAbbauen();
+  hochrechnerWartezeit(`${hochrechnerName()} wird vorbereitet`);
+  hochrechnerNachziehen();
 }
+
 /**
  * Die erste HLS-Probe legt den Ursprung der Medienzeit fest.
  *
@@ -1942,7 +1719,8 @@ function miniZeigen() {
   knopfMini.hidden = !document.pictureInPictureEnabled || typeof bild.requestPictureInPicture !== "function";
   knopfMini.disabled = !aktiv && (bild.readyState === 0 || !bild.videoWidth);
   knopfMini.textContent = aktiv ? "Zurück zum Player" : "Mini-Player";
-  knopfMini.title = aktiv ? "Mini-Player schließen" : "Mini-Player öffnen";
+  const ki = auftrag?.videoUpscaling && istHochrechnerVerfahren(auftrag.videoUpscalingMethod);
+  knopfMini.title = (aktiv ? "Mini-Player schließen" : "Mini-Player öffnen") + (ki ? " · Originalbild" : "");
   knopfMini.setAttribute("aria-pressed", String(aktiv));
 }
 
@@ -1995,7 +1773,6 @@ async function miniAutomatisch() {
 }
 
 function spielenUmschalten() {
-  if (ueber?.sichtbar) { ueberUebergeben(); return; }
   // Nach dem gemeinsamen Folgenwechsel ist die Quelle nur vorbereitet. Ein
   // eigener Tastendruck darf nicht einen Teilnehmer vor allen anderen starten.
   if (rundeWarten) {
@@ -3726,9 +3503,9 @@ bild.addEventListener("click", () => {
   klickWartet = setTimeout(() => { klickWartet = 0; spielenUmschalten(); }, DOPPELKLICK_MS);
 });
 knopfMini.addEventListener("click", miniUmschalten);
-bild.addEventListener("enterpictureinpicture", () => { spulVorschauVerbergen(); bruecke.miniStatus?.(true); miniZeigen(); });
+bild.addEventListener("enterpictureinpicture", () => { spulVorschauVerbergen(); bruecke.miniStatus?.(true); miniZeigen(); upscalingZeigen(); });
 window.addEventListener("pagehide", () => { spulVorschauVerbergen(); spulVorschau.zerstoeren(); });
-bild.addEventListener("leavepictureinpicture", () => { bruecke.miniStatus?.(false); miniZeigen(); });
+bild.addEventListener("leavepictureinpicture", () => { bruecke.miniStatus?.(false); miniZeigen(); upscalingZeigen(); });
 bild.addEventListener("loadeddata", miniZeigen);
 bild.addEventListener("emptied", miniZeigen);
 miniZeigen();
@@ -3993,6 +3770,14 @@ bruecke.aufTon?.((ton) => tonAnwenden(ton));
 stufenWahl.addEventListener("change", () => {
   if (!hls) return;
   hls.currentLevel = Number(stufenWahl.value);
+  // Auch eine Änderung bei ausgeschalteter KI macht die alte Ausgabe ungültig.
+  hochrechnerNachzug = null;
+  ueberAbbauen();
+  hochrechnerAntwort = null;
+  if (hochrechnerGewuenscht()) {
+    hochrechnerWartezeit(`${hochrechnerName()} übernimmt Bildqualität`);
+    hochrechnerNachziehen();
+  }
 });
 tempoWahl.addEventListener("change", () => tempoSetzen(tempoWahl.value, true));
 hosterWahl.addEventListener("change", () => hosterWechseln(hosterWahl.value));
@@ -4167,7 +3952,7 @@ bild.addEventListener("loadedmetadata", async () => {
   // Nicht am Ende: wer eine Folge zu neunundneunzig Prozent gesehen hat, will
   // sie von vorn und nicht die letzten zehn Sekunden.
   const start = Number(auftrag?.startzeit) || 0;
-  const exakt = startUebergang.aktiv || auftrag?.startzeitExakt || auftrag?.rundenWechsel || hochrechnerStrom;
+  const exakt = startUebergang.aktiv || auftrag?.startzeitExakt || hochrechnerSoll;
   const anspringen = exakt ? start > 0 && start < bild.duration : start > 5 && start < bild.duration - 20;
   if (Number.isFinite(bild.duration) && anspringen) {
     if (!await stelleSetzen(start)) return;
@@ -4185,19 +3970,6 @@ bild.addEventListener("loadedmetadata", async () => {
     pufferZeigen(false);
     schichtenZeigen();
     rundenVorbereitungAusfuehren();
-    return;
-  }
-  // Upscaling in der Runde umgestellt (rundenUpscalingWechsel): das neue Bild
-  // steht. Nicht allein losspielen, sondern um den gemeinsamen Start bitten.
-  if (auftrag?.rundenWechsel) {
-    const weiter = auftrag.rundenWechsel.weiter === true;
-    delete auftrag.rundenWechsel;
-    if (upscalingWartetAuf.endsWith("Runde wartet")) hochrechnerWartezeit("");
-    upscalingZeigen();
-    pufferZeigen(false);
-    schichtenZeigen();
-    hochrechnerHinweis(`Runde: neues Bild steht bei ${Math.round(Number(bild.currentTime) || 0)} s${weiter && inRunde ? ", bitte um Start" : ""}`);
-    if (weiter && inRunde) startAnfordern();
     return;
   }
   // Eine vorgeladene Folge steht und wartet. Das Bild ist da, die Leiste zeigt
@@ -4514,6 +4286,11 @@ function hlsAnkerErzeugen(instanz) {
  */
 function starten(neuerAuftrag) {
   ++quellenGeneration;
+  hochrechnerNachzug = null;
+  hochrechnerStartet = null;
+  hochrechnerSoll = false;
+  hochrechnerStrom = false;
+  originalGestartet = false;
   hochrechnerWartezeit("");
   upscalingRueckfallText = "";
   upscalingRueckfallGrund = "";
@@ -4582,6 +4359,10 @@ function starten(neuerAuftrag) {
   weiterAbbrechen();
   weiterVerworfen = false;
   hlsAnkerZuruecksetzen();
+  dashAbbruch?.abort();
+  dashAbbruch = null;
+  dash?.destroy();
+  dash = null;
 
   if (hls) {
     try {

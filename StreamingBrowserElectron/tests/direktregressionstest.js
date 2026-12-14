@@ -660,6 +660,22 @@ pruefe("Späte Doodstream-Navigation lässt Zeit für das erste Bild derselben A
   assert.equal(geschlossen, 1);
 });
 
+pruefe("DASH ohne Endung wird am MIME-Typ erkannt und als MPD weitergereicht", async () => {
+  const adresse = "https://cdn.example/manifest?sig=abc";
+  const ergebnis = await beobachtung.beobachten({ kennung: "Test",
+    oeffnen: async (_url, _referer, aufnehmen) => {
+      aufnehmen({ adresse, mime: "application/dash+xml; charset=utf-8" });
+      return { lesen: async () => ({ seite: "https://hoster.example/embed" }), schliessen() {} };
+    },
+    holen: async () => new Response("<MPD type='static' mediaPresentationDuration='PT23M'></MPD>")
+  }, "https://hoster.example/embed", "https://anbieter.example");
+  assert.equal(ergebnis.quelle.adresse, adresse);
+  assert.equal(ergebnis.quelle.typ, "dash");
+  const live = await beobachtung.playlistPruefen(async () =>
+    new Response("<MPD type='dynamic' mediaPresentationDuration='PT23M'></MPD>"), adresse, {});
+  assert.equal(live, 0);
+});
+
 pruefe("Stream-Beobachtung verwirft Werbung und nimmt die lange Folge", async () => {
   let geschlossen = 0;
   const ergebnis = await beobachtung.beobachten({ kennung: "Test",

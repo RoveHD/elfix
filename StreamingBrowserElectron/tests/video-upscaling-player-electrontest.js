@@ -19,7 +19,7 @@ if (process.env.ELFIX_FSR_HARDWARE !== "1") {
 let window, recorder, server;
 const statuses = [], errors = [], requests = [], bridgeResponses = [];
 const toggles = [];
-const timeout = setTimeout(() => finish(1, new Error("Upscaling player timeout")), 40000);
+const timeout = setTimeout(() => finish(1, new Error("Upscaling player timeout")), 70000);
 function finish(code, error) {
   clearTimeout(timeout);
   if (error) console.error(error);
@@ -40,6 +40,18 @@ app.whenReady().then(async () => {
   const bytes = await require("./komfort-video")(recorder, path.join(profile, "fixture.webm"), { durationMs: 8000 });
   recorder.destroy(); recorder = null;
   server = http.createServer((req, res) => {
+    const pfad = new URL(req.url, "http://test/").pathname;
+    if (pfad === "/ki.m3u8") {
+      res.writeHead(200,{"Content-Type":"application/vnd.apple.mpegurl"});
+      res.end('#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-MAP:URI="init-0.m4s"\n'
+        + Array.from({length:4},(_,i)=>'#EXTINF:1,\nchunk-0-'+String(i+1).padStart(5,'0')+'.m4s\n').join('')+'#EXT-X-ENDLIST\n');
+      return;
+    }
+    if (/^\/(?:init-0|chunk-0-\d{5})\.m4s$/.test(pfad)) {
+      res.writeHead(200,{"Content-Type":"video/mp4"});
+      res.end(fs.readFileSync(path.join(__dirname,"fixtures/dash-clear",pfad.slice(1))));
+      return;
+    }
     requests.push({ cookie: req.headers.cookie, range: req.headers.range, origin: req.headers.origin });
     const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || "");
     const from = range ? Number(range[1]) : 0;
@@ -72,12 +84,17 @@ app.whenReady().then(async () => {
       verarbeitungFps: 34.2 };
   });
   const hochrechnerAnfragen = [];
+  let kiAntwort = null;
+  const rundenAktionen = [];
+  ipcMain.on("spieler:aktion", (_event, ...werte) => rundenAktionen.push(werte));
   ipcMain.handle("spieler:hochrechner-vorrat", () => ({ bereit: false }));
   ipcMain.handle("spieler:hochrechner-quelle", (_event, id, ziel) => {
     hochrechnerAnfragen.push({ id, ab: ziel.ab });
-    return new Promise(() => {});
+    return kiAntwort || new Promise(() => {});
   });
-  ipcMain.handle("spieler:upscaling-setzen", (event, id, an, aufloesung, methode = "fsr1") => {
+  let aktuelleMethode = "fsr1";
+  ipcMain.handle("spieler:upscaling-setzen", (event, id, an, aufloesung, methode = aktuelleMethode) => {
+    aktuelleMethode = methode;
     assert.equal(id, 41); assert.equal(typeof an, "boolean");
     assert.ok([1440, 2160, "auto"].includes(aufloesung)); toggles.push([an, aufloesung]);
     event.sender.send("spieler:upscaling", an, methode, aufloesung, methode);
@@ -89,7 +106,9 @@ app.whenReady().then(async () => {
     autoplayPolicy: "no-user-gesture-required"
   } });
   await window.loadFile(path.join(__dirname, "../src/renderer/spieler.html"));
-  const js = code => window.webContents.executeJavaScript(code);
+  const js = code => window.webContents.executeJavaScript(code).catch(error => {
+    throw new Error(`Renderer-Code ${String(code).slice(0, 130)}: ${error.message}`);
+  });
   await until(() => js("bild.videoWidth===160 && !bild.paused"));
   await js("bild.loop=true");
   assert.equal(await js("document.querySelector('#upscalingKnopf').getAttribute('aria-pressed')"), "false");
@@ -212,38 +231,113 @@ app.whenReady().then(async () => {
   await js("hochrechnerSoll=false; hochrechnerFortschrittZeigen(null)");
   assert.equal(await js("hochrechnerFortschrittFeld.hidden"), true);
   assert.equal(await js("hochrechnerFortschrittFeld.title"), "");
-  await js("bild.play()");
+  // Ein echter zweiter Decoder nimmt die KI-Ausgabe auf. Die ursprüngliche
+  // Quelle hält ihre Identität, ihre Medienpuffer und die Audio-Zeitachse.
+  await js("bild.pause(); bild.currentTime=2");
+  await until(() => js("!bild.seeking && Math.abs(bild.currentTime-2)<0.05"));
+  kiAntwort = { ok: true, adresse: url, typ: "datei", quelle: {breite:160, hoehe:90}, ziel: {breite:2560, hoehe:1440} };
+  const master = await js(`(() => {
+    window.originalEvents=[];window.originalVideo=bild;
+    for (const art of ['emptied','loadstart','seeking','pause','play']) bild.addEventListener(art,()=>originalEvents.push(art));
+    return {quelle:bild.currentSrc,bufferEnd:bild.buffered.end(bild.buffered.length-1)};
+  })()`);
+  await js("inRunde=true; auftrag.runde=true");
   assert.equal(await js(`(() => {
     upscalingMethodeWahl.auf();
     const zeilen = [...upscalingMethodeWahl.menue.querySelectorAll('button .wahlHinweis')];
     zeilen.find(k => k.previousElementSibling.textContent === 'Real-ESRGAN').closest('button').click();
     return zeilen.length;
   })()`), 6, "Each method includes a use case and GPU cost in the menu");
-  await until(() => js("!upscalingSchaltet && upscalingMethodeWahl.value==='realesrgan'"));
-  // The actual handover creates its new playback order by copying the old one.
-  await js(`hlsStarten = adresse => { bild.src = adresse; };
-    starten({...auftrag, hochrechnerFertig:{ok:true, adresse:auftrag.adresse,
-      quelle:{breite:160, hoehe:90}, ziel:{breite:2560, hoehe:1440}}});`);
-  await until(() => js("hochrechnerStrom && !bild.paused && bild.readyState>=2"));
-  await until(() => js("hochrechnerUhr.hidden && warteTimer === null"));
+  await until(() => js("!upscalingSchaltet && hochrechnerStrom && ueber?.sichtbar"));
+  assert.deepEqual(await js(`[bild===originalVideo,bild.currentSrc,bild.currentTime,bild.paused,bild.muted,ueber.video.muted,originalEvents]`),
+    [true,master.quelle,2,true,false,true,[]], "KI activation preserves the paused original decoder, its audio and position in a Watchparty");
   assert.deepEqual(await js(`[upscalingMethodeWahl.text.textContent, upscalingHinweis.textContent]`),
-    ["Real-ESRGAN", "Real-ESRGAN · 160 × 90 → 2560 × 1440"],
-    "The selected method stays selected after the stream handover");
+    ["Real-ESRGAN", "Real-ESRGAN · 160 × 90 → 2560 × 1440"]);
+  const anfragen = hochrechnerAnfragen.length;
+  await js("window.originalKI=ueber.video; ueber.video.loop=true");
+  for (let i=0;i<3;i++) {
+    await js("upscalingKnopf.click()");
+    await until(() => js("!upscalingSchaltet && !auftrag.videoUpscaling && !ueber.sichtbar"));
+    assert.equal(await js("ueber.video===originalKI && bild.currentTime===2 && bild.paused"),true,"Off preserves both paused decoders");
+    await js("upscalingKnopf.click()");
+    await until(() => js("!upscalingSchaltet && auftrag.videoUpscaling && ueber.sichtbar"));
+  }
+  assert.equal(hochrechnerAnfragen.length,anfragen,"Repeated an/aus needs no new KI request");
+  assert.deepEqual(await js("originalEvents"),[],"An/aus emits no source load, seek, play or pause event");
+  assert.deepEqual(rundenAktionen,[],"An/aus sends no pause, play, seek or room preparation");
+  assert.ok(await js("bild.buffered.end(bild.buffered.length-1)")>=master.bufferEnd,"Original media buffer remains intact");
+  await js("bild.currentTime=4");
+  await until(() => js("!bild.seeking && !ueber.video.seeking && Math.abs(ueber.video.currentTime-4)<0.12 && ueber.sichtbar"));
+  assert.equal(await js("bild.paused && ueber.video.paused"),true,"Seeking keeps both paused and aligns the KI image");
+  await js("bild.play()");
+  await until(() => js("!bild.paused && !ueber.video.paused && ueber.sichtbar"));
+  rundenAktionen.length=0;
+  await js("originalEvents=[]");
+  await js("upscalingKnopf.click()");
+  await until(() => js("!upscalingSchaltet && !ueber.sichtbar"));
+  await js("upscalingKnopf.click()");
+  await until(() => js("!upscalingSchaltet && ueber?.sichtbar"));
+  assert.equal(await js("!bild.paused && bild.currentTime>4 && bild.currentSrc===originalVideo.currentSrc"),true,
+    "An/aus during playback keeps the original audio clock running");
+  assert.deepEqual(await js("originalEvents"),[],"Playing an/aus causes no source reload or timing interruption");
+  assert.deepEqual(rundenAktionen,[],"Playing an/aus never remotely controls the Watchparty");
   const vorher = hochrechnerAnfragen.length;
-  await js(`(() => {
-    const video = document.createElement('video');
-    video.currentTime = 37;
-    ueber = { video, huelle: document.createElement('div'), sichtbar: true, bildStumm: false };
-    upscalingMethodeWahl.auf();
+  kiAntwort = null;
+  await js("bild.pause(); bild.currentTime=3");
+  await until(() => js("!bild.seeking && Math.abs(bild.currentTime-3)<0.05"));
+  rundenAktionen.length=0;
+  await js(`upscalingMethodeWahl.auf();
     [...upscalingMethodeWahl.menue.querySelectorAll('.wahlSpalte > span:first-child')]
-      .find(k=>k.textContent==='AnimeJaNai').closest('button').click();
-  })()`);
+      .find(k=>k.textContent==='AnimeJaNai').closest('button').click();`);
   await until(() => hochrechnerAnfragen.length > vorher);
   await until(() => js("!upscalingSchaltet"));
-  assert.deepEqual(hochrechnerAnfragen.slice(vorher), [{ id: 41, ab: 37 }],
-    "Changing the method during a handover submits one request at the visible time");
-  assert.equal(await js("upscalingMethodeWahl.value==='animejanai' && !ueber"), true);
-  await until(() => js("!hochrechnerUhr.hidden && hochrechnerUhr.offsetHeight > 0 && /AnimeJaNai wird vorbereitet · seit 0:0[1-9]/.test(hochrechnerUhr.textContent)"));
+  assert.deepEqual(hochrechnerAnfragen.slice(vorher), [{ id: 41, ab: 3 }],
+    "A deliberate method change submits one request at the original playback position");
+  assert.equal(await js("upscalingMethodeWahl.value==='animejanai' && !ueber && bild.paused && bild.currentTime===3"),true);
+  await until(() => js("!hochrechnerUhr.hidden && /AnimeJaNai wird vorbereitet/.test(hochrechnerUhr.textContent)"));
+  assert.deepEqual(rundenAktionen,[],"Manual model change also leaves the Watchparty untouched");
+  kiAntwort = { ok: true, adresse: url, typ: "datei", quelle: {breite:160, hoehe:90}, ziel: {breite:2560, hoehe:1440} };
+  await js(`originalEvents=[]; starten({...auftrag, videoUpscaling:true, videoUpscalingMethod:'animejanai',
+    videoUpscalingMethodWahl:'animejanai', startzeit:3, startzeitExakt:true,vorladen:true});`);
+  await until(() => js("standBereit && hochrechnerStrom && ueber?.sichtbar"));
+  assert.deepEqual(await js("[bild.currentTime,bild.paused,bild.currentSrc,ueber.video.muted]"),[3,true,url,true],
+    "An initial KI order prepares the requested paused frame with original audio");
+  assert.equal(await js("originalEvents.filter(x=>x==='loadstart').length"),1,
+    "Initial KI startup loads the original exactly once");
+  kiAntwort = { ok: false, grund: "Testdecoder nicht verfügbar" };
+  await js(`originalEvents=[]; starten({...auftrag,videoUpscaling:true,videoUpscalingMethod:'realesrgan',
+    videoUpscalingMethodWahl:'realesrgan',startzeit:2,startzeitExakt:true,vorladen:true});`);
+  await until(() => js("standBereit && auftrag.hochrechnerAbgelehnt"));
+  assert.deepEqual(await js("[bild.currentTime,bild.paused,fehlerKasten.hidden,bild.videoWidth]"),[2,true,true,160],
+    "A KI initialization error leaves the supported original playable at the requested frame");
+  assert.match(await js("upscalingHinweis.textContent"),/Testdecoder nicht verfügbar/);
+  assert.equal(await js("originalEvents.filter(x=>x==='loadstart').length"),1,
+    "A KI failure does not retry or reload the original");
+  const vorLeererQuelle=hochrechnerAnfragen.length;
+  await js("starten({id:41,laden:true,videoUpscaling:true,videoUpscalingMethod:'animejanai'})");
+  await new Promise(resolve=>setTimeout(resolve,80));
+  assert.equal(hochrechnerAnfragen.length,vorLeererQuelle,"A missing source never starts a KI session");
+  // Echter fMP4-HLS-Demuxer für beide Decoder, auch nach der 20-s-Ruhefrist.
+  const hlsUrl=url.replace('/video.webm','/ki.m3u8');
+  kiAntwort={ok:true,adresse:hlsUrl,quelle:{breite:128,hoehe:72},ziel:{breite:256,hoehe:144}};
+  await js(`starten({id:41,adresse:${JSON.stringify(hlsUrl)},typ:'hls',startzeit:1,startzeitExakt:true,vorladen:true,
+    videoUpscaling:true,videoUpscalingMethod:'animejanai',videoUpscalingMethodWahl:'animejanai',hosterliste:[]})`);
+  await until(() => js("standBereit && hochrechnerStrom && ueber?.sichtbar && bild.videoWidth===128"));
+  const hlsAnfragen=hochrechnerAnfragen.length;
+  await js("window.altesHls=hls;window.altesKiHls=ueber.hls;originalEvents=[];upscalingKnopf.click()");
+  await until(() => js("!upscalingSchaltet && !auftrag.videoUpscaling && ueber.hls===altesKiHls"));
+  await new Promise(resolve=>setTimeout(resolve,21000));
+  await js("upscalingKnopf.click()");
+  await until(() => js("!upscalingSchaltet && ueber?.sichtbar"));
+  assert.equal(hochrechnerAnfragen.length,hlsAnfragen,"HLS an/aus after21s reuses the same KI request");
+  assert.deepEqual(await js("[hls===altesHls,ueber.hls===altesKiHls,bild.currentTime,bild.paused,originalEvents]"),
+    [true,true,1,true,[]],"Original and KI HLS MediaSource survive a pause longer than the encoder idle deadline");
+  await js("bild.currentTime=2");
+  await until(() => js("!bild.seeking && !ueber.video.seeking && Math.abs(ueber.video.currentTime-2)<0.12 && ueber.sichtbar"));
+  await js("upscalingKnopf.click()");
+  await until(() => js("!upscalingSchaltet && !auftrag.videoUpscaling"));
+  await js(`stufenSetzen([{width:128,height:72},{width:256,height:144}]);stufenWahl.waehlen('0');`);
+  assert.equal(await js("ueber===null"),true,"A deliberate quality change while KI is off invalidates its old output");
   console.log("OK Upscaling player: real button/keyboard, auto/1440p/4K selection incl. monitor change, CORS/cookies, no pause/reload, fixed actual resolution, paused resize and narrow layout");
   finish(0);
 }).catch(error => finish(1, error));

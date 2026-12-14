@@ -42,6 +42,9 @@ const master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=640x480\n
   + "#EXT-X-STREAM-INF:BANDWIDTH=4000000,RESOLUTION=1440x1080\nh.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=960x720\nn.m3u8\n";
 const v = r.besteVariante(master, "https://cdn.example/x/master.m3u8?t=1");
 pruefe("Beste Variante ist die groesste", v.adresse === "https://cdn.example/x/h.m3u8" && v.hoehe === 1080);
+const gewaehlt = r.besteVariante(master, "https://cdn.example/x/master.m3u8", "Deutsch", { breite: 640, hoehe: 480 });
+pruefe("Eine manuell gewählte HLS-Auflösung bleibt Eingang aller Modelle",
+  gewaehlt.adresse === "https://cdn.example/x/l.m3u8" && gewaehlt.hoehe === 480);
 const split = `#EXTM3U
 #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="ton",NAME="English",LANGUAGE="en",DEFAULT=YES,URI="en/playlist.m3u8"
 #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="ton",NAME="Deutsch",LANGUAGE="de-DE",URI="de/playlist.m3u8"
@@ -192,6 +195,13 @@ pruefe("Direktdatei behält Referer und Sprung ohne Optionen des HLS-Demuxers",
   !dateiAbruf.includes("-http_persistent") && !dateiAbruf.includes("-seg_max_retry")
   && dateiAbruf.join(" ").includes("Referer: https://playmogo.com/") && dateiAbruf.includes("40")
   && kette.holen.includes("-seg_max_retry"));
+const proxyAbruf = r.ajiArgumente({ quelle: "http://127.0.0.1/stream.mpd", datei: true, proxied: true,
+  referer: "https://hoster.example/", rohr: "R", ordner: "o", ajiOrdner: "a" }).holen;
+const shaderDateiAbruf = r.ffmpegArgumente({ quelle: "http://127.0.0.1/stream.webm", datei: true, proxied: true,
+  agent: "Test", ziel: { breite: 1920, hoehe: 1080 }, ordner: "o", shaderDatei: "a" });
+pruefe("FFmpeg und KI-Kette nutzen denselben authentifizierten Eingang ohne fremde HTTP-Header",
+  !proxyAbruf.includes("-headers") && !shaderDateiAbruf.includes("-headers")
+  && !shaderDateiAbruf.includes("-seg_max_retry") && shaderDateiAbruf.includes("0:a:0?"));
 const gesprungen = kette.holen.indexOf("-ss");
 pruefe("Kette holt genau ab Stueck 50 mit den Hoster-Sicherungen", kette.holen[gesprungen + 1] === "200"
   && gesprungen < kette.holen.indexOf("-i") && kette.holen.includes("-rw_timeout")
@@ -262,38 +272,38 @@ pruefe("Player: Hochrechner-Strom ohne Anker ab der Stelle, Fehler ohne automati
   && spielerSkript.includes("hochrechnerProblem(daten.details || daten.type);")
   && !spielerSkript.includes("auftrag.videoUpscalingMethod = ersatz;"));
 // Aus/An mitten in der Folge (8.12.2026 gemessen: zwei Sitzungen, 25 s bis zum Bild).
-pruefe("Player: ein Hochrechner-Start je Umschalten, ab der aktuellen Stelle, Linien auf der eigenen Karte",
-  spielerSkript.includes("willStrom !== hochrechnerSoll") && spielerSkript.includes("{ breite: Math.round(hoehe * 16 / 9), hoehe, ab }")
+pruefe("Player: KI-Anfrage an aktueller Quellposition, Linien im eigenen Overlay",
+  spielerSkript.includes("hochrechnerFragen(jetzt)") && spielerSkript.includes("hoehe, ab, ...(variante ? { variante } : {})")
   && spielerSkript.includes("hochrechnerFragen(Number(auftrag.startzeit) || 0)")
-  && spielerSkript.includes("linienFilter?.setzeAktiv(antwort.linien === true)")
-  && main.includes("const ab = Number.isFinite(Number(bild.ab))") && main.includes("stufe: plan?.stufe ?? settings.hochrechner?.stufe, linien: false"));
+  && spielerSkript.includes('window.ElfixSpielerFsr.erstellen({ video, canvas: leinwand, verfahren: "linien" })')
+  && main.includes("const ab = Number.isFinite(Number(bild.ab))"));
 // Nahtlos (9.12.2026): vorher 10-15 s Standbild beim Start, 5 s Ladekreis beim Aus.
 // Gemessen danach: erstes Bild 4,4 s, Wechsel ohne Stand, Sprung oder Ladekreis.
 // Seit 10.12.2026 wartet der Start auf AnimeJaNai (Wunsch des Nutzers); das
 // Ueberbild bleibt fuer das Umschalten mitten in der Folge.
-pruefe("Player: Start wartet auf AnimeJaNai, Umschalten mitten in der Folge per Ueberbild",
-  !/originalMitAnime4k\(\);\s*hochrechnerNachziehen\(\);/.test(spielerSkript)
-  && spielerSkript.includes("function ueberVorbereiten(adresse, ab, linien)") && spielerSkript.includes("function ueberEinblendenBei(ziel)")
-  && spielerSkript.includes("starten({ ...neuerAuftrag, startzeit: ziel, vorladen: true, uebergang: true, gelaufenBisher: gelaufen })")
-  && spielerSkript.includes("hochrechnerFragen(Number(auftrag.startzeit) || 0)"));
+pruefe("Player: KI-Start behält Originaldecoder und nimmt nur stummes Overlay dazu",
+  spielerSkript.includes("function ueberVorbereiten(adresse, ab, linien, typ =")
+  && spielerSkript.includes("quelleOriginalStarten();\n  hochrechnerSoll = true;")
+  && spielerSkript.includes("v.muted = true;") && !spielerSkript.includes("function ueberUmschalten("));
 // 9.12.2026 nachmittags: "ruckelt, Szenen werden geskippt" - im Protokoll vier
 // Sitzungen in zwei Sekunden; und der Wechsel zeigte erst AnimeJaNai ohne, dann
 // mit Linien. Gemessen danach: eine Sitzung, auch mit 12 s langsamerem Hochrechner.
-pruefe("Uebergang: ueberblendet, Linien schon auf dem Ueberbild, rueckt in derselben Sitzung nach",
-  spielerSkript.includes("huelle.style.transition = `opacity ${UEBERGANG_BLENDE_MS}ms ease`;")
-  && spielerSkript.includes('window.ElfixSpielerFsr.erstellen({ video, canvas: leinwand, verfahren: "linien" })')
-  && spielerSkript.includes("const neu = gepuffert ? nah : Math.ceil((t + 3) / 4) * 4 + 0.3;")
-  && spielerSkript.includes("const warten = letzterNachzug + UEBERGANG_NEU_FRIST_MS - Date.now();")
-  && main.includes('ipcMain.on("spieler:hinweis"'));
+pruefe("Overlay: KI folgt Quelluhr, Seeking versteckt veraltete Szene ohne neue Sitzung",
+  spielerSkript.includes('const abstand = t - (Number(v.currentTime) || 0);')
+  && spielerSkript.includes('if (bild.paused || bild.ended) v.pause();')
+  && spielerSkript.includes('bild.addEventListener("seeking", () => {')
+  && spielerSkript.includes('ueber.video.pause();') && main.includes('ipcMain.on("spieler:hinweis"'));
 pruefe("Zielaufloesung: Auto wird vor der Wiedergabe festgelegt, ausdruecklich 4K bleibt 4K (SSAA)",
   spielerSkript.includes('const ziel = wahl === "auto" ? (auftrag?.videoUpscalingZiel ?? monitorZiel()) : wahl;')
   && spielerSkript.includes('auftrag.videoUpscalingZiel ??= (gleicherAuftrag ? alterAuftrag.videoUpscalingZiel : null) ?? monitorZiel();')
   && spielerSkript.includes('"4K SSAA"'));
-pruefe("Player: Uebergangsdaten gelten nur fuer einen Start, Ton durch die Ton-Kette, kein Ladekreis ueber dem Ueberbild",
-  spielerSkript.includes("delete auftrag.hochrechnerFertig;") && spielerSkript.includes("startUebergang = { fertig: neuerAuftrag?.hochrechnerFertig || null")
-  && spielerSkript.includes("tonKette.kontext.createMediaElementSource(video)") && spielerSkript.includes("|| Boolean(ueber?.sichtbar);")
-  && main.includes("hochrechner?.sitzungRuhen(sitzung.id)") && main.includes("}, 20000);")
-  && !main.includes("!desktopAnimeJaNai()) spielerHochrechnerBeenden()"));
+pruefe("Player: Aus behält KI-MediaSource, Originalton bleibt im Originaldecoder",
+  spielerSkript.includes("delete auftrag.hochrechnerFertig;")
+  && spielerSkript.includes("startUebergang = { fertig: neuerAuftrag?.hochrechnerFertig || null")
+  && spielerSkript.includes('ueber.hls?.startLoad(Number(bild.currentTime) || 0);')
+  && spielerSkript.includes('u.hls?.stopLoad();')
+  && !spielerSkript.includes('bild.muted = true;')
+  && main.includes("hochrechner?.sitzungRuhen(sitzung.id)"));
 // Fortschritt (9.12.2026): "0 s von 1430 s" vor dem Anspringen der Startstelle
 // wurde fuer dieselbe Folge gespeichert (28-mal im Protokoll).
 pruefe("Player: keine Standmeldung vor der Startstelle, geschaute Zeit uebersteht den Quellwechsel",
@@ -314,9 +324,9 @@ pruefe("Player: Nachgereichtes (naechste Folge, Titel) steht auch im Auftrag",
   spielerSkript.includes("if (auftrag) { auftrag.naechste = wert || null; auftrag.folgentitel = folgentitel || \"\"; }"));
 // Watchparty: beim Folgenwechsel wartet das Relay bis zu 90 s auf alle - der Vorrat
 // macht den AnimeJaNai-Teilnehmer so schnell bereit wie die anderen.
-pruefe("Runde: der Vorrat gilt auch dort, ein Quellwechsel mitten in der Runde nicht",
+pruefe("Runde: Vorrat und lokaler KI-Wechsel verwenden denselben Originaldecoder",
   spielerSkript.includes("const vorrat = bruecke.hochrechnerVorrat ? await bruecke.hochrechnerVorrat(id)")
-  && spielerSkript.includes("return !inRunde && (!Number.isFinite(dauer)"));
+  && !spielerSkript.includes("function rundenUpscalingWechsel("));
 pruefe("Fernseher ohne libplacebo: Anime4K meldet den Fehler ohne Modellwechsel",
   dienst.includes('if (this.gpu.placebo === false) {')
   && dienst.includes('throw new Error(`Anime4K braucht Vulkan-Speicher')
@@ -379,7 +389,7 @@ pruefe("Einstellung: Verfahren und Stufe ueberstehen das Speichern",
     && main.includes('if (methode !== "auto") return ["animejanai", "realesrgan", "rtx", "anime4k"].includes(methode) ? methode : "fsr1";')
     && main.includes('const SPIELER_UPSCALING_METHODEN = ["auto", "animejanai", "realesrgan", "anime4k", "fsr1", "rtx"];')
     && spielerSkript.includes('["realesrgan", "Real-ESRGAN"]')
-    && spielerSkript.includes("hochrechnerStromMethode !== upscalingVerfahren(methode)"));
+    && spielerSkript.includes("ueber.methode === auftrag.videoUpscalingMethod"));
 }
 
 /* ------------------------- "Automatisch" ueber den Hochrechner (10.12.2026) */
@@ -406,11 +416,12 @@ pruefe("Abgleich der Runde in derselben Folge verwendet die laufende Sitzung wei
   && main.indexOf("return { ...bestehend.antwort, wiederverwendet: true };") < main.indexOf("  spielerHochrechnerBeenden();\n  // Vorgerechnet")
   && main.includes("spielerHochrechner = { id: antwort.id, lauf, antwort: ergebnis, verfahren: wahl.verfahren, linien, signatur };"));
 
-pruefe("Upscaling-Wechsel in der Runde gilt sofort: Runde anhalten, neu laden, dann gemeinsamer Start (11.12.2026)",
-  !spielerSkript.includes("ab nächster Folge")
-  && /function rundenUpscalingWechsel\(name\) \{[^]*?if \(weiter\) pauseAnfordern\(\);[^]*?starten\(\{ \.\.\.auftrag, startzeit: stelle, vorladen: false, gelaufenBisher: gelaufen, rundenWechsel: \{ weiter \} \}\);/.test(spielerSkript)
-  && /if \(auftrag\?\.rundenWechsel\) \{[^]*?if \(weiter && inRunde\) startAnfordern\(\);\s*return;/.test(spielerSkript)
-  && spielerSkript.indexOf("if (auftrag?.rundenWechsel) {") < spielerSkript.indexOf("  bild.play().catch(() => {\n    // Ohne Zutun kein Ton"));
+const toggleStart = spielerSkript.indexOf("function upscalingAnwenden(");
+const toggleEnde = spielerSkript.indexOf("/**\n * Die erste HLS-Probe", toggleStart);
+const toggleCode = spielerSkript.slice(toggleStart, toggleEnde);
+pruefe("Upscaling an/aus in der Runde lädt weder Original noch Raum neu",
+  toggleStart > 0 && toggleEnde > toggleStart && !/\b(starten|pauseAnfordern|startAnfordern|stelleSetzen)\(/.test(toggleCode)
+  && toggleCode.includes("ueberVerbergen();") && toggleCode.includes("if (gleicheAusgabe) {"));
 
 const fehler = pruefungen.filter((ok) => !ok).length;
 console.log(`\n${pruefungen.length - fehler}/${pruefungen.length} bestanden`);

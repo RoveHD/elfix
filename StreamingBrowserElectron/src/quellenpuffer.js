@@ -147,6 +147,13 @@ class Quellenpuffer {
       const basis = antwort.url || adresse;
       const liste = medienlisteLesen(await antwort.text(), basis);
       if (liste.bereich) throw new Error(`Medienliste ${spur} nutzt Byte-Bereiche`);
+      if (liste.zeilen.some(zeile => /^#EXT-X-KEY:/i.test(zeile)
+        && !/(?:^|[:,])\s*METHOD=NONE(?:,|$)/i.test(zeile))) {
+        throw new Error(`Medienliste ${spur} braucht Entschlüsselung durch den Demuxer`);
+      }
+      const initDateien = new Set(liste.zeilen.filter(zeile => zeile.startsWith("#EXT-X-MAP:"))
+        .map(zeile => /URI="([^"]+)"/.exec(zeile)?.[1]).filter(Boolean).map(uri => new URL(uri, basis).href));
+      if (initDateien.size > 1) throw new Error(`Medienliste ${spur} wechselt das Init-Segment`);
       if (!liste.stuecke.length) throw new Error(`Medienliste ${spur} ohne Stuecke`);
       this.listen[spur] = { ...liste, basis };
     }
@@ -154,6 +161,20 @@ class Quellenpuffer {
   }
 
   spuren() { return Object.keys(this.listen); }
+
+  /** Bereits registrierte Originalsegmente mit dem Encoder teilen, ohne weiteren Vorlauf. */
+  segmentAntwort(adresse) {
+    if (this.beendet || typeof adresse !== "string") return null;
+    for (const [spur, liste] of Object.entries(this.listen)) {
+      const teil = adresse === liste.init ? "init" : liste.stuecke.indexOf(adresse);
+      if (teil === -1) continue;
+      if (teil !== "init") this.aufraeumen(spur, teil);
+      return this.laden(spur, teil, adresse).then(roh => new Response(roh, {
+        headers: { "content-type": this.art(spur, teil), "content-length": String(roh.length) }
+      }));
+    }
+    return null;
+  }
 
   /** Das Stueck einer Spur, in dem Sekunde `sekunden` liegt, und wann es beginnt. */
   stelle(spur, sekunden) {
@@ -317,7 +338,7 @@ class Quellenpuffer {
       if (s !== spur || teil === "init") continue;
       const k = Number(teil);
       // Hinter der Stelle (zurueckgespult bleibt etwas da) und weit voraus (nach einem Sprung) frei geben.
-      if (k < n - BEHALTEN || k > n + this.vorlauf + 2) this.speicher.delete(schluessel);
+      if ((k < n - BEHALTEN || k > n + this.vorlauf + 2) && !this.inArbeit.has(schluessel)) this.speicher.delete(schluessel);
     }
   }
 

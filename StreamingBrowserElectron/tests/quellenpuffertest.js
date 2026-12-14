@@ -21,6 +21,42 @@ const BILD = ["#EXTM3U", "#EXT-X-VERSION:6", "#EXT-X-TARGETDURATION:12", "#EXT-X
   "#EXTINF:12.000,", "seg-3-v1.m4s?t=c", "#EXTINF:6.500,", "seg-4-v1.m4s?t=d", "#EXT-X-ENDLIST"].join("\n");
 const TON = BILD.replace(/v1/g, "a1");
 
+pruefe("Verschlüsselung und wechselndes Init verlassen die rohe Pipe vor dem Start", async () => {
+  for (const zusatz of ['#EXT-X-KEY:METHOD=AES-128,URI="key"', '#EXT-X-KEY:METHOD=SAMPLE-AES,URI="key"',
+    '#EXT-X-MAP:URI="zweites-init.mp4"']) {
+    const text = BILD.replace("#EXT-X-ENDLIST", zusatz + "\n#EXT-X-ENDLIST");
+    const p = new Quellenpuffer({ abruf: async () => new Response(text), spuren: { bild: "https://cdn.example/bild.m3u8" } });
+    await assert.rejects(p.vorbereiten(), /Entschlüsselung|wechselt das Init/);
+    p.beenden();
+  }
+  const p = await new Quellenpuffer({ abruf: async () => new Response(BILD.replace("#EXT-X-ENDLIST", "#EXT-X-KEY:METHOD=NONE\n#EXT-X-ENDLIST")),
+    spuren: { bild: "https://cdn.example/bild.m3u8" } }).vorbereiten();
+  p.beenden();
+});
+
+pruefe("Original und Encoder teilen exakte Segmentadressen einschließlich laufender Abrufe", async () => {
+  const { abruf, abrufe } = falscherAbruf({ verzoegerung: 5 });
+  const p = await new Quellenpuffer({ abruf, vorlauf: 0,
+    spuren: { bild: "https://cdn.example/bild.m3u8" } }).vorbereiten();
+  try {
+    assert.equal(p.segmentAntwort("https://fremd.example/seg-1-v1.m4s?t=a"), null);
+    assert.equal(p.segmentAntwort("https://cdn.example/seg-1-v1.m4s?t=falsch"), null);
+    const adresse = "https://cdn.example/seg-1-v1.m4s?t=a";
+    const vor = abrufe.length;
+    const [original, encoder, zweitesOriginal] = await Promise.all([
+      p.segmentAntwort(adresse), p.stueck("bild", 0), p.segmentAntwort(adresse)
+    ]);
+    assert.equal(await original.text(), encoder.toString());
+    assert.equal(await zweitesOriginal.text(), encoder.toString());
+    assert.equal(original.headers.get("content-type"), "video/mp4");
+    assert.equal(abrufe.length, vor + 1);
+    const init = await p.segmentAntwort("https://cdn.example/init-v1.mp4");
+    assert.equal(await init.text(), "INHALT:init-v1.mp4");
+    assert.equal(abrufe.length, vor + 2, "kein zusätzlicher Vorlauf");
+  } finally { p.beenden(); }
+  assert.equal(p.segmentAntwort("https://cdn.example/init-v1.mp4"), null);
+});
+
 function falscherAbruf({ fehlschlaege = {}, verzoegerung = 0 } = {}) {
   const abrufe = [];
   const abruf = async (adresse, optionen = {}) => {

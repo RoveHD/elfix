@@ -27,7 +27,7 @@ OHNE_RELAY.push("empfehlungsreaktionstest");
 OHNE_RELAY.push("relayrecoverytest", "relayrecoverysockettest", "watchpartyrecoverytransporttest", "watchpartyrecoverymaintest");
 OHNE_RELAY.push("relayrecoverypersistenztest");
 OHNE_RELAY.push("ladepulstest");
-OHNE_RELAY.push("hochrechnerstarttest");
+OHNE_RELAY.push("hochrechnerstarttest", "medienzugangtest");
 OHNE_RELAY.push("bildmessungtest");
 OHNE_RELAY.push("rundenvorrattest");
 OHNE_RELAY.push("quellenpuffertest");

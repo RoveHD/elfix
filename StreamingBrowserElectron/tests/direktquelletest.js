@@ -203,6 +203,11 @@ pruefe("Ohne Quellen gibt es keine beste",
 pruefe("Der Typ haengt an der Endung, nicht am Hoster",
   typBestimmen("https://a.example/x/index.m3u8?t=1") === "hls"
   && typBestimmen("https://a.example/x/film.mp4") === "datei");
+for (const endung of ["mpd", "m4v", "mov", "webm", "mkv", "ogv"]) {
+  const url = "https://cdn.example/video." + endung + "?sig=x";
+  const fund = aufloesen('<video src="' + url + '"></video>', "https://hoster.example/");
+  pruefe("Signierte Quelle " + endung, fund.quelle?.adresse === url && fund.quelle.typ === (endung === "mpd" ? "dash" : "datei"));
+}
 pruefe("Eine Hoehe wird nur uebernommen, wenn sie eine sein kann",
   hoeheBestimmen(99999, "", "") === 0 && hoeheBestimmen(0, "1080p", "") === 1080);
 

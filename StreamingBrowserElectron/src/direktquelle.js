@@ -50,7 +50,7 @@
  */
 
 /** Adressen, die als Quelle in Frage kommen. */
-const VIDEO_ENDUNGEN = /\.(m3u8|mp4|mkv|webm)(\?|#|$)/i;
+const VIDEO_ENDUNGEN = /\.(m3u8|mpd|mp4|m4v|mkv|webm|mov|ogv|avi|mpeg|mpg|flv)(\?|#|$)/i;
 
 /**
  * Die Fuellzeichen, die VOE in seinen Block streut.
@@ -156,7 +156,7 @@ function adresseAusWert(roh, basis) {
   return gerade && /^\/\//.test(wert) ? gerade : "";
 }
 
-/** HLS oder Datei? Entschieden wird an der Endung, nicht am Hoster. */
+/** Protokoll einer direkt deklarierten Medienadresse. */
 function typBestimmen(adresse) {
   if (/\.m3u8(\?|#|$)/i.test(adresse)) return "hls";
   if (/\.mpd(\?|#|$)/i.test(adresse)) return "dash";
@@ -176,7 +176,7 @@ function hoeheBestimmen(angabe, beschriftung, adresse) {
   if (Number.isFinite(zahl) && zahl >= 100 && zahl <= 4320) return Math.round(zahl);
   const ausText = /(\d{3,4})\s*p/i.exec(String(beschriftung || ""));
   if (ausText) return Number(ausText[1]);
-  const ausAdresse = /(?:^|[^\d])(\d{3,4})p?\.(?:mp4|mkv|webm|m3u8)/i.exec(String(adresse || ""));
+  const ausAdresse = /(?:^|[^\d])(\d{3,4})p?\.(?:mp4|m4v|mkv|webm|mov|ogv|avi|mpeg|mpg|flv|m3u8|mpd)/i.exec(String(adresse || ""));
   if (ausAdresse) {
     const wert = Number(ausAdresse[1]);
     if (wert >= 100 && wert <= 4320) return wert;
@@ -364,7 +364,7 @@ function ausStreamtape(html, basis) {
  */
 function ausRohtext(html, basis) {
   const text = String(html || "");
-  const muster = /https?:\\?\/\\?\/[^\s"'<>\\]+\.(?:m3u8|mp4)(?:\?[^\s"'<>\\]*)?/gi;
+  const muster = /https?:\\?\/\\?\/[^\s"'<>\\]+\.(?:m3u8|mpd|mp4|m4v|mkv|webm|mov|ogv|avi|mpeg|mpg|flv)(?=[?#\s"'<>\\]|$)(?:\?[^\s"'<>\\]*)?/gi;
   const gefunden = [];
   const gesehen = new Set();
   let treffer = muster.exec(text);

@@ -237,11 +237,46 @@ function pruefe(name, bedingung, detail) {
         direkt.hoster === "Doodstream" && direkt.dauer === 1430 && direkt.ziel.hoehe === 1440
         && direktSitzung.ffmpegQuelle === datei.adresse && !direktSitzung.puffer);
       h.sitzungBeenden(direkt.id);
+      const alteBildrate = h.bildrateHolen;
+      let probes = 0, proxyGeschlossen = 0;
+      h.bildrateHolen = async quelle => {
+        probes++;
+        assert.equal(quelle.adresse, "http://127.0.0.1:12345/video.mpd");
+        Object.assign(quelle, { dauer: 91.25, breite: 854, hoehe: 480 });
+        return 24;
+      };
+      const dash = await h.sitzungAnlegen({ url: "https://anbieter.example/abgelaufen", fassung: "Deutsch",
+        playerDatei: { adresse: "http://127.0.0.1:12345/video.mpd", proxied: true,
+          beenden() { proxyGeschlossen++; } },
+        wahl: { verfahren: "animejanai", automatisch: true, linien: false } });
+      pruefe("Generischer VOD-Eingang ermittelt fehlende Daten vor der einmaligen Profilwahl",
+        dash.dauer === 91.25 && dash.quelle.hoehe === 480 && probes === 1
+        && !h.sitzungen.get(dash.id).puffer);
+      h.sitzungBeenden(dash.id);
+      h.sitzungBeenden(dash.id);
+      pruefe("Das Ende der Wiedergabe schließt den Medienproxy genau einmal", proxyGeschlossen === 1);
+      h.bildrateHolen = async () => 0;
+      await assert.rejects(h.sitzungAnlegen({ url: folge,
+        playerDatei: { adresse: "https://cdn.example/live.mpd" },
+        wahl: { verfahren: "animejanai", stufe: "performance", linien: false } }), /Videolaufzeit ist unbekannt/);
+      pruefe("Live ohne feste Laufzeit erzeugt keine erfundene VOD-Zeitachse", h.sitzungen.size === 0);
+      h.bildrateHolen = alteBildrate;
+      let sessionAbrufe = 0;
+      const originalAbruf = h.abruf;
+      quellen.set(master, "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2200000,RESOLUTION=1280x720\n720p.m3u8\n");
+      const lokalenZugaenge = [];
       const lokal = await h.sitzungAnlegen({ url: "https://anbieter.example/abgelaufen", fassung: "Deutsch",
-        playerHls: { adresse: master, referer: "https://quelle.example/", hoster: "Vidmoly" },
+        playerHls: { adresse: master, referer: "https://quelle.example/", hoster: "Vidmoly",
+          abruf: async (...args) => { sessionAbrufe++; return originalAbruf(...args); },
+          zugang: async adresse => {
+            lokalenZugaenge.push(adresse);
+            return { adresse: "http://127.0.0.1:12345/quelle.m3u8", beenden() { proxyGeschlossen++; } };
+          } },
         wahl: { verfahren: "animejanai", stufe: "balanced" } });
       pruefe("Desktop übernimmt die gewählte HLS-Quelle ohne erneuten Aufruf des Anbieters",
         lokal.hoster === "Vidmoly" && lokal.sprache === "Deutsch");
+      pruefe("HLS-Varianten und Segmente verwenden dieselbe autorisierte Browsersitzung",
+        sessionAbrufe >= 3 && lokalenZugaenge.length === 1 && lokalenZugaenge[0] === medien);
       const aktiv = h.sitzungen.get(lokal.id);
       let gestoppt = false;
       aktiv.lauf.prozess = { kill() { gestoppt = true; } };
@@ -251,6 +286,7 @@ function pruefe(name, bedingung, detail) {
       pruefe("Upscaling aus stoppt nur den Encoder und lässt die lokale Playlist erreichbar",
         gestoppt && aktiv.lauf === null && original.startsWith(basis + "/quelle/") && (await (await fetch(original)).text()).includes("#EXTINF"));
       h.sitzungBeenden(lokal.id);
+      pruefe("HLS-Freigabe beendet auch den Zugang für FFmpeg", proxyGeschlossen === 2);
       pruefe("Nach dem Quellenwechsel ist die Original-Playlist nicht mehr erreichbar", (await fetch(original)).status === 404);
       const auto = { wahl: { verfahren: "animejanai", automatisch: true, stufe: "performance", linien: false } };
       quellen.set(master, "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1100000,RESOLUTION=720x546\n480p.m3u8\n");
@@ -290,13 +326,15 @@ function pruefe(name, bedingung, detail) {
     const datei = path.join(__dirname, "../src/hochrechner-dienst.js");
     const moduleRequire = require("node:module").createRequire(datei);
     const prozesse = [];
+    const probeArgumente = [];
     const modul = { exports: {} };
     const c = vm.createContext({ module: modul, exports: modul.exports, process, console, Buffer, URL, fetch,
       setTimeout, clearTimeout, setInterval, clearInterval,
       require(name) {
         if (name !== "node:child_process") return moduleRequire(name);
         return { ...moduleRequire(name), execFile(_exe, _args, _optionen, fertig) {
-          fertig(null, '{"streams":[{"avg_frame_rate":"24000/1001","width":720,"height":546}]}', "TLS: Failed to send close message");
+          probeArgumente.push(_args);
+          fertig(null, '{"streams":[{"avg_frame_rate":"24000/1001","codec_name":"h264","width":720,"height":546}],"format":{"duration":"91.25","format_name":"mov,mp4"}}', "TLS: Failed to send close message");
         }, spawn(exe, args) {
           const prozess = new EventEmitter();
           prozess.stdout = new EventEmitter();
@@ -319,6 +357,14 @@ function pruefe(name, bedingung, detail) {
       Math.abs(await h.bildrateHolen(sitzung.quelle, 0) - 24000 / 1001) < 0.001);
     pruefe("Eine Medienliste ohne Größenangabe bekommt die tatsächliche Videoauflösung",
       sitzung.quelle.breite === 720 && sitzung.quelle.hoehe === 546);
+    pruefe("Die Probe ermittelt auch die Containerlaufzeit für unbekannte Direktquellen",
+      sitzung.quelle.dauer === 91.25 && sitzung.quelle.format === "mov,mp4");
+    await h.bildrateHolen(sitzung.quelle, 0);
+    pruefe("Derselbe Eingang wird vor dem Start nur einmal untersucht", probeArgumente.length === 1);
+    const proxyQuelle = { adresse: "http://127.0.0.1:12345/video", proxied: true, referer: "https://hoster.example/" };
+    await h.bildrateHolen(proxyQuelle, 0);
+    pruefe("ffprobe liest den autorisierten lokalen Medienproxy ohne Hosterheader",
+      !probeArgumente[1].includes("-headers") && probeArgumente[1].at(-1) === proxyQuelle.adresse);
     h.laufStarten(sitzung, 12);
     const erster = prozesse[0];
     pruefe("4a. Ein Seek verwendet dieselbe GPU und das gespeicherte Programm",

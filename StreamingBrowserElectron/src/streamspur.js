@@ -56,7 +56,7 @@ const NEBENSACHE = /(preview|vorschau|trailer|sample|thumb|sprite|storyboard|pre
 const PLAYLIST = /\.(m3u8|mpd)(\?|#|$)/i;
 
 /** Eine Datei, die man am Stueck spielen kann. */
-const DATEI = /\.(mp4|webm|mkv|mov)(\?|#|$)/i;
+const DATEI = /\.(mp4|m4v|webm|mkv|mov|ogv|avi|mpeg|mpg|flv)(\?|#|$)/i;
 
 /* ------------------------------------------------------------------ Einordnen */
 
@@ -66,10 +66,10 @@ const DATEI = /\.(mp4|webm|mkv|mov)(\?|#|$)/i;
  * "stueck" ist die wichtigste der vier Antworten: sie schliesst die Adresse als
  * Ergebnis aus und macht sie gleichzeitig zum Beleg fuer ihre Playlist.
  */
-function art(adresse) {
+function art(adresse, mime = "") {
   const wert = String(adresse || "");
   if (!wert) return "nichts";
-  if (PLAYLIST.test(wert)) return "playlist";
+  if (PLAYLIST.test(wert) || /^(?:application\/(?:dash\+xml|(?:vnd\.apple\.|x-)?mpegurl)|audio\/x-mpegurl)(?:;|$)/i.test(mime)) return "playlist";
   if (STUECK.test(wert) || STUECKNAME.test(wert)) return "stueck";
   if (DATEI.test(wert)) return "datei";
   return "nichts";
@@ -114,7 +114,7 @@ function aufnehmen(liste, eintrag) {
   }
   return [...bestand, {
     adresse,
-    art: art(adresse),
+    art: art(adresse, eintrag.mime),
     treffer: 1,
     vonWerbung: Boolean(eintrag?.vonWerbung),
     rahmen: String(eintrag?.rahmen || ""),

@@ -15,6 +15,7 @@ async function beobachten(umgebung, adresse, referer, signal) {
   let ansicht = null;
   let beobachtungen = [];
   const geprueft = new Map();
+  const protokolle = new Map();
   let bestaetigungen = 0;
   let medienStart = false;
   let playerGeladen = false;
@@ -79,13 +80,14 @@ async function beobachten(umgebung, adresse, referer, signal) {
         const origin = new URL(seite).origin;
         const kopfzeilen = { referer: `${origin}/`, origin, "user-agent": umgebung.kennung };
         const kandidaten = beobachtungen.filter((eintrag) =>
-          !eintrag.vonWerbung && eintrag.art === "playlist" && /\.m3u8(?:[?#]|$)/i.test(eintrag.adresse));
+          !eintrag.vonWerbung && eintrag.art === "playlist");
         for (const kandidat of kandidaten.slice(0, 12)) {
           if (arbeitsSignal.aborted) break;
           if (!geprueft.has(kandidat.adresse)) {
             try {
               geprueft.set(kandidat.adresse,
-                await playlistPruefen(umgebung.holen, kandidat.adresse, kopfzeilen, arbeitsSignal));
+                await playlistPruefen(umgebung.holen, kandidat.adresse, kopfzeilen, arbeitsSignal,
+                  typ => protokolle.set(kandidat.adresse, typ)));
             } catch (fehler) {
               if (!fehler?.challenge) { geprueft.set(kandidat.adresse, 0); continue; }
               if (bestaetigungen >= 1) return { ...fehlschlag, grund: "Bestätigung weiterhin erforderlich" };
@@ -119,7 +121,9 @@ async function beobachten(umgebung, adresse, referer, signal) {
         });
         if (wahl.quelle && !arbeitsSignal.aborted) return {
           ok: true,
-          quelle: { adresse: wahl.quelle, typ: wahl.art === "playlist" ? "hls" : "datei", hoehe: 0 },
+          quelle: { adresse: wahl.quelle, typ: protokolle.get(wahl.quelle) || "datei",
+            ...(datei && wahl.quelle === lage.currentSrc ? { dauer: laenge, breite: Number(lage.breite) || 0,
+              hoehe: Number(lage.hoehe) || 0 } : { hoehe: 0 }) },
           kopfzeilen,
           stationen: [adresse],
           seite
@@ -143,7 +147,7 @@ async function beobachten(umgebung, adresse, referer, signal) {
   }
 }
 
-async function playlistPruefen(holen, adresse, kopfzeilen, signal) {
+async function playlistPruefen(holen, adresse, kopfzeilen, signal, protokoll) {
   const koepfe = { Referer: kopfzeilen.referer, Origin: kopfzeilen.origin, "User-Agent": kopfzeilen["user-agent"] };
   const lesen = async (url) => {
     const antwort = await holen(url, { headers: koepfe,
@@ -174,7 +178,9 @@ async function playlistPruefen(holen, adresse, kopfzeilen, signal) {
     const stufe = manifest.besteStufe(gelesen.stufen);
     gelesen = stufe ? await lesen(stufe.adresse) : null;
   }
-  return gelesen?.art === "media" && !gelesen.live ? gelesen.laufzeit : 0;
+  if (!gelesen || gelesen.live || !["media", "dash"].includes(gelesen.art)) return 0;
+  protokoll?.(gelesen.art === "dash" ? "dash" : "hls");
+  return gelesen.laufzeit;
 }
 
 module.exports = { beobachten, playlistPruefen };

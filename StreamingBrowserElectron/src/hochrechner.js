@@ -118,10 +118,11 @@ function attribute(zeile) {
 }
 
 /** Die beste Variante einer Master-Liste: groesste Hoehe, dann Bitrate. */
-function besteVariante(text, basis, fassung = "") {
+function besteVariante(text, basis, fassung = "", bevorzugt = null) {
   const zeilen = String(text).split(/\r?\n/);
   let beste = null;
   let audiogruppe = "";
+  let bestePasst = false;
   for (let i = 0; i < zeilen.length; i++) {
     if (!zeilen[i].startsWith("#EXT-X-STREAM-INF:")) continue;
     const werte = attribute(zeilen[i].slice(18));
@@ -130,9 +131,12 @@ function besteVariante(text, basis, fassung = "") {
     const [breite, hoehe] = String(werte.RESOLUTION || "0x0").split("x").map(Number);
     const kandidat = { adresse: new URL(adresse, basis).href, breite: breite || 0, hoehe: hoehe || 0,
       bandbreite: Number(werte.BANDWIDTH) || 0 };
-    if (!beste || kandidat.hoehe > beste.hoehe
-      || (kandidat.hoehe === beste.hoehe && kandidat.bandbreite > beste.bandbreite)) {
+    const passt = Boolean(bevorzugt?.hoehe > 0 && kandidat.hoehe === bevorzugt.hoehe
+      && (!(bevorzugt.breite > 0) || kandidat.breite === bevorzugt.breite));
+    if (!beste || (passt && !bestePasst) || (passt === bestePasst && (kandidat.hoehe > beste.hoehe
+      || (kandidat.hoehe === beste.hoehe && kandidat.bandbreite > beste.bandbreite)))) {
       beste = kandidat;
+      bestePasst = passt;
       audiogruppe = werte.AUDIO || "";
     }
   }
@@ -239,14 +243,14 @@ function bildArgumente({ ziel, shaderDatei, encoder, vergleich = false }) {
   return ["-filter_complex", graph, "-map", "[v]", "-map", "0:a:0?"];
 }
 
-function ffmpegArgumente({ quelle, referer, agent, ab = 0, ziel, shaderDatei, ordner, gpu = 0,
+function ffmpegArgumente({ quelle, referer, agent, datei = false, proxied = false, ab = 0, ziel, shaderDatei, ordner, gpu = 0,
   vulkan = "", bitrate = "15M", praefix = "stueck", encoder = "hevc_nvenc", vergleich = false }) {
   const start = ab * STUECK_S;
   const kopf = [referer ? `Referer: ${referer}` : "", agent ? `User-Agent: ${agent}` : ""]
     .filter(Boolean).map((zeile) => `${zeile}\r\n`).join("");
   return [
     "-hide_banner", "-nostdin", "-loglevel", "warning", "-stats_period", "2", "-progress", "pipe:1",
-    ...(kopf ? ["-headers", kopf] : []),
+    ...(!proxied && kopf ? ["-headers", kopf] : []),
     // Eine Verbindung zum Hoster, die stumm haengen bleibt, darf ffmpeg nicht
     // ewig festhalten (8.12.2026: nach 2-18 Stuecken kein weiteres, 0 % CPU,
     // keine Meldung, zwei offene Verbindungen zum VOE-Server - der frisch
@@ -254,10 +258,11 @@ function ffmpegArgumente({ quelle, referer, agent, ab = 0, ziel, shaderDatei, or
     // kommt normal in ~2,5 s), das Stueck
     // neu laden statt es zu ueberspringen, und keine wiederverwendeten
     // Verbindungen.
-    "-rw_timeout", "6000000", "-http_persistent", "0", "-seg_max_retry", "5",
+    "-rw_timeout", "6000000", ...(datei ? [] : ["-http_persistent", "0", "-seg_max_retry", "5"]),
     "-reconnect", "1", "-reconnect_on_network_error", "1", "-reconnect_delay_max", "5",
     ...(start > 0 ? ["-ss", String(start)] : []),
     "-i", quelle,
+    "-map", "0:v:0", "-map", "0:a:0?",
     "-init_hw_device", vulkan ? `vulkan=vk:${vulkan}` : "vulkan=vk",
     "-filter_hw_device", "vk",
     ...bildArgumente({ ziel, shaderDatei, encoder, vergleich }),
@@ -509,7 +514,7 @@ function ajiZiel(quelleBreite, quelleHoehe, bildBreite, bildHoehe) {
  * Stueckgrenzen: aji_encode kann keine Schluesselbilder nach Zeit erzwingen,
  * also eine feste GOP von 4 s in Bildern - dafuer die Bildrate der Quelle.
  */
-function ajiArgumente({ quelle, referer, agent, datei = false, ab = 0, rohr, ordner, ajiOrdner, stufe = "balanced", fps = 24,
+function ajiArgumente({ quelle, referer, agent, datei = false, proxied = false, ab = 0, rohr, ordner, ajiOrdner, stufe = "balanced", fps = 24,
   zurueck = 0, bitrate = "15M", praefix = "stueck", linien = null, tempo = 1.5, anlauf = 24, eingang = null, decoder = null }) {
   const start = ab * STUECK_S;
   const kopf = [referer ? `Referer: ${referer}` : "", agent ? `User-Agent: ${agent}` : ""]
@@ -538,7 +543,7 @@ function ajiArgumente({ quelle, referer, agent, datei = false, ab = 0, rohr, ord
       ...(eingang.ton ? [...(eingang.tonVerschiebung ? ["-itsoffset", String(eingang.tonVerschiebung)] : []), ...bremse, "-i", eingang.ton] : []),
       ...(eingang.versatz > 0 ? ["-ss", String(eingang.versatz)] : [])
     ] : [
-      ...(kopf ? ["-headers", kopf] : []),
+      ...(!proxied && kopf ? ["-headers", kopf] : []),
       "-rw_timeout", "6000000", ...(datei ? [] : ["-http_persistent", "0", "-seg_max_retry", "5"]),
       "-reconnect", "1", "-reconnect_on_network_error", "1", "-reconnect_delay_max", "5",
       ...(start > 0 ? ["-ss", String(start)] : []),

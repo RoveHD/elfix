@@ -206,7 +206,7 @@ function lesen(text, basis = "") {
     // die angegebene Gesamtdauer. Alles Weitere kann der Player besser - und
     // ein halbgarer XML-Leser waere eine Fehlerquelle fuer einen Fall, der bei
     // diesen Hostern kaum vorkommt.
-    const dauer = /mediaPresentationDuration="([^"]+)"/i.exec(roh);
+    const dauer = /mediaPresentationDuration\s*=\s*["']([^"']+)["']/i.exec(roh);
     return {
       art: "dash",
       stufen: [],
@@ -214,7 +214,7 @@ function lesen(text, basis = "") {
       tonspuren: [],
       laufzeit: dauer ? isoDauer(dauer[1]) : 0,
       stuecke: 0,
-      live: /type="dynamic"/i.test(roh)
+      live: /type\s*=\s*["']dynamic["']/i.test(roh)
     };
   }
   return { art: "unbekannt", stufen: [], untertitel: [], tonspuren: [], laufzeit: 0, stuecke: 0, live: false };

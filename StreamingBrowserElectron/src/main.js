@@ -4,6 +4,7 @@ const fs = require("fs");
 const path = require("path");
 const ipcSchutz = require("./ipc-schutz");
 const spielerNetz = require("./spieler-netz");
+const spielerEingang = require("./spieler-eingang");
 const dynexVideo = require("./dynex-video").erstellen({
   prozesse: () => [process.pid, ...app.getAppMetrics().filter(p => p.type === "Utility").map(p => p.pid)]
 });
@@ -1202,6 +1203,7 @@ function configureBrowserSession() {
     if (details.statusCode < 200 || details.statusCode >= 400) return;
     direktBeobachter.get(details.webContentsId)?.({
       adresse: details.url, rahmen: frameQuelle(details), anfrageId: details.id, medium: details.resourceType === "media",
+      mime: cfSession.header(details.responseHeaders, "content-type"),
       rahmenId: details.frame?.frameTreeNodeId
     });
   });
@@ -8725,6 +8727,7 @@ function spielerHochrechnerAdresse(url) {
 }
 
 function spielerHochrechnerBeenden() {
+  spielerLauf?.hochrechnerAnfrage?.abbrechen?.();
   const vorher = spielerHochrechner;
   spielerHochrechner = null;
   clearTimeout(vorher?.ruheTimer);
@@ -8819,12 +8822,14 @@ ipcMain.handle("spieler:hochrechner-quelle", async (ereignis, id, bild = {}) => 
   if (!vomSpieler(ereignis) || !spielerLauf || id !== spielerLauf.id) return { ok: false, grund: "alt" };
   if (!desktopAnimeJaNai() || !SPIELER_HOCHRECHNER_METHODEN.includes(spielerUpscalingVerfahren())) return { ok: false, grund: "aus" };
   const lauf = spielerLauf;
+  lauf.hochrechnerAnfrage?.abbrechen?.();
   const anfrage = lauf.hochrechnerAnfrage = {};
   const gewaehlterPlan = lauf.upscalingPlan;
   const aktuell = () => spielerLauf === lauf && lauf.hochrechnerAnfrage === anfrage && lauf.upscalingPlan === gewaehlterPlan;
   const wahl = spielerHochrechnerWahl();
   const sprache = spielerHochrechnerFassung(lauf);
-  const signatur = JSON.stringify({ wahl, sprache, bild: { breite: bild.breite, hoehe: bild.hoehe }, plan: gewaehlterPlan });
+  const variante = spielerEingang.qualitaet(bild.variante);
+  const signatur = JSON.stringify({ wahl, sprache, bild: { breite: bild.breite, hoehe: bild.hoehe }, plan: gewaehlterPlan, variante });
   const name = spielerHochrechnerName(wahl);
   // Die dunklen Linien gehoeren zu AnimeJaNai (Anime), nicht zu Real-ESRGAN.
   const linienErlaubt = wahl.verfahren === "animejanai" && (lauf.upscalingPlan?.linien ?? (settings.hochrechner?.linien !== false));
@@ -8835,6 +8840,7 @@ ipcMain.handle("spieler:hochrechner-quelle", async (ereignis, id, bild = {}) => 
   const bestehend = spielerHochrechner;
   if (bestehend?.lauf === lauf && bestehend.antwort && bestehend.verfahren === wahl.verfahren
     && bestehend.linien === linienErlaubt && bestehend.signatur === signatur && hochrechner?.sitzungen?.has(bestehend.id)) {
+    clearTimeout(bestehend.ruheTimer);
     return { ...bestehend.antwort, wiederverwendet: true };
   }
   spielerHochrechnerBeenden();
@@ -8890,23 +8896,21 @@ ipcMain.handle("spieler:hochrechner-quelle", async (ereignis, id, bild = {}) => 
   // Ab der Stelle des Players (nach Aus/An mitten in der Folge), sonst ab dem Folgenstart.
   const ab = Number.isFinite(Number(bild.ab)) && Number(bild.ab) >= 0 ? Number(bild.ab) : Number(lauf.startzeit) || 0;
   const linien = linienErlaubt;
-  const auftrag = hochrechner.sitzungAnlegen({ url: lauf.url, start: ab,
-    bild: { breite: Number(bild.breite) || 3840, hoehe: Number(bild.hoehe) || 2160 },
-    fassung: sprache, titel: lauf.titel || lauf.url,
-    playerDatei: lauf.quelle?.typ === "datei" && lauf.quelle.dauer > 0 ? {
-      adresse: lauf.quelle.adresse, hoster: lauf.hoster, referer: spielerKopfzeilen?.referer || "",
-      agent: spielerKopfzeilen?.["user-agent"], dauer: lauf.quelle.dauer,
-      breite: lauf.quelle.breite, hoehe: lauf.quelle.hoehe
-    } : undefined,
-    playerHls: lauf.quelle?.typ === "hls" ? { adresse: lauf.quelle.adresse, hoster: lauf.hoster,
-      referer: spielerKopfzeilen?.referer || "" } : undefined,
-    // Die Linien zeichnet der Player selbst auf der Karte, die das Video zeigt -
-    // ohne libplacebo-Schritt und ohne zweite Kodierung im Hochrechner.
-    wahl });
+  const eingang = spielerEingang.vorbereiten(lauf, browserSession, spielerKopfzeilen, variante);
+  anfrage.abbrechen = eingang.beenden;
+  const auftrag = eingang.oeffnen().then(quelle => {
+    if (!aktuell()) throw new Error("alt");
+    return hochrechner.sitzungAnlegen({ url: lauf.url, start: ab, ...quelle,
+      bild: { breite: Number(bild.breite) || 3840, hoehe: Number(bild.hoehe) || 2160 },
+      fassung: sprache, titel: lauf.titel || lauf.url,
+      wahl });
+  });
   let frist;
   const antwort = await Promise.race([auftrag, new Promise((fertig) => {
     frist = setTimeout(() => fertig(null), SPIELER_HOCHRECHNER_FRIST_MS);
   })]).catch((fehler) => ({ fehler: String(fehler?.message || fehler) })).finally(() => clearTimeout(frist));
+  delete anfrage.abbrechen;
+  if (!antwort || antwort.fehler) eingang.beenden();
   if (!antwort) {
     // Zu spaet: die Sitzung, die vielleicht noch kommt, gleich wieder abraeumen.
     auftrag.then((spaet) => spaet?.id && hochrechner?.sitzungBeenden(spaet.id)).catch(() => {});
@@ -11308,15 +11312,17 @@ function anbieterQuelleBeobachten(view, episodeUrl, wunschLesen = null) {
       const belegen = async (fund, dauer = 0, beleg = "") => {
         const adresse = fund?.quelle?.adresse;
         if (!providerModel.isHttpUrl(adresse)) return null;
-        const art = streamspur.art(adresse);
-        if (!["playlist", "datei"].includes(art) || (art === "playlist" && !/\.m3u8(?:[?#]|$)/i.test(adresse))) return null;
+        const art = streamspur.art(adresse, fund.quelle.mime);
+        if (!["playlist", "datei"].includes(art)) return null;
+        let typ = "datei";
         const kopfzeilen = fund.kopfzeilen || direktlauf.kopfzeilenFuer(fund.seite || episodeUrl, browserSession.getUserAgent());
         const schluessel = adresse + "|" + kopfzeilen.referer;
         const vorprobe = geprueft.get(schluessel);
         if (vorprobe && (vorprobe.ergebnis || vorprobe.beleg === beleg)) return vorprobe.ergebnis;
         let laenge = dauer;
         if (art === "playlist") {
-          try { laenge = await direktbeobachtung.playlistPruefen((...args) => browserSession.fetch(...args), adresse, kopfzeilen, signal); }
+          try { laenge = await direktbeobachtung.playlistPruefen((...args) => browserSession.fetch(...args), adresse, kopfzeilen, signal,
+            protokoll => { typ = protokoll; }); }
           catch { laenge = 0; }
         } else if (dauer >= streamspur.MINDESTLAUFZEIT_S) {
           const probe = await cfGeschuetzteAnfragePruefen({ url: adresse, expected: "mp4",
@@ -11329,19 +11335,19 @@ function anbieterQuelleBeobachten(view, episodeUrl, wunschLesen = null) {
           return rahmen?.url === freigabe.rahmen;
         })();
         const ergebnis = !signal.aborted && seitePasst() && nochFreigegeben && wahl.quelle && laenge >= streamspur.MINDESTLAUFZEIT_S
-          ? { ...fund, ok: true, quelle: { ...fund.quelle, typ: art === "playlist" ? "hls" : "datei" }, kopfzeilen,
+          ? { ...fund, ok: true, quelle: { ...fund.quelle, typ, dauer: laenge }, kopfzeilen,
             anbieterLinks: belegteLinks() } : null;
         geprueft.set(schluessel, { ergebnis, beleg });
         return ergebnis;
       };
-      const netzKandidaten = [...new Map(netz.filter(e => e.zeit >= seit && streamspur.art(e.adresse) === "playlist")
+      const netzKandidaten = [...new Map(netz.filter(e => e.zeit >= seit && streamspur.art(e.adresse, e.mime) === "playlist")
         .filter(e => !ohneBestaetigung || e.rahmen === freigabe.rahmen)
         .map(e => [e.adresse + "|" + e.rahmen + "|" + Boolean(e.vonWerbung), e])).values()]
         .sort((a, b) => b.nummer - a.nummer).filter(e => !netzGelesen.has(e.nummer)).slice(0, 12);
       for (const eintrag of netzKandidaten) {
         if (signal.aborted) return null;
         netzGelesen.add(eintrag.nummer);
-        const fund = await belegen({ quelle: { adresse: eintrag.adresse, hoehe: 0 },
+        const fund = await belegen({ quelle: { adresse: eintrag.adresse, mime: eintrag.mime, hoehe: 0 },
           seite: eintrag.rahmen || inhalt.getURL(), link: eintrag.rahmen || "", vonWerbung: eintrag.vonWerbung }, 0, eintrag.nummer);
         if (fund) { belegteQuelle = fund; return fund; }
       }
@@ -12386,7 +12392,10 @@ ipcMain.handle("spieler:upscaling-setzen", (ereignis, id, an, aufloesung, method
   if (an && methodeWahl === "rtx"
     && settings.playback?.rtxVideoLicense !== "2024-02-23") return { ok: false, grund: "rtx-lizenz" };
   const zielGeaendert = settings.playback?.videoUpscalingResolution !== aufloesung;
-  if (!an) spielerLauf.hochrechnerAnfrage = null;
+  if (!an) {
+    spielerLauf.hochrechnerAnfrage?.abbrechen?.();
+    spielerLauf.hochrechnerAnfrage = null;
+  }
   settings.playback = { ...(settings.playback || {}), videoUpscaling: an, videoUpscalingGewaehlt: true,
     videoUpscalingResolution: aufloesung, videoUpscalingMethod: methodeWahl };
   spielerUpscalingPlanSetzen();
@@ -12515,6 +12524,8 @@ function spielerSessionHolen() {
   spielerNetz.einrichten(spielerSession, browserSession || spielerSession, {
     onChallenge: spielerStreamChallenge,
     onResponse: spielerStreamAntwort,
+    quellenpuffer: () => spielerHochrechner && spielerHochrechner.lauf === spielerLauf
+      ? hochrechner?.sitzungen.get(spielerHochrechner.id)?.puffer : null,
     // Der Strom des eigenen Hochrechners: nur mit dem Ausweis dieses Prozesses.
     requestHeaders: (request) => (hochrechner && spielerHochrechnerAdresse(request?.url)
       ? { "x-elfix-zugang": hochrechner.lokalZugang } : spielerKopfzeilen || {})
@@ -12647,7 +12658,7 @@ function spielerLaufSetzen(provider, url, ergebnis, optionen = {}) {
   spielerTakt = { stelle: 0, laeuft: false, puffert: false, rundeWarten: null, at: 0 };
   spielerUpscalingStatus = null;
   spielerRtxStop();
-  if (spielerHochrechner) spielerHochrechnerBeenden();
+  if (spielerHochrechner || spielerLauf?.hochrechnerAnfrage) spielerHochrechnerBeenden();
   spielerLauf = {
     id: ++spielerAuftragId,
     providerId: provider.id,
@@ -13115,6 +13126,7 @@ function direktSpielerSchliessen(grund = "") {
   spielerMiniAktiv = false;
   spielerMiniVorbereitung = false;
   optionaleCachesNachMiniPlanen();
+  spielerLauf?.hochrechnerAnfrage?.abbrechen?.();
   spielerLauf = null;
   spielerLetzterStand = null;
   folgenWerkbaenkeSchliessen();

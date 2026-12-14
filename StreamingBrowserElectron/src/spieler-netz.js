@@ -199,9 +199,69 @@ function medienAbruf(request, sitzung, zusaetzlicheKopfzeilen = {}) {
   });
 }
 
+// Derselbe Cookie-Speicher und dieselben vom Auflöser festgelegten Header
+// für Originalvideo, Manifest, Decoder und Spulzugriffe. Der Decoder darf
+// weder Zugangsdaten noch eine andere Browser-Sitzung vorgeben.
+function quellenAbruf(sitzung, kopfzeilen = {}) {
+  const kontext = {};
+  for (const name of ["user-agent", "origin", "referer"]) {
+    const wert = cfSession.header(kopfzeilen, name);
+    if (wert) kontext[name] = wert;
+  }
+  return async (adresse, optionen = {}) => {
+    const method = optionen.method || "GET";
+    if (method !== "GET" && method !== "HEAD") throw new Error("Unzulässige Medienanfrage");
+    const headers = new Headers();
+    for (const [name, wert] of new Headers(optionen.headers)) {
+      if (["range", "if-range", "accept", "if-none-match", "if-modified-since"].includes(name)) headers.set(name, wert);
+    }
+    let url = String(adresse);
+    for (let sprung = 0; sprung <= 8; sprung++) {
+      if (!httpAdresse(url)) throw new Error("Ungültige Medienadresse");
+      const antwort = await medienAbruf(new Request(url, { method, headers, signal: optionen.signal }), sitzung, kontext);
+      const ziel = antwort.headers.get("location");
+      if (optionen.redirect !== "manual" && ziel && [301, 302, 303, 307, 308].includes(antwort.status)) {
+        await antwort.body?.cancel();
+        if (optionen.redirect === "error") throw new Error("Unerwartete Weiterleitung");
+        url = new URL(ziel, url).href;
+        continue;
+      }
+      // net.request liefert bereits entpackte Daten und Response() kennt
+      // die letzte URL nicht. Relative Manifestpfade beziehen sich darauf.
+      if (antwort.headers.has("content-encoding")) {
+        if (antwort.headers.get("content-encoding") !== "identity") {
+          antwort.headers.delete("content-length");
+          if (antwort.status === 206) {
+            await antwort.body?.cancel();
+            throw new Error("Komprimierte Teilantwort");
+          }
+        }
+        antwort.headers.delete("content-encoding");
+      }
+      Object.defineProperty(antwort, "url", { value: url });
+      return antwort;
+    }
+    throw new Error("Zu viele Medienweiterleitungen");
+  };
+}
+
 function einrichten(sitzung, transportSitzung = sitzung, optionen = {}) {
-  const handler = medienHandler(request => medienAbruf(request, transportSitzung,
-    typeof optionen.requestHeaders === "function" ? optionen.requestHeaders(request) : optionen.requestHeaders), optionen);
+  const handler = medienHandler(async request => {
+    const kopf = typeof optionen.requestHeaders === "function" ? optionen.requestHeaders(request) : optionen.requestHeaders;
+    // Nur vollständige, exakt dieser Quelle zugeordnete Segmente teilen.
+    // Ein Modellwechsel darf einen offenen Originalabruf nicht abbrechen.
+    if (request.method === "GET" && !request.headers.has("range")) {
+      const puffer = optionen.quellenpuffer?.();
+      const treffer = puffer?.segmentAntwort(request.url);
+      if (treffer) {
+        try { return await treffer; }
+        catch (fehler) {
+          if (!puffer.beendet || request.signal.aborted) throw fehler;
+        }
+      }
+    }
+    return medienAbruf(request, transportSitzung, kopf);
+  }, optionen);
   sitzung.protocol.handle("https", handler);
   sitzung.protocol.handle("http", handler);
   sitzung.setPermissionRequestHandler((_inhalt, _recht, antwort) => antwort(false));
@@ -213,4 +273,4 @@ function einrichten(sitzung, transportSitzung = sitzung, optionen = {}) {
     && ((recht === "media" && details?.mediaType === "audio") || recht === "speaker-selection"));
 }
 
-module.exports = { medienHandler, medienAbruf, abrufAbbrechen, einrichten, antwortProbe, erwarteterTyp };
+module.exports = { medienHandler, medienAbruf, quellenAbruf, abrufAbbrechen, einrichten, antwortProbe, erwarteterTyp };

@@ -530,9 +530,9 @@ async function quelleAufloesen(abruf, folge, fassung, exakt = false) {
   return hlsQuelleLesen(abruf, master, referer, hoster.hoster, fassung || hoster.sprache);
 }
 
-async function hlsQuelleLesen(abruf, master, referer, hoster, sprache) {
+async function hlsQuelleLesen(abruf, master, referer, hoster, sprache, bevorzugt) {
   const masterText = await textHolen(abruf, master, referer);
-  const variante = regeln.besteVariante(masterText.text, masterText.url, sprache)
+  const variante = regeln.besteVariante(masterText.text, masterText.url, sprache, bevorzugt)
     || { adresse: masterText.url, breite: 0, hoehe: 0 };
   const medien = variante.adresse === masterText.url ? masterText : await textHolen(abruf, variante.adresse, referer);
   const dauer = regeln.laufzeit(medien.text);
@@ -926,17 +926,44 @@ class Hochrechner {
       esrganWahl = this.esrgan ? this.esrganModellWaehlen(w.stufe, w.ohneModellwechsel) : null;
       if (!esrganWahl) throw new Error(this.esrganGrund || this.esrganTempoGrund(w.stufe, w.ohneModellwechsel) || "Real-ESRGAN nicht bereit");
     }
-    // Nur der lokale Player kennt die bereits aufgelöste, gewählte Playlist.
+    // Nur der lokale Player kennt die bereits aufgelöste, gewählte Medienquelle.
     // Die TV-Schnittstelle übernimmt keine vom Client gelieferte Medienadresse.
     let quelle;
-    if (desktop && !vorrat && playerDatei?.adresse && /^https:\/\//i.test(playerDatei.adresse)
-      && Number.isFinite(playerDatei.dauer) && playerDatei.dauer > 0) {
-      // Bereits im Hauptvideo dekodiert. Die signierte Datei ist keine HLS-Playlist.
-      quelle = { ...playerDatei, datei: true, sprache: fassung };
-    } else if (desktop && !vorrat && playerHls?.adresse) {
-      quelle = await hlsQuelleLesen(this.abruf, playerHls.adresse, playerHls.referer, playerHls.hoster, fassung);
+    const direktEingang = desktop && !vorrat && playerDatei?.adresse;
+    const hlsEingang = desktop && !vorrat && playerHls?.adresse;
+    const abruf = hlsEingang && typeof playerHls.abruf === "function" ? playerHls.abruf : this.abruf;
+    const zugaenge = [];
+    if (direktEingang) {
+      const adresse = new URL(playerDatei.adresse);
+      if (!/^https?:$/.test(adresse.protocol)) throw new Error("Die Medienadresse verwendet kein unterstütztes HTTP-Protokoll.");
+      // Ein Loopback-Proxy bewahrt die Browsersitzung mit Cookies und Range.
+      // Diese Objekte kommen ausschließlich aus dem Hauptprozess.
+      if (playerDatei.proxied && !(adresse.protocol === "http:" && adresse.hostname === "127.0.0.1")) {
+        throw new Error("Der Medienproxy muss lokal erreichbar sein.");
+      }
+      quelle = { ...playerDatei, dauer: Number(playerDatei.dauer) || 0, datei: true, sprache: fassung };
+    } else if (hlsEingang) {
+      quelle = await hlsQuelleLesen(abruf, playerHls.adresse, playerHls.referer, playerHls.hoster, fassung, playerHls.variante);
+      if (typeof playerHls.zugang === "function") {
+        const bildZugang = await playerHls.zugang(quelle.adresse, "hls");
+        zugaenge.push(bildZugang);
+        quelle.ffmpegAdresse = bildZugang.adresse;
+        quelle.proxied = true;
+        if (quelle.tonAdresse) {
+          const tonZugang = await playerHls.zugang(quelle.tonAdresse, "hls");
+          zugaenge.push(tonZugang);
+          quelle.ffmpegTonAdresse = tonZugang.adresse;
+        }
+      }
     } else {
       quelle = await quelleAufloesen(this.abruf, url, fassung, desktop);
+    }
+    let quellFps = null;
+    if (quelle.datei && (!(quelle.dauer > 0) || !(quelle.breite > 0) || !(quelle.hoehe > 0))) {
+      quellFps = await this.bildrateHolen(quelle, 0);
+    }
+    if (!(Number.isFinite(quelle.dauer) && quelle.dauer > 0)) {
+      throw new Error("Die Videolaufzeit ist unbekannt. Live-Streams ohne feste Zeitachse können derzeit nicht vorgerechnet werden.");
     }
     if (vorrat && quelle.dauer > 0) {
       // 15 Mbit/s Video, AAC und Platz für Transportstrom und laufende Schreibvorgänge.
@@ -946,7 +973,7 @@ class Hochrechner {
       }
     }
     const auto = wahl?.automatisch === true;
-    const autoFps = auto ? await this.bildrateHolen(quelle, 0) : 0;
+    const autoFps = auto ? quellFps ?? await this.bildrateHolen(quelle, 0) : 0;
     if (auto && (quelle.hoehe > 1080 || quelle.breite > 2048)) {
       throw new Error("Für diese hohe Quellauflösung verwendet Automatisch das Originalbild.");
     }
@@ -1040,7 +1067,7 @@ class Hochrechner {
     // quellenpuffer.js). Kann der Puffer sie nicht tragen, direkt wie bisher.
     const manifestToken = crypto.randomBytes(16).toString("hex");
     const lokal = `http://127.0.0.1:${this.server.address().port}/quelle/${manifestToken}`;
-    let puffer = quelle.datei ? null : new Quellenpuffer({ abruf: this.abruf, referer: quelle.referer, agent: AGENT,
+    let puffer = quelle.datei ? null : new Quellenpuffer({ abruf, referer: quelle.referer, agent: AGENT,
       spuren: { bild: quelle.adresse, ...(quelle.tonAdresse ? { ton: quelle.tonAdresse } : {}) } });
     try {
       await puffer?.vorbereiten();
@@ -1051,8 +1078,9 @@ class Hochrechner {
     }
     const manifest = !quelle.tonAdresse ? ""
       : puffer ? regeln.masterMitTon({ adresse: `${lokal}/bild.m3u8`, tonAdresse: `${lokal}/ton.m3u8`, bandbreite: quelle.bandbreite })
-        : regeln.masterMitTon(quelle);
-    const ffmpegQuelle = manifest ? `${lokal}.m3u8` : puffer ? `${lokal}/bild.m3u8` : quelle.adresse;
+        : regeln.masterMitTon({ ...quelle, adresse: quelle.ffmpegAdresse || quelle.adresse,
+          tonAdresse: quelle.ffmpegTonAdresse || quelle.tonAdresse });
+    const ffmpegQuelle = manifest ? `${lokal}.m3u8` : puffer ? `${lokal}/bild.m3u8` : quelle.ffmpegAdresse || quelle.adresse;
     const ordner = path.join(this.ordner, "sitzungen", id);
     try { fs.mkdirSync(ordner, { recursive: true }); }
     catch (fehler) { puffer?.beenden(); throw fehler; }
@@ -1081,6 +1109,11 @@ class Hochrechner {
       catch (fehler) { puffer?.beenden(); fs.rm(ordner, { recursive: true, force: true }, () => {}); throw fehler; }
     }
     const sitzung = { id, ordner, quelle, ffmpegQuelle, manifest, manifestToken, puffer, ziel: Object.freeze(ziel), shaderDatei,
+      eingangBeenden: () => {
+        for (const zugang of zugaenge) zugang.beenden?.();
+        if (direktEingang) playerDatei.beenden?.();
+        else if (hlsEingang) playerHls.beenden?.();
+      },
       verfahren: Object.freeze(verfahren), plan, laufzeit, titel: String(titel || url).slice(0, 120),
       lauf: null, zuletzt: Date.now(), vorrat: vorrat === true };
     this.sitzungen.set(id, sitzung);
@@ -1134,13 +1167,16 @@ class Hochrechner {
 
   /** Bildrate der Quelle; fuer die GOP gilt bei unbekanntem Wert weiterhin 24. */
   async bildrateHolen(quelle, unbekannt = 24) {
+    if (quelle.metadatenGeprueft) return quelle.fps || unbekannt;
     const ffprobe = path.join(path.dirname(this.exe), "ffprobe.exe");
-    const kopf = `Referer: ${quelle.referer}\r\nUser-Agent: ${quelle.agent || AGENT}\r\n`;
-    const aus = await ausfuehren(ffprobe, ["-v", "error", "-headers", kopf, "-rw_timeout", "6000000",
-      "-select_streams", "v:0", "-show_entries", "stream=avg_frame_rate,r_frame_rate,codec_name,pix_fmt,bit_rate,width,height", "-of", "json", quelle.adresse], 20000);
+    const kopf = [quelle.referer ? `Referer: ${quelle.referer}` : "", `User-Agent: ${quelle.agent || AGENT}`]
+      .filter(Boolean).map(zeile => `${zeile}\r\n`).join("");
+    const aus = await ausfuehren(ffprobe, ["-v", "error", ...(quelle.proxied ? [] : ["-headers", kopf]), "-rw_timeout", "6000000",
+      "-select_streams", "v:0", "-show_entries", "stream=avg_frame_rate,r_frame_rate,codec_name,pix_fmt,bit_rate,width,height,duration:format=duration,format_name", "-of", "json", quelle.ffmpegAdresse || quelle.adresse], 20000);
     try {
       // TLS-Diagnosen auf stderr dürfen die gültige JSON-Ausgabe nicht entwerten.
-      const strom = JSON.parse(aus.stdout).streams?.[0] || {};
+      const daten = JSON.parse(aus.stdout);
+      const strom = daten.streams?.[0] || {};
       if ((!quelle.breite || !quelle.hoehe) && strom.width > 0 && strom.height > 0) {
         quelle.breite = strom.width;
         quelle.hoehe = strom.height;
@@ -1148,7 +1184,12 @@ class Hochrechner {
       quelle.codec = strom.codec_name;
       quelle.pixelFormat = strom.pix_fmt;
       quelle.videoBitrate = Number(strom.bit_rate) || 0;
-      return regeln.bildrate(strom.avg_frame_rate) || regeln.bildrate(strom.r_frame_rate) || unbekannt;
+      const dauer = Number(daten.format?.duration) || Number(strom.duration);
+      if (!(quelle.dauer > 0) && Number.isFinite(dauer) && dauer > 0) quelle.dauer = dauer;
+      quelle.format = daten.format?.format_name || quelle.format;
+      quelle.fps = regeln.bildrate(strom.avg_frame_rate) || regeln.bildrate(strom.r_frame_rate) || 0;
+      quelle.metadatenGeprueft = Boolean(strom.codec_name && quelle.breite > 0 && quelle.hoehe > 0 && quelle.dauer > 0);
+      return quelle.fps || unbekannt;
     } catch {
       return unbekannt;
     }
@@ -1160,8 +1201,10 @@ class Hochrechner {
     // Anime4K (Fernseher) wie in 2.1.6 direkt vom Hoster: eine Liste ueber
     // 127.0.0.1 braeche hier ab und zu ab (siehe quellenpuffer.js).
     const laufzeit = sitzung.laufzeit || { exe: this.exe, gpu: this.gpu, vergleich: this.vergleich === true };
-    const argumente = regeln.ffmpegArgumente({ quelle: sitzung.quelle.adresse, referer: sitzung.quelle.referer,
-      agent: AGENT, ab, ziel: sitzung.ziel, shaderDatei: sitzung.shaderDatei, ordner: sitzung.ordner,
+    const argumente = regeln.ffmpegArgumente({ quelle: sitzung.manifest ? sitzung.ffmpegQuelle
+      : sitzung.quelle.ffmpegAdresse || sitzung.quelle.adresse,
+      referer: sitzung.quelle.referer, datei: sitzung.quelle.datei, proxied: sitzung.quelle.proxied,
+      agent: sitzung.quelle.agent || AGENT, ab, ziel: sitzung.ziel, shaderDatei: sitzung.shaderDatei, ordner: sitzung.ordner,
       gpu: laufzeit.gpu.nvenc, vulkan: laufzeit.gpu.vulkan, encoder: laufzeit.gpu.encoder, vergleich: laufzeit.vergleich });
     const prozess = spawn(laufzeit.exe, argumente, { windowsHide: true });
     const lauf = { ab, prozess, fehler: "", ende: false, bilder: 0, bilderAm: Date.now() };
@@ -1213,7 +1256,7 @@ class Hochrechner {
     const laufzeit = sitzung.laufzeit || { exe: this.exe, aji: this.aji };
     const rohr = path.join("\\\\.\\pipe\\", `elfix-aji-${sitzung.id}-${ab}-${Date.now()}.mkv`);
     const argumenteFuer = (eingang) => regeln.ajiArgumente({ quelle: sitzung.ffmpegQuelle, referer: sitzung.quelle.referer,
-      datei: sitzung.quelle.datei, agent: sitzung.quelle.agent || AGENT,
+      datei: sitzung.quelle.datei, proxied: sitzung.quelle.proxied, agent: sitzung.quelle.agent || AGENT,
       ab, rohr, ordner: sitzung.ordner, ajiOrdner: laufzeit.aji.ordner, stufe: v.stufe, fps: v.fps, zurueck: v.zurueck,
       linien: v.linien ? { ziel: sitzung.ziel } : null, eingang, decoder: laufzeit.decoder });
     const glieder = [];
@@ -1432,6 +1475,7 @@ class Hochrechner {
     clearInterval(sitzung.leerlauf);
     try { sitzung.lauf?.prozess?.kill("SIGKILL"); } catch { /* schon weg */ }
     sitzung.puffer?.beenden();
+    try { sitzung.eingangBeenden?.(); } catch { /* Zugang bereits freigegeben */ }
     setTimeout(() => fs.rm(sitzung.ordner, { recursive: true, force: true }, () => {}), 2000);
   }
 }

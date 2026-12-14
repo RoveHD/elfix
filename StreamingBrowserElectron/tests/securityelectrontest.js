@@ -60,7 +60,14 @@ app.whenReady().then(async () => {
     path: "/", httpOnly: true, secure: true, sameSite: "no_restriction" });
   await ses.cookies.set({ url: origin, name: "player_only", value: "must-not-leave",
     path: "/", httpOnly: true, secure: true, sameSite: "no_restriction" });
-  media.einrichten(ses, transport, { requestHeaders: () => ({ Origin: origin,
+  let geteilt = 0;
+  media.einrichten(ses, transport, { quellenpuffer: () => ({
+    segmentAntwort(url) {
+      if (url !== origin + "/geteilt.ts") return null;
+      geteilt++;
+      return Promise.resolve(new Response("aus-puffer", { headers: { "content-type": "video/mp2t" } }));
+    }
+  }), requestHeaders: () => ({ Origin: origin,
     Referer: origin + "/player", "User-Agent": "ELFIX-Test" }),
     onError: (error) => console.error("Medientransport:", error) });
   const window = new BrowserWindow({ show: false, webPreferences: { session: ses,
@@ -108,6 +115,29 @@ app.whenReady().then(async () => {
     "persistente Provider-Cookies gelten vor und nach dem Redirect");
   assert.ok(redirectAbrufe.every((eintrag) => !eintrag.cookieNames.includes("player_only")),
     "Cookies der isolierten Renderer-Partition werden nicht kopiert");
+  const laden = media.quellenAbruf(transport, { origin, referer: origin + "/hoster", "user-agent": "ELFIX-KI" });
+  const teil = await laden(origin + "/redirect", { headers: { Range: "bytes=0-6", Cookie: "fremd=1" } });
+  assert.equal(teil.url, endpoint);
+  assert.equal(teil.status, 206);
+  assert.equal(await teil.text(), "segment");
+  const letzte = outbound.at(-1);
+  assert.deepEqual(letzte.cookieNames, ["provider_session"]);
+  assert.equal(letzte.range, "bytes=0-6");
+  assert.equal(letzte.origin, origin);
+  assert.equal(letzte.referer, origin + "/hoster");
+  assert.equal(letzte.userAgent, "ELFIX-KI");
+  const einzeln = await laden(origin + "/redirect", { redirect: "manual" });
+  assert.equal(einzeln.status, 302);
+  assert.equal(einzeln.headers.get("location"), endpoint);
+  const komprimiert = await laden(origin + "/compressed");
+  assert.equal(komprimiert.headers.has("content-encoding"), false);
+  assert.equal(await komprimiert.text(), "playlist-data");
+  await assert.rejects(laden("file:///test"), /Medienadresse/);
+  const ohneAbruf = outbound.length;
+  assert.equal(await window.webContents.executeJavaScript(`fetch(${JSON.stringify(origin + "/geteilt.ts")}).then(r=>r.text())`), "aus-puffer");
+  assert.equal(ohneAbruf, outbound.length);
+  assert.equal(await window.webContents.executeJavaScript(`fetch(${JSON.stringify(origin + "/geteilt.ts")},{headers:{Range:"bytes=0-6"}}).then(r=>r.text())`), "segment");
+  assert.equal(geteilt, 1, "Teilabrufe bleiben beim Anbieter");
   const vorFremdhost = outbound.length;
   const fremdAntwort = await media.medienAbruf(new Request(`http://127.0.0.1:${server.address().port}/media`), transport);
   assert.equal(await fremdAntwort.text(), "segment");
