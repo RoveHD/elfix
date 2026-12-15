@@ -25,6 +25,7 @@
 const befehle = require("../shared/sprachbefehle");
 const klassisch = require("./sprachassistent");
 const folgenadresse = require("../shared/folgenadresse");
+const titelklang = require("../shared/titelklang");
 
 // Ein Gespraech endet nach zehn Minuten Ruhe - danach ist "die Serie" nicht
 // mehr die von vorhin.
@@ -160,6 +161,45 @@ function planPruefen(daten) {
 }
 
 /**
+ * Schritte, die der Satz nicht hergibt, fallen weg. Gemessen am 15.12.2026
+ * (Ende-zu-Ende, echtes Modell): bei "kannst du Death Note starten" haengte
+ * das Modell "Fassung Deutsch" an, bei "kannst du Attack on Titan starten" ein
+ * zweites Oeffnen. Fassung, Untertitel, Tempo und Hoster gibt es deshalb nur,
+ * wenn im Satz davon die Rede ist, und hoechstens einen Titel je Befehl.
+ */
+const BELEG = {
+  // "Ton" allein nicht: "mach den Ton aus" ist Stummschalten (gemessen: das
+  // Modell plante dafuer "Fassung Deutsch").
+  fassung: /deutsch|englisch|japanisch|german|english|japanese|untertitel|subtitle|\bsubs?\b|\bdub|omu|original|synchro|tonspur|sprache|language|fassung|version/,
+  untertitel: /untertitel|subtitle|\but\b|\bsubs?\b|caption/,
+  tempo: /tempo|geschwindigkeit|schneller|langsamer|speed|faster|slower|fach\b|eineinhalb|doppelt|halbe|normal/,
+  hoster: /hoster|quelle|stream|server|anbieter|source|host|voe|vidmoly|dood|filemoon|streamtape|vidoza|byse|wechsel|switch|andere/
+};
+// Dasselbe je Wiedergabe-Aktion: "mach den Ton wieder an" ist kein
+// Abspielen (gemessen mit echter Stimme: das Modell haengte es an).
+const BELEG_WIEDERGABE = {
+  abspielen: /weiter|spiel|play|abspiel|fortsetz|fortfahr|los|resume|start|unpause/,
+  pause: /pause|hause|pausier|anhalt|stopp?|halt|warte|wart/,
+  vollbild: /vollbild|full|gross|bildschirm|screen/,
+  stumm: /mute|mut|stumm|ton|ruhe|sound|laut|leise|audio/
+};
+const TITELSCHRITT = (schritt) => schritt.tool === "oeffnen" || (schritt.titel && (schritt.tool === "weiterschauen" || schritt.tool === "folge"));
+
+function planBelegen(schritte, satz) {
+  const flach = befehle.flach(satz);
+  let titelSchon = false;
+  return schritte.filter((schritt) => {
+    if (BELEG[schritt.tool] && !BELEG[schritt.tool].test(flach)) return false;
+    if (schritt.tool === "wiedergabe" && BELEG_WIEDERGABE[schritt.aktion] && !BELEG_WIEDERGABE[schritt.aktion].test(flach)) return false;
+    if (TITELSCHRITT(schritt)) {
+      if (titelSchon) return false;
+      titelSchon = true;
+    }
+    return true;
+  });
+}
+
+/**
  * Den Plan in eine ausfuehrbare Reihenfolge bringen.
  *  - "oeffne X" + "Folge 20" wird ein Schritt (Folge 20 von X).
  *  - Eine Fassung, die nach einem Folgenwechsel steht ("naechste Folge, aber
@@ -258,6 +298,75 @@ function spracheErkennen(satz, vorgabe = "de") {
     if (anzahl > punkte) { beste = sprache; punkte = anzahl; }
   }
   return beste;
+}
+
+const START_VERB = /\b(?:offne\w*|oeffne\w*|start\w*|spiel\w*|schau\w*|zeig\w*|mach\w* .*an|open|play|start|watch|put on)\b/;
+
+// --- Grundbefehle: robust, sofort, ohne KI ----------------------------------------
+// Ton, Lautstaerke, Pause, Weiter, Vollbild muessen immer gehen - auch mit
+// Fluechen, Fuellwoertern und Verhoerern. Die festen Muster der Regeln sind
+// dafuer zu eng: gemessen am 15.12.2026 in der echten App wurde "mute den
+// fucking stream" (genaue Erkennung: "Mach Mutins fucking Stream") als
+// Titelsuche ausgefuehrt, "mach den Ton aus" als "oeffne 'den ton aus'".
+const FUELLWORT = /\b(?:fucking|fuck|verdammt\w*|scheiss\w*|scheis|kack\w*|bitte|mal|jetzt|doch|oida|alter|endlich|einfach|sofort|schnell|gscheit|ganz|echt|halt mal|eh|ja|nun|please|now|damn|the|den|die|das|der|dem)\b/g;
+const GRUNDBEFEHLE = [
+  // Ton zuerst: "ton leiser" ist leiser, "ton aus" ist stumm.
+  ["leiser", /\b(?:leiser|leise machen|dreh\w* (?:ab|runter|leiser)|runterdreh\w*|lautstaerke (?:runter|niedriger|weniger)|lautstarke (?:runter|niedriger|weniger)|zu laut|z laut|so laut|nicht so laut|quieter|volume down|turn (?:it )?down|lower)\b/],
+  ["lauter", /\b(?:lauter|laut machen|aufdreh\w*|dreh\w* (?:auf|lauter|hoch)|lautstaerke (?:hoch|rauf|mehr)|lautstarke (?:hoch|rauf|mehr)|zu leise|hoer\w* (?:nix|nichts)|hor\w* (?:nix|nichts)|louder|volume up|turn (?:it )?up)\b/],
+  ["stumm", /\b(?:mute\w*|mutin\w*|mutant\w*|muten|muted|unmute|stumm\w*|entstumm\w*|ton (?:aus|weg|ab|an|ein|wieder an)|kein ton|sound (?:off|on|aus|an)|ruhe)\b/],
+  ["pause", /\b(?:pause|pausier\w*|anhalten|halt an|stopp?|stoppen|warte|wart|stop)\b/],
+  ["abspielen", /\b(?:weiterspielen|weiter spielen|spiel\w* weiter|mach\w* weiter|fortsetzen|fortfahren|abspielen|resume|unpause|play|los gehts?|weiter gehts?|geht weiter)\b/],
+  ["vollbild", /\b(?:vollbild\w*|full ?screen|grosses bild|ganzer bildschirm)\b/]
+];
+// Wer stark verstaerkt ("viel lauter", "noch leiser"), bekommt zwei Stufen.
+const VERSTAERKT = /\b(?:viel|noch|deutlich|richtig|ordentlich|stark|sehr|way|much|a lot)\b/;
+
+/**
+ * Ein Grundbefehl im Satz? { absicht, stufen } oder null. Nur fuer kurze
+ * Saetze ohne Titel - "oeffne Stumme Zeugen" ist kein Stummschalten.
+ */
+function grundbefehl(satz, { titelImSatz = false } = {}) {
+  const flach = befehle.flach(satz).replace(/ae/g, "ae");
+  const ohne = flach.replace(FUELLWORT, " ").replace(/\s+/g, " ").trim();
+  if (!ohne || titelImSatz) return null;
+  if (ohne.split(" ").length > 8) return null;
+  // Folge-, Spul- und Staffelbefehle haben eigene Wege.
+  if (/\b(?:folge|episode|staffel|season|sekunde\w*|minute\w*|second\w*)\b/.test(ohne)) return null;
+  // Nicht kombiniert ("pause und dann leiser") - das plant die KI.
+  if (/\b(?:und|dann|danach|aber|and|then)\b/.test(ohne)) return null;
+  const treffer = GRUNDBEFEHLE.filter(([, muster]) => muster.test(ohne));
+  if (treffer.length !== 1) return null;
+  const absicht = treffer[0][0];
+  const stufen = (absicht === "lauter" || absicht === "leiser") && VERSTAERKT.test(flach) ? 2 : 1;
+  return { absicht, stufen };
+}
+
+// --- Vosk oder genaue Erkennung? ------------------------------------------------------
+// Klare Befehle, die Vosk sicher versteht. Sagt die genaue Erkennung dazu
+// etwas anderes, hat Vosk recht: gemessen am 15.12.2026 in der echten App
+// hoerte Vosk "naechste folge", die genaue Erkennung (mit abgeschnittenem
+// Anfang) "Der Folge" - und "Naechste Folge" ging nicht mehr.
+const KLARE_BEFEHLE = new Set(["pause", "abspielen", "stumm", "lauter", "leiser", "vollbild", "naechste", "vorherige",
+  "intro", "spulen", "upscaling", "abbrechen", "hilfe"]);
+
+/**
+ * Welcher Text gilt? { text, quelle: "genau" | "vosk", grund }.
+ *   vosk      - was Vosk gehoert hat (Rohsatz ohne Weckwort)
+ *   genau     - was die genaue Erkennung daraus gemacht hat
+ *   bibliothek - Titel der eigenen Ablage (fuer das Nachplappern)
+ */
+function erkennungWaehlen({ vosk = "", genau = "", sprache = "de", bibliothek = [] } = {}) {
+  const v = String(vosk || "").trim();
+  const g = String(genau || "").trim();
+  if (!g) return { text: v, quelle: "vosk", grund: "keine-genaue" };
+  if (!v) return { text: g, quelle: "genau", grund: "kein-vosk" };
+  if (titelklang.kontextEcho(g, bibliothek)) return { text: v, quelle: "vosk", grund: "kontext-echo" };
+  const absichtVosk = befehle.verstehen(v, { sprache });
+  const absichtGenau = befehle.verstehen(g, { sprache });
+  const klarVosk = KLARE_BEFEHLE.has(absichtVosk.absicht)
+    || (absichtVosk.absicht === "folge" && !absichtVosk.titel);
+  if (klarVosk && absichtGenau.absicht !== absichtVosk.absicht) return { text: v, quelle: "vosk", grund: "klarer-befehl" };
+  return { text: g, quelle: "genau", grund: "genauer" };
 }
 
 // --- Texte -----------------------------------------------------------------------------
@@ -535,7 +644,10 @@ const SYSTEM = [
   "- \"mit Untertiteln\" bei einer Sprache gehört in fassung (untertitel=...), nicht ins Werkzeug untertitel.",
   "- Eine Frage (was, welche, wann, warum) will eine Auskunft und startet nichts.",
   "- \"das\", \"die Serie\" bei watchlist meint die laufende Serie (watchlist ohne titel).",
-  "- Erkennungsfehler: \"apps killing\", \"app skalieren\" = Upscaling; \"hause\" = Pause; \"volge\" = Folge.",
+  "- Erkennungsfehler: \"apps killing\", \"app skalieren\" = Upscaling; \"hause\" = Pause; \"volge\" = Folge; \"mutins\", \"muten\", \"mutant stream\" = mute (stumm).",
+  "- Flüche und Füllwörter (fucking, verdammt, oida) ignorieren.",
+  "- Ton aus, Ton an, mute, stumm, ruhe = wiedergabe stumm. \"Ton\" heißt nie Sprachfassung; fassung nur bei einer genannten Sprache.",
+  "- Player zu, schließen, beenden, aus = player_schliessen (nicht vollbild).",
   "- frage nur bei echter Mehrdeutigkeit setzen (dann schritte []), sonst frage \"\".",
   "- Fragen nach Verlauf, aktueller Folge, Empfehlungen, Ruckeln/Fehlern: AUSKUNFT-Werkzeug, antwort \"\". Erfinde nie Fakten über Serien, Folgen oder Termine.",
   "- antwort bleibt leer, wenn schritte etwas tun (ELFIX bestätigt selbst). Nur bei schritte [] kurz sagen, warum nicht. sprache = de|en|fr|es|it.",
@@ -552,6 +664,7 @@ const SYSTEM = [
   "Satz: geh zu minute zwölf -> {\"sprache\":\"de\",\"schritte\":[{\"tool\":\"springen\",\"sekunden\":720}],\"antwort\":\"\",\"frage\":\"\"}",
   "Satz: nimm das von der watchlist -> {\"sprache\":\"de\",\"schritte\":[{\"tool\":\"watchlist\",\"aktion\":\"entfernen\"}],\"antwort\":\"\",\"frage\":\"\"}",
   "Satz: heast wos hob i gestern gschaut -> {\"sprache\":\"de\",\"schritte\":[{\"tool\":\"verlauf\",\"anzahl\":3}],\"antwort\":\"\",\"frage\":\"\"}",
+  "Satz: mach den fucking ton aus -> {\"sprache\":\"de\",\"schritte\":[{\"tool\":\"wiedergabe\",\"aktion\":\"stumm\"}],\"antwort\":\"\",\"frage\":\"\"}",
   "Satz: geh bitte buch mir einen flug -> {\"sprache\":\"de\",\"schritte\":[],\"antwort\":\"Das kann ELFIX nicht.\",\"frage\":\"\"}"
 ].join("\n");
 
@@ -693,6 +806,57 @@ function erstellen(wege) {
   let kiKandidaten = null; // { liste: [{ titel, url, providerId, anbieter }], zeit }
   let kiFrage = null;      // die KI hat zurueckgefragt: der naechste Satz ist die Antwort
 
+  // Die Titel der eigenen Ablage (Watchlist, Verlauf, Runden) - fuer die
+  // Laut-Zuordnung. Einmal je Satz vorbereitet, nicht je Vergleich.
+  let bibliothekStand = { zeit: -1, liste: [], eintraege: [] };
+  let alternativen = [];
+  function bibliothek() {
+    if (bibliothekStand.zeit === zuletztZug && bibliothekStand.eintraege.length) return bibliothekStand;
+    // Eintraege: "Titel" oder { titel, angefangen }. Angefangene bekommen in
+    // der Laut-Zuordnung einen Vorsprung.
+    const roh = [...(wege.bibliothek ? wege.bibliothek() : []),
+      ...(wege.watchlist ? wege.watchlist() : []).map((e) => ({ titel: e.titel, angefangen: e.fortschritt === true }))];
+    const jeTitel = new Map();
+    for (const eintrag of roh) {
+      const titel = typeof eintrag === "string" ? eintrag : eintrag?.titel;
+      if (typeof titel !== "string" || !titel.trim()) continue;
+      const angefangen = typeof eintrag === "object" && eintrag.angefangen === true;
+      const bisher = jeTitel.get(titel);
+      if (!bisher) jeTitel.set(titel, { titel, angefangen });
+      else if (angefangen) bisher.angefangen = true;
+    }
+    const werte = [...jeTitel.values()].sort((a, b) => Number(b.angefangen) - Number(a.angefangen)).slice(0, 400);
+    bibliothekStand = { zeit: zuletztZug, liste: werte.map((e) => e.titel),
+      eintraege: werte.map((e) => ({ ...titelklang.vorbereiten(e.titel), angefangen: e.angefangen })) };
+    return bibliothekStand;
+  }
+
+  /**
+   * Ein gesagter (oder von der KI abgeschriebener) Titel auf einen Titel der
+   * eigenen Ablage - "Blitz" ist Bleach, "Ragnar Crimson" ist Ragna Crimson.
+   * Passt nichts sicher, bleibt der Titel, wie er war (dann sucht ELFIX).
+   */
+  function titelAufloesen(titel, satz = "") {
+    const gesagt = String(titel || "").trim();
+    if (!gesagt) return gesagt;
+    // Zuerst der gesprochene Satz: das Modell waehlt aus den mitgeschickten
+    // Titeln sonst gern einen aehnlich klingenden falschen (gemessen: "Yu Yu
+    // zu Kaisen" -> Yu Yu Hakusho statt Jujutsu Kaisen).
+    let ausSatz = satz ? titelklang.finden(satz, bibliothek().eintraege) : null;
+    // Was Vosk gehoert hat, als zweite Meinung.
+    for (const andere of satz ? alternativen : []) {
+      if (ausSatz) break;
+      ausSatz = titelklang.finden(andere, bibliothek().eintraege);
+    }
+    if (ausSatz) {
+      if (ausSatz.titel !== gesagt) protokoll(`Titel "${gesagt}" -> "${ausSatz.titel}" (aus dem Satz, ${ausSatz.punkte.toFixed(2)})`);
+      return ausSatz.titel;
+    }
+    const treffer = titelklang.finden(gesagt, bibliothek().eintraege);
+    if (treffer && treffer.titel !== gesagt) protokoll(`Titel "${gesagt}" -> "${treffer.titel}" (${treffer.punkte.toFixed(2)})`);
+    return treffer ? treffer.titel : gesagt;
+  }
+
   function gespraechAufraeumen() {
     if (jetzt() - zuletztZug > GESPRAECH_MS) {
       gespraech = [];
@@ -708,6 +872,18 @@ function erstellen(wege) {
     if (gespraech.length > ZUEGE) gespraech.splice(0, gespraech.length - ZUEGE);
   }
 
+  // Auf der Anbieterseite gibt es keinen Auftrag mit Titel. Dann der Titel
+  // aus der Watchlist mit derselben Serienadresse, sonst der Teil der Adresse
+  // ("black-clover" -> "Black Clover") - ohne ihn haette "setz das auf die
+  // Watchlist" keinen Bezug.
+  function titelZurAdresse(adresse) {
+    const gelesen = folgenadresse.lesen(adresse);
+    if (!gelesen?.slug) return "";
+    const eintrag = (wege.watchlist ? wege.watchlist() : []).find((e) => folgenadresse.lesen(e.url || "")?.slug === gelesen.slug);
+    if (eintrag?.titel) return eintrag.titel;
+    return gelesen.slug.split("-").filter(Boolean).map((wort) => wort[0].toUpperCase() + wort.slice(1)).join(" ");
+  }
+
   async function lageLesen() {
     const grob = regeln && wege.wiedergabe ? wege.wiedergabe() : { art: "" };
     let lage = null;
@@ -717,7 +893,7 @@ function erstellen(wege) {
     return {
       art: grob.art,
       url: grob.url || "",
-      titel: lage?.titel || "",
+      titel: lage?.titel || titelZurAdresse(grob.url || ""),
       staffel: lage?.staffel ?? gelesen?.staffel ?? null,
       folge: lage?.folge ?? gelesen?.folge ?? null,
       ...(lage || {}),
@@ -730,7 +906,12 @@ function erstellen(wege) {
     return { ok, text: schluessel ? text(schluessel, s, werte) : "", ...mehr };
   }
 
-  async function werkzeugAusfuehren(schritt, s, kontext) {
+  async function werkzeugAusfuehren(schrittRoh, s, kontext) {
+    let schritt = schrittRoh;
+    // Titel aus der KI gehen ueber die Laut-Zuordnung (ausser bei oeffnen,
+    // das es selbst tut).
+    if (schritt.titel && ["weiterschauen", "folge", "watchlist"].includes(schritt.tool)) schritt = { ...schritt, titel: titelAufloesen(schritt.titel, kontext.satz) };
+    if (schritt.aehnlich_wie) schritt = { ...schritt, aehnlich_wie: titelAufloesen(schritt.aehnlich_wie, kontext.satz) };
     const lage = kontext.lage;
     switch (schritt.tool) {
       case "wiedergabe":
@@ -764,6 +945,7 @@ function erstellen(wege) {
         return folgeAusfuehren(schritt, s, kontext);
       case "oeffnen": {
         kiKandidaten = null;
+        schritt = { ...schritt, titel: titelAufloesen(schritt.titel, kontext.satz) };
         const r = await regeln.ausfuehren({ absicht: "oeffnen", titel: schritt.titel, sprache: s });
         fokus = { titel: regeln.zuletztGeoeffnet?.titel || schritt.titel };
         return { ok: true, klassisch: r };
@@ -909,7 +1091,9 @@ function erstellen(wege) {
     }
     if (schritt.wann === "gestern" || schritt.wann === "heute") {
       const tag = schritt.wann === "gestern" ? 1 : 0;
-      const eintrag = (verlauf() || []).find((e) => !e.raum && tagVon(e.zeit, jetzt()) === tag);
+      // Auch in der Watchparty Geschautes zaehlt - die Regeln oeffnen dann den
+      // Eintrag mit dem juengsten Stand.
+      const eintrag = (verlauf() || []).find((e) => tagVon(e.zeit, jetzt()) === tag);
       if (!eintrag) return ergebnis(false, "nichtsZumWeiterschauen", s);
       const r = await regeln.ausfuehren({ absicht: "weiterschauen", titel: eintrag.titel, sprache: s });
       fokus = { titel: eintrag.titel };
@@ -981,7 +1165,10 @@ function erstellen(wege) {
   }
 
   /** Einen geprueften Plan ausfuehren und eine einzige Antwort geben. */
-  async function planAusfuehren(plan, satz, quelle) {
+  async function planAusfuehren(planRoh, satz, quelle) {
+    // Erst aussortieren, was der Satz nicht hergibt - dann sieht die Rettung
+    // unten, ob ueberhaupt etwas Brauchbares uebrig ist.
+    let plan = { ...planRoh, schritte: planBelegen(planRoh.schritte, satz) };
     const s = spracheErkennen(satz, sprache());
     // Eine Bestaetigung des Modells in der falschen Sprache wird nicht
     // gesagt - dann sprechen die Ergebnisse der Schritte fuer sich.
@@ -994,6 +1181,13 @@ function erstellen(wege) {
       nachfragen();
       return { getan: "ki-frage", frage: plan.frage };
     }
+    // Hat das Modell nichts geplant, steht aber "oeffne/starte/spiel ..." mit
+    // einem Titel der eigenen Ablage im Satz, ist das ein Oeffnen. Gemessen:
+    // "kannst du Frieren starten" las das Modell als Verb "frieren".
+    if (!plan.schritte.length && !plan.frage && START_VERB.test(befehle.flach(satz))) {
+      const titelImSatz = titelklang.finden(satz, bibliothek().eintraege);
+      if (titelImSatz) plan = { ...plan, schritte: [{ tool: "oeffnen", titel: titelImSatz.titel }], antwort: "" };
+    }
     if (!plan.schritte.length) {
       const satzAntwort = plan.antwort || text("nichtVerstanden", s);
       zugMerken(satz, [], satzAntwort);
@@ -1002,8 +1196,15 @@ function erstellen(wege) {
       return { getan: "ki-nichts", antwort: satzAntwort };
     }
     const geordnet = planOrdnen(plan.schritte);
+    if (!geordnet.length) {
+      const nichts = text("nichtVerstanden", s);
+      zugMerken(satz, [], nichts);
+      zustand("antworten", { text: nichts });
+      antworten(nichts, { art: "hinweis", sprache: s, quelle });
+      return { getan: "ki-nichts", antwort: nichts };
+    }
     zustand("ausfuehren", { schritte: geordnet.map(schrittKurz) });
-    const kontext = { lage: await lageLesen() };
+    const kontext = { lage: await lageLesen(), satz };
     kontext.urlVorher = kontext.lage.url || "";
     const ergebnisse = [];
     sammler = [];
@@ -1072,7 +1273,7 @@ function erstellen(wege) {
   async function kiFragen(satz) {
     const lage = await lageLesen();
     const eintraege = (verlauf() || []).slice(0, 8);
-    const titel = [...new Set([...(wege.watchlist ? wege.watchlist() : []).slice(0, 30).map((e) => e.titel), ...eintraege.map((e) => e.titel)])];
+    const titel = [...new Set([...eintraege.map((e) => e.titel), ...bibliothek().liste])].slice(0, 50);
     const kandidaten = kiKandidaten
       ? kiKandidaten.liste.map((e, i) => ({ nummer: i + 1, titel: e.titel }))
       : regeln.letzteKandidaten;
@@ -1115,6 +1316,7 @@ function erstellen(wege) {
       const satz = String(ereignis?.roh || ereignis?.text || "").trim();
       const quelle = ereignis?.quelle || "";
       if (!satz) return { getan: "nichts" };
+      alternativen = typeof ereignis?.vosk === "string" && ereignis.vosk.trim() && ereignis.vosk.trim() !== satz ? [ereignis.vosk.trim()] : [];
       gespraechAufraeumen();
       zustand("verstehen", { satz });
 
@@ -1128,40 +1330,84 @@ function erstellen(wege) {
       const absicht = befehle.verstehen(satz, { sprache: s });
       const regelnOffen = regeln.offen && jetzt() <= regeln.offen.bis;
       const ki = kiAktiv();
-      const direkt = !ki || (!kiFrage && (regelnOffen || direktTauglich(satz, absicht) || kurzeSuche(satz, absicht)));
 
-      if (direkt) {
+      // Robuste Grundbefehle (Ton, Lautstaerke, Pause ...) - ohne KI sofort,
+      // mit KI nur als Rueckfall, wenn sie ausfaellt oder nichts plant.
+      const titelImSatz = Boolean(titelklang.finden(satz, bibliothek().eintraege));
+      const grund = !regelnOffen && !kiFrage ? grundbefehl(satz, { titelImSatz }) : null;
+      const grundAusfuehren = async (weg) => {
+        let r;
+        for (let stufe = 0; stufe < grund.stufen; stufe += 1) r = await regeln.ausfuehren({ absicht: grund.absicht, sprache: spracheErkennen(satz, s) });
+        zugMerken(satz, [{ tool: `grund:${grund.absicht}` }], "");
+        zustand("bereit");
+        return { ...r, weg };
+      };
+
+      // Die festen Regeln - ohne KI der Weg fuer alles, mit KI der Rueckfall.
+      const regelnAusfuehren = async (weg) => {
         // "Starte Folge 20" nach "Oeffne Black Clover": laeuft nichts, ist
         // die Serie aus dem Gespraech gemeint - statt "Welche Serie?".
         const laeuftNichts = !(wege.wiedergabe ? wege.wiedergabe() : {})?.art;
-        const r = absicht.absicht === "folge" && !absicht.titel && laeuftNichts && fokus?.titel && !regelnOffen
-          ? await regeln.ausfuehren({ ...absicht, titel: fokus.titel })
-          : await regeln.verarbeiten(ereignis);
-        // Auch direkte Befehle gehoeren zum Gespraech: "Oeffne Naruto" und
+        // "oeffne blitz" ist Bleach aus der eigenen Ablage; eine kurze Suche
+        // sucht den richtig geschriebenen Titel.
+        const aufgeloest = !regelnOffen && ["oeffnen", "weiterschauen", "folge"].includes(absicht.absicht) && absicht.titel
+          ? titelAufloesen(absicht.titel, satz) : "";
+        const sucheAufgeloest = !regelnOffen && absicht.absicht === "suche" && absicht.text ? titelAufloesen(absicht.text, satz) : "";
+        let r;
+        if (absicht.absicht === "folge" && !absicht.titel && laeuftNichts && fokus?.titel && !regelnOffen) {
+          r = await regeln.ausfuehren({ ...absicht, titel: fokus.titel });
+        } else if (aufgeloest && aufgeloest !== absicht.titel) {
+          r = await regeln.ausfuehren({ ...absicht, titel: aufgeloest });
+        } else if (sucheAufgeloest && sucheAufgeloest !== absicht.text) {
+          r = await regeln.ausfuehren({ ...absicht, text: sucheAufgeloest });
+        } else {
+          r = await regeln.verarbeiten(ereignis);
+        }
+        // Auch so Ausgefuehrtes gehoert zum Gespraech: "Oeffne Naruto" und
         // danach "auf Englisch" muss sich auf Naruto beziehen.
         const geoeffnet = regeln.zuletztGeoeffnet;
-        // Eine neue Titelsuche der Regeln ersetzt die Vorschlagsliste der KI.
         if (["oeffnen", "auswahl", "keine-treffer"].includes(r?.getan)) kiKandidaten = null;
         if (geoeffnet && ["oeffnen", "weiterschauen", "folge"].includes(r?.getan)) fokus = { titel: geoeffnet.titel };
         zugMerken(satz, [{ tool: `regel:${absicht.absicht}` }], "");
         zustand("bereit");
-        return { ...r, weg: "direkt" };
+        return { ...r, weg };
+      };
+
+      if (!ki) {
+        if (grund) return grundAusfuehren("grundbefehl");
+        return regelnAusfuehren("direkt");
       }
 
+      // Mit KI geht jeder Satz zuerst durch die KI (Wunsch des Nutzers,
+      // 15.12.2026: "immer zuerst durch KI laufen lassen").
       kiFrage = null;
       zustand("verarbeiten", { satz });
       let ergebnisKi;
       try {
         ergebnisKi = await kiFragen(satz);
       } catch (fehler) {
-        // Rueckfall: so wie "Hey Elfix" ohne KI war.
         protokoll(`KI nicht verfuegbar (${fehler?.message || fehler}) - Regeln`);
-        const r = await regeln.verarbeiten(ereignis);
-        zugMerken(satz, [{ tool: `regel:${absicht.absicht}` }], "");
-        zustand("bereit");
-        return { ...r, weg: "rueckfall", fehler: String(fehler?.message || fehler) };
+        if (grund) return { ...(await grundAusfuehren("rueckfall")), fehler: String(fehler?.message || fehler) };
+        return { ...(await regelnAusfuehren("rueckfall")), fehler: String(fehler?.message || fehler) };
       }
-      const r = await planAusfuehren(ergebnisKi.plan, satz, quelle);
+      // Plant die KI nichts, ist aber ein Grundbefehl klar erkennbar ("mute
+      // den fucking stream"), wird er trotzdem ausgefuehrt.
+      if (!planBelegen(ergebnisKi.plan.schritte, satz).length && !ergebnisKi.plan.frage && grund) {
+        protokoll(`KI ohne Plan fuer "${satz}" - Grundbefehl ${grund.absicht}`);
+        return grundAusfuehren("ki-rueckfall");
+      }
+      // Lauter/leiser: sagt der Satz eindeutig "zu laut", aber die KI plant
+      // "lauter", gilt der Satz (gemessen: "des is z laut" -> lauter).
+      let plan = ergebnisKi.plan;
+      if (grund && (grund.absicht === "lauter" || grund.absicht === "leiser")) {
+        const gegenteil = grund.absicht === "lauter" ? "leiser" : "lauter";
+        if (plan.schritte.some((schritt) => schritt.tool === "lautstaerke" && schritt.aktion === gegenteil)) {
+          protokoll(`KI wollte ${gegenteil}, der Satz sagt ${grund.absicht}`);
+          plan = { ...plan, schritte: plan.schritte.map((schritt) => (schritt.tool === "lautstaerke" && schritt.aktion === gegenteil
+            ? { ...schritt, aktion: grund.absicht } : schritt)) };
+        }
+      }
+      const r = await planAusfuehren(plan, satz, quelle);
       zustand("bereit");
       return { ...r, weg: "ki", ms: ergebnisKi.ms };
     },
@@ -1176,7 +1422,7 @@ function erstellen(wege) {
       if (!kiAktiv()) return { ok: true, weg: "regeln", absicht, ki: false };
       const beginn = jetzt();
       const { plan, ms } = await kiFragen(satz);
-      return { ok: true, weg: direkt ? "direkt" : "ki", absicht, ki: true, plan: { ...plan, schritte: planOrdnen(plan.schritte) },
+      return { ok: true, weg: direkt ? "direkt" : "ki", absicht, ki: true, plan: { ...plan, schritte: planOrdnen(planBelegen(plan.schritte, satz)) },
         ms: ms ?? jetzt() - beginn, gesamtMs: jetzt() - beginn };
     },
     /** Ein Klick in die angebotene Auswahl (1..n). */
@@ -1205,6 +1451,6 @@ function erstellen(wege) {
 }
 
 module.exports = {
-  erstellen, WERKZEUGE, ANTWORT_SCHEMA, SYSTEM, schrittPruefen, planPruefen, planOrdnen, direktTauglich,
-  kontextBauen, kurzeSuche, spracheErkennen, diagnoseBewerten, fassungFinden, hosterFinden, text, GESPRAECH_MS
+  erstellen, WERKZEUGE, ANTWORT_SCHEMA, SYSTEM, schrittPruefen, planPruefen, planOrdnen, planBelegen, direktTauglich,
+  kontextBauen, kurzeSuche, spracheErkennen, diagnoseBewerten, erkennungWaehlen, grundbefehl, fassungFinden, hosterFinden, text, GESPRAECH_MS
 };

@@ -44,6 +44,9 @@
   // "hey i'll fix ...". Beide nur nach einer Anrede - und "i'll fix" nicht vor
   // "it", "that" ...: "Hey, I'll fix it" sagt in Filmen jemand anderes.
   const EIN_FIX = new RegExp(`(?:^|\\s)${ANREDE}\\s+(?:\\S{1,4}\\s+)?ein\\s+fix(?=\\s|$)`, "u");
+  // Und "herr will fix" (4 von 124 gemessenen Befehlen, 15.12.2026): nur
+  // diese kurzen Fuellwoerter zwischen Anrede und "fix".
+  const FUELL_FIX = /(?:^|\s)(?:herr|hey|he|hier|harry)\s+(?:wie|will|wil|wir|ihr|die|d|l|ein|er)\s+fix(?=\s|$)/u;
   const ILL_FIX = /(?:^|\s)(?:hey|hi|okay|ok)\s+i\s*ll\s+fix(?!\s+(?:it|that|this|them|him|her|you|everything|the|a|my|your|his|our)\b)(?=\s|$)/u;
 
   function normal(text) {
@@ -62,10 +65,10 @@
 
   function weckTreffer(satz, empfindlichkeit = "normal") {
     if (empfindlichkeit === "niedrig") {
-      return MIT_ANREDE.exec(satz) || AM_ANFANG.exec(satz) || L_FIX_ANREDE.exec(satz) || EIN_FIX.exec(satz) || ILL_FIX.exec(satz);
+      return MIT_ANREDE.exec(satz) || AM_ANFANG.exec(satz) || L_FIX_ANREDE.exec(satz) || EIN_FIX.exec(satz) || ILL_FIX.exec(satz) || FUELL_FIX.exec(satz);
     }
     const normalTreffer = MIT_ANREDE.exec(satz) || AM_ANFANG.exec(satz) || L_FIX.exec(satz) || NUR_FIX.exec(satz)
-      || EIN_FIX.exec(satz) || ILL_FIX.exec(satz);
+      || EIN_FIX.exec(satz) || ILL_FIX.exec(satz) || FUELL_FIX.exec(satz);
     if (normalTreffer || empfindlichkeit !== "hoch") return normalTreffer;
     return HOCH.exec(satz);
   }
@@ -125,5 +128,33 @@
     return worte.slice(bis + 1).join(" ").replace(/^[\s,.!?:;-]+/, "").trim();
   }
 
-  return { weckwort, bereinigen, normal, weckwortAbtrennen };
+  // --- Zweitpruefung des Weckworts --------------------------------------------
+  //
+  // Mit einer echten Stimme (gemessen am 15.12.2026, Corsair-Headset) erkannte
+  // Vosk "Hey Elfix" nur in 19 von 24 Saetzen ("hell sechs", "elf hoechst",
+  // "w x"). Die genaue Erkennung (Qwen3-ASR) schrieb dieselben Stellen als
+  // "Hey Elfix", "Elfex", "Hellfix" oder "Netflix". Klingt ein Satz fuer Vosk
+  // nur beinahe nach dem Weckwort, entscheidet deshalb die genaue Erkennung.
+  const BEINAHE = /^(?:hell|hel|helf|elf|el|ell|l|hallo|hey|he|hi|ey|w|h|herr|harry|hier)(?=\s|$)/u;
+
+  /** Koennte das ein verhoertes "Hey Elfix" sein? (Vosk-Text, normalisiert) */
+  function weckwortBeinahe(text) {
+    const satz = normal(text);
+    return Boolean(satz) && satz.split(" ").length <= 12 && BEINAHE.test(satz);
+  }
+
+  /** Ist dieses Wort der Name, so wie die genaue Erkennung ihn schreibt? */
+  function istWeckName(wort) {
+    const w = String(wort || "").toLowerCase().replace(/ph/g, "f").replace(/[^a-z]/g, "");
+    // "Felix" und "Elf" kommen in Filmen vor - gemessen als Fehlalarme.
+    if (!w || w === "felix" || w === "elf" || w === "fix" || w.length < 2 || w.length > 9) return false;
+    return /fl?(?:i|e|y)?(?:x|ks|cks|kz|chs|kx)$/.test(w);
+  }
+
+  /** Steht der Name in den ersten drei Woertern eines genau erkannten Satzes? */
+  function weckwortGenau(text) {
+    return String(text || "").split(/[\s,.!?;:]+/).filter(Boolean).slice(0, 3).some(istWeckName);
+  }
+
+  return { weckwort, bereinigen, normal, weckwortAbtrennen, weckwortBeinahe, weckwortGenau, istWeckName };
 }));

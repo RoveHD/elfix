@@ -189,6 +189,8 @@ function erstellen({ BrowserWindow, session, ipcMain, modell: modellQuelle, meld
       return true;
     },
     schweigen() { senden({ typ: "schweigen" }); },
+    /** Die Zweitpruefung hat "Hey Elfix" bestaetigt: jetzt auf den Befehl hoeren. */
+    geweckt() { senden({ typ: "geweckt" }); },
     /** Die Namen der Mikrofone - nur diese Sitzung darf sie lesen (Freigabe). */
     async mikrofone() {
       if (!fenster || fenster.isDestroyed()) return [];

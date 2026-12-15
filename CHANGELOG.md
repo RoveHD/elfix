@@ -3,6 +3,16 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.1.23 — 15. Dezember 2026
+
+- **„Hey ELFIX“ versteht echte Stimmen.** Gemessen mit einer echten Stimme über ein Headset: 30 von 30 Befehlen führten genau das Gesagte aus (vorher kam teils Unsinn an, etwa eine Titelsuche nach „mutins fucking stream“). Die genaue Erkennung nutzt jetzt Qwen3-ASR 1.7B (2,5 GB, wählbar; 0.6B bleibt als leichte Wahl) und bekommt die eigenen Titel als Hilfe mit: 3 statt 24 % falsche Wörter, 111 von 116 gesprochenen Titeln richtig.
+- **Weckwort mit Zweitprüfung.** Klingt ein Satz für Vosk nur beinahe nach „Hey ELFIX“, hört die genaue Erkennung ihn sich an. Mit echter Stimme 24 von 24 statt 19 von 24, ohne Fehlalarm bei Filmsätzen.
+- **Jeder Satz zuerst durch die KI.** Ton aus, lauter, leiser, Pause, weiter und Vollbild funktionieren trotzdem immer, auch mit Füll- und Schimpfwörtern und Verhörern („mute den fucking stream“, „mach den Ton aus“, „viel zu laut“).
+- **Angefangene Serien zuerst.** „Öffne Bleach“ führt zu der Folge, an der man steht, auch wenn sie in einer Watchparty geschaut wird. Gesprochene Titel werden über ihren Klang auf die eigene Bibliothek abgebildet („Blitz“ ist Bleach, „das Not“ ist Death Note).
+- **Weniger Fehlgriffe der KI.** Den Titel bestimmt das Gesagte. Fassung, Untertitel, Tempo, Hoster, Pause und Abspielen führt ELFIX nur aus, wenn im Satz davon die Rede ist. „Nächste Folge“ wird nicht mehr abgeschnitten.
+- **Behoben:** gleichlautende Befehle wurden lange nach einer Antwort als Echo verworfen; Navigation bei offenen Einstellungen landete falsch; auf der Anbieterseite kannte die KI den Titel nicht; ein abgebrochener Download zeigte einen Fehler.
+- **ELFIX-Intro.** Vor jeder neuen Folge im ELFIX-Player läuft ein fünf Sekunden langes Logo, während die Folge lädt. „Intro aus“ oben rechts schaltet es ab (wieder an: Einstellungen → Wiedergabe); Klick oder Esc überspringt es einmal. In der Watchparty hält es nichts auf.
+
 ## 2.1.22 — 15. Dezember 2026
 
 - **„Hey ELFIX“ mit lokaler KI.** Neben den festen Befehlen versteht der Sprachassistent jetzt freie Sätze, mehrere Anweisungen auf einmal, Korrekturen („nein, den anderen“), Rückfragen, Umgangssprache und Österreichisch – etwa „Spiel die nächste Folge, aber diesmal auf Deutsch“ oder „Spring zwei Folgen weiter und überspring das Intro“. Einfache Befehle laufen weiter sofort ohne KI. Die KI (Qwen 3.5 4B, Apache 2.0) läuft mit llama.cpp auf dem eigenen Rechner, ohne Konto und Kosten, und wird nur auf Knopfdruck geladen (rund 3 GB, mit Prüfsumme, fortsetzbar). Ohne KI bleibt alles wie bisher.

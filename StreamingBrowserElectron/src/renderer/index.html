@@ -816,6 +816,7 @@
             <div class="settings-group-head"><h4>Nach einer Folge</h4></div>
             <div class="settings-section-grid">
               <label class="check setting-row"><input id="autoplayNextEpisode" type="checkbox"><span><strong>Nächste Folge von selbst starten</strong><small>Nach einem kurzen Zähler. Aus: „Nächste Folge“ steht trotzdem da.</small></span></label>
+              <label class="check setting-row"><input id="elfixIntro" type="checkbox"><span><strong>ELFIX-Intro vor jeder Folge</strong><small>Fünf Sekunden Logo, während die Folge lädt. Im Intro oben rechts „Intro aus“ schaltet es ab.</small></span></label>
               <label class="check setting-row"><input id="schlafmodus" type="checkbox"><span><strong>Schlafmodus: „Bist du noch wach?“</strong><small>Nach zwei Folgen ohne Eingabe fragt der Player nach.</small></span></label>
               <label class="check setting-row"><input id="fillerUeberspringen" type="checkbox"><span><strong>Filler-Folgen überspringen</strong><small>Nur reine Filler laut AnimeFillerList.</small></span></label>
               <label class="setting-row setting-feld"><span><strong>Weiterschauen danach</strong><small>Bei Filmen ändert sich nichts.</small></span>
@@ -1065,9 +1066,10 @@
               <label class="setting-row setting-feld"><span><strong>Sprache der Spracherkennung</strong><small>Befehle versteht ELFIX in allen fünf Sprachen; erkannt wird die gewählte. Jede Sprache lädt beim ersten Mal ihr eigenes Modell (30–50 MB).</small></span><select id="sprachsucheSprache"><option value="auto">Automatisch (Systemsprache)</option><option value="de">Deutsch</option><option value="en">English</option><option value="fr">Français</option><option value="es">Español</option><option value="it">Italiano</option></select></label>
               <label class="setting-row setting-feld"><span><strong>Weckwort-Empfindlichkeit</strong><small>Niedrig braucht eine Anrede („Hey ELFIX“) und reagiert seltener auf Filme. Hoch hört auch Verhörer mitten im Satz.</small></span><select id="assistentEmpfindlichkeit"><option value="niedrig">Niedrig</option><option value="normal">Normal</option><option value="hoch">Hoch</option></select></label>
               <label class="setting-row setting-feld"><span><strong>Mikrofon</strong><small id="assistentMikrofonHinweis">Die Namen erscheinen, sobald „Hey ELFIX“ einmal zugehört hat.</small></span><select id="assistentMikrofon"><option value="">Standard des Systems</option></select></label>
-              <label class="check setting-row"><input id="assistentGenau" type="checkbox"><span><strong>Befehle genauer erkennen</strong><small>Nach „Hey ELFIX“ hört Qwen3-ASR den Befehl noch einmal genau an – lokal, rund 0,2 s auf der Grafikkarte. Gemessen: 16 statt 55 % falsche Wörter.</small></span></label>
+              <label class="check setting-row"><input id="assistentGenau" type="checkbox"><span><strong>Befehle genauer erkennen</strong><small>Nach „Hey ELFIX“ hört Qwen3-ASR den Befehl noch einmal genau an – lokal auf der Grafikkarte, mit deinen Titeln als Hilfe. Gemessen (1.7B): 3 statt 55 % falsche Wörter, 111 von 116 Titeln richtig.</small></span></label>
+              <label class="setting-row setting-feld"><span><strong>Erkennungsmodell</strong><small>1.7B erkennt deutlich besser (0,2–0,5 s); 0.6B ist kleiner und schneller.</small></span><select id="assistentAsrModell"><option value="qwen3-asr-1.7b">Qwen3-ASR 1.7B · 2,5 GB · empfohlen</option><option value="qwen3-asr-0.6b">Qwen3-ASR 0.6B · 1,0 GB · leicht</option></select></label>
               <div class="setting-row assistent-modell">
-                <span><strong>Qwen3-ASR 0.6B</strong><small id="assistentAsrStatus">Nicht geladen.</small></span>
+                <span><strong id="assistentAsrName">Qwen3-ASR 1.7B</strong><small id="assistentAsrStatus">Nicht geladen.</small></span>
                 <div class="assistent-knoepfe">
                   <button type="button" class="soft-action" id="assistentAsrLaden">Herunterladen</button>
                   <button type="button" class="soft-action" id="assistentAsrAbbrechen" hidden>Abbrechen</button>

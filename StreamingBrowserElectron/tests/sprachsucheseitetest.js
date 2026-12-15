@@ -9,15 +9,16 @@ const pruefungen = [];
 const pruefe = (n, b, d) => { pruefungen.push(Boolean(b)); console.log(`${b ? "OK  " : "FAIL"}  ${n}${d !== undefined ? "   -> " + d : ""}`); };
 const ruhen = async () => { for (let i = 0; i < 10; i += 1) await new Promise((ok) => setImmediate(ok)); };
 
-function buehne({ mikrofon = true, modellFehler = false } = {}) {
+function buehne({ mikrofon = true, modellFehler = false, genau = false } = {}) {
   const gemeldet = [];
-  const zustand = { befehl: null, erkenner: null, spurenGestoppt: 0, zeitgeber: [] };
+  const zustand = { befehl: null, erkenner: null, spurenGestoppt: 0, zeitgeber: [], uhr: 1_000_000, gesprochen: [], abgebrochen: 0 };
   class Erkenner {
     constructor() { this.horcher = {}; zustand.erkenner = this; }
     on(name, fn) { this.horcher[name] = fn; }
     acceptWaveform() {}
     remove() { this.entfernt = true; }
-    sagen(text) { this.horcher.result?.({ result: { text } }); }
+    setWords(an) { this.mitWorten = an; }
+    sagen(text, worte) { this.horcher.result?.({ result: { text, ...(worte ? { result: worte } : {}) } }); }
     teil(text) { this.horcher.partialresult?.({ result: { partial: text } }); }
   }
   class Modell {
@@ -29,19 +30,25 @@ function buehne({ mikrofon = true, modellFehler = false } = {}) {
     }
     on(name, fn) { this.horcher[name] = fn; }
   }
-  const knoten = () => ({ connect() {}, disconnect() {} });
+  const knoten = () => { const k = { connect() {}, disconnect() {} }; zustand.knoten = k; return k; };
   const fenster = {
     ElfixSprachsucheHost: {
       modellUrl: async () => "https://sprachmodell.elfix.invalid/de.tar.gz",
       mikrofon: async () => mikrofon,
       melden: (e) => gemeldet.push(e),
-      onBefehl: (fn) => { zustand.befehl = fn; }
+      onBefehl: (fn) => { zustand.befehl = fn; },
+      konfig: async () => ({ genau })
     },
+    btoa: (binaer) => Buffer.from(binaer, "binary").toString("base64"),
     Vosk: { Model: Modell },
     AudioContext: class { constructor() { this.sampleRate = 48000; this.destination = {}; }
       createMediaStreamSource() { return knoten(); } createScriptProcessor() { return knoten(); } close() { return Promise.resolve(); } },
     navigator: { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [{ stop: () => { zustand.spurenGestoppt += 1; } }] }) } },
     console,
+    // Sprachausgabe: merkt sich die Aeusserungen; onend ruft der Test selbst.
+    speechSynthesis: { getVoices: () => [], cancel: () => { zustand.abgebrochen += 1; }, speak: (rede) => { zustand.gesprochen.push(rede); } },
+    SpeechSynthesisUtterance: class { constructor(text) { this.text = text; } },
+    Date: { now: () => zustand.uhr },
     setTimeout: (fn, ms) => { const t = { fn, ms }; zustand.zeitgeber.push(t); return t; },
     clearTimeout: (t) => { if (t) t.fn = null; }
   };
@@ -139,6 +146,83 @@ function buehne({ mikrofon = true, modellFehler = false } = {}) {
   b.zustand.erkenner.sagen("bitte");
   const leer = b.gemeldet.filter((e) => e.typ === "anfrage").at(-1);
   pruefe("Eine Nachfrage meldet auch kurze Antworten", leer?.quelle === "nachfrage" && leer.roh === "bitte", JSON.stringify(leer));
+
+  // --- Sprachausgabe: Echo, Unterbrechen, spaeteres Wiederholen ---
+  const e = buehne();
+  e.zustand.befehl({ typ: "start", modus: "weckwort" });
+  await ruhen();
+  e.zustand.befehl({ typ: "sprechen", text: "Springe zwei Folgen weiter", sprache: "de" });
+  pruefe("ELFIX spricht die Antwort", e.zustand.gesprochen.at(-1)?.text === "Springe zwei Folgen weiter");
+  e.zustand.erkenner.sagen("springe zwei folgen weiter");
+  pruefe("Die eigene Stimme loest nichts aus", !e.gemeldet.some((x) => x.typ === "anfrage"));
+  e.zustand.erkenner.teil("hey elfix");
+  pruefe("Weckwort waehrend der Antwort unterbricht", e.zustand.abgebrochen >= 1
+    && e.gemeldet.some((x) => x.typ === "gesprochen" && x.unterbrochen === true), JSON.stringify(e.gemeldet.filter((x) => x.typ === "gesprochen")));
+  e.zustand.uhr += 2000;
+  e.zustand.erkenner.sagen("springe zwei folgen weiter");
+  pruefe("Kurz danach gilt ein gleichlautender Satz noch als Echo", !e.gemeldet.some((x) => x.typ === "anfrage"));
+  // Eine halbe Stunde spaeter, per Knopf: derselbe Befehl ist ein Befehl.
+  e.zustand.uhr += 30 * 60000;
+  e.zustand.befehl({ typ: "start", modus: "einmal" });
+  await ruhen();
+  e.zustand.erkenner.sagen("spring zwei folgen weiter");
+  pruefe("Spaeter ist derselbe Satz wieder ein Befehl, kein Echo",
+    e.gemeldet.some((x) => x.typ === "anfrage" && x.roh === "spring zwei folgen weiter"), JSON.stringify(e.gemeldet.slice(-3)));
+  const st = buehne();
+  st.zustand.befehl({ typ: "start", modus: "weckwort" });
+  await ruhen();
+  st.zustand.befehl({ typ: "sprechen", text: "Hier sind fünf Vorschläge für dich", sprache: "de" });
+  st.zustand.erkenner.sagen("stopp");
+  pruefe("\"Stopp\" unterbricht und ist selbst kein Befehl", st.zustand.abgebrochen >= 1 && !st.gemeldet.some((x) => x.typ === "anfrage"));
+
+  // --- Genaue Erkennung: der Befehl wird ueber Wortzeiten ausgeschnitten ---
+  const g = buehne({ genau: true });
+  g.zustand.befehl({ typ: "start", modus: "weckwort" });
+  await ruhen();
+  pruefe("Mit genauer Erkennung liefert Vosk Wortzeiten", g.zustand.erkenner.mitWorten === true);
+  // 48 kHz; jede Probe traegt ihre Zeit, damit man sieht, was ausgeschnitten wurde.
+  let probe = 0;
+  const fuettern = (sekunden) => {
+    for (let i = 0; i < sekunden * 48000 / 4800; i += 1) {
+      const block = Float32Array.from({ length: 4800 }, () => ((probe++) / 48000) / 10);
+      g.zustand.knoten.onaudioprocess({ inputBuffer: { getChannelData: () => block } });
+    }
+  };
+  fuettern(1.3);
+  // "Hey Elfix" endet bei 1,0 s - Vosk meldet das aber erst bei 1,3 s, waehrend
+  // "naechste" (ab 1,1 s) schon gesprochen wird.
+  g.zustand.erkenner.sagen("hey elfix", [{ word: "hey", start: 0.2, end: 0.5 }, { word: "elfix", start: 0.5, end: 1.0 }]);
+  fuettern(1.2);
+  g.zustand.erkenner.sagen("nächste folge", [{ word: "nächste", start: 1.1, end: 1.6 }, { word: "folge", start: 1.6, end: 2.1 }]);
+  const genauAnfrage = g.gemeldet.find((x) => x.typ === "anfrage");
+  const wav = genauAnfrage?.audio ? Buffer.from(genauAnfrage.audio, "base64") : null;
+  const proben = wav ? (wav.length - 44) / 2 : 0;
+  const erste = wav ? wav.readInt16LE(44) / 32767 * 10 : -1;
+  pruefe("Die Aufnahme beginnt vor \"naechste\" (1,1 s), nicht beim spaeten Satzende", wav && erste > 0.7 && erste < 1.1,
+    `erste Probe bei ${erste.toFixed(2)} s`);
+  pruefe("und reicht bis nach \"folge\" (2,1 s + Nachlauf)", Math.abs(proben / 16000 - (2.4 - 0.75)) < 0.05, `${(proben / 16000).toFixed(2)} s`);
+  pruefe("Wortzeiten kommen nicht als Weckwort-Rest mit", genauAnfrage?.mitWeckwort === false);
+
+  // --- Zweitpruefung: beinahe "Hey Elfix" (echte Stimme: "hell sechs startet ...") ---
+  const z = buehne({ genau: true });
+  z.zustand.befehl({ typ: "start", modus: "weckwort" });
+  await ruhen();
+  const block = Float32Array.from({ length: 4800 }, () => 0.1);
+  for (let i = 0; i < 20; i += 1) z.zustand.knoten.onaudioprocess({ inputBuffer: { getChannelData: () => block } });
+  z.zustand.erkenner.sagen("hell sechs startet tag enthalten", [{ word: "hell", start: 0.1, end: 0.4 }, { word: "enthalten", start: 1.2, end: 1.8 }]);
+  const pruefung = z.gemeldet.find((x) => x.typ === "weckpruefung");
+  pruefe("Beinahe-Weckwort geht mit Aufnahme zur Zweitpruefung", pruefung && pruefung.roh === "hell sechs startet tag enthalten" && pruefung.audio.length > 100,
+    JSON.stringify(z.typen()));
+  pruefe("... aber nicht als Anfrage", !z.gemeldet.some((x) => x.typ === "anfrage"));
+  z.zustand.befehl({ typ: "geweckt" });
+  pruefe("Bestaetigt: die Seite hoert auf den Befehl", z.typen().includes("weckwort") && z.typen().at(-1) === "zustand:hoert", z.typen().join(","));
+  z.zustand.erkenner.sagen("nächste folge", [{ word: "nächste", start: 2.0, end: 2.4 }, { word: "folge", start: 2.4, end: 2.8 }]);
+  pruefe("... und der naechste Satz ist der Befehl", z.gemeldet.some((x) => x.typ === "anfrage" && x.roh === "nächste folge"));
+  const kein = buehne({ genau: true });
+  kein.zustand.befehl({ typ: "start", modus: "weckwort" });
+  await ruhen();
+  kein.zustand.erkenner.sagen("das ist ein ganz normaler satz im film");
+  pruefe("Gewoehnliche Filmsaetze loesen keine Zweitpruefung aus", !kein.gemeldet.some((x) => x.typ === "weckpruefung"));
 
   // --- Fehler ---
   const m = buehne({ mikrofon: false });

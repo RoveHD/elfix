@@ -4318,6 +4318,7 @@ function starten(neuerAuftrag) {
   vorschauQuelle = "";
   const alterAuftrag = auftrag;
   auftrag = { ...(neuerAuftrag || {}) };
+  introPruefen(auftrag);
   if (auftrag.id !== alterAuftrag?.id || auftrag.adresse !== alterAuftrag?.adresse) hochrechnerAntwort = null;
   // Bei einem neuen Medium einmal auswerten, bei einem Hosterwechsel dieselbe Ausgabe beibehalten.
   const gleicherAuftrag = alterAuftrag && (auftrag.id === alterAuftrag.id || (auftrag.url && auftrag.url === alterAuftrag.url))
@@ -4460,6 +4461,80 @@ function starten(neuerAuftrag) {
 
   schichtenZeigen();
 }
+
+/* ------------------------------------------------------------ Das ELFIX-Intro
+ *
+ * Fuenf Sekunden Logo vor jeder neuen Folge (nicht bei Hosterwechsel oder
+ * Neuladen derselben Folge). Laedt die Folge schneller, wartet sie, bis das
+ * Intro vorbei ist - so verdeckt es zugleich die Ladezeit. In einer Watchparty
+ * haelt es nichts auf: der gemeinsame Start beendet es, sonst liefe dieser
+ * Player den anderen hinterher. Der Knopf oben rechts schaltet es dauerhaft
+ * ab; Klick aufs Bild oder Esc ueberspringt es nur dieses Mal.
+ */
+const introEbene = document.getElementById("elfixIntro");
+const introBild = document.getElementById("elfixIntroBild");
+const introAusKnopf = document.getElementById("elfixIntroAus");
+let introFuerUrl = "";
+let introAktiv = false;
+let introHaelt = false;
+let introUhr = null;
+
+function introPruefen(neuerAuftrag) {
+  const url = String(neuerAuftrag?.url || "");
+  if (!url || url === introFuerUrl) return;
+  introFuerUrl = url;
+  if (neuerAuftrag.elfixIntro !== true || !introEbene || !introBild) return;
+  introStarten();
+}
+
+function introStarten() {
+  introAktiv = true;
+  introHaelt = false;
+  introEbene.classList.remove("geht");
+  introEbene.hidden = false;
+  introBild.muted = bild.muted;
+  introBild.volume = Math.max(0, Math.min(1, Number(lautstaerke.value) / 100 || bild.volume || 1));
+  try { introBild.currentTime = 0; } catch { /* noch nicht geladen */ }
+  introBild.play().catch(() => introEnde());
+  clearTimeout(introUhr);
+  // Haengt das Video (Datei fehlt, Decoder streikt), nie laenger als 9 s.
+  introUhr = setTimeout(() => introEnde(), 9000);
+}
+
+function introEnde() {
+  if (!introAktiv) return;
+  introAktiv = false;
+  clearTimeout(introUhr);
+  try { introBild.pause(); } catch { /* egal */ }
+  introEbene.classList.add("geht");
+  setTimeout(() => { if (!introAktiv) introEbene.hidden = true; }, 280);
+  if (introHaelt) {
+    introHaelt = false;
+    bild.play().catch(() => {});
+  }
+}
+
+introBild?.addEventListener("ended", introEnde);
+introBild?.addEventListener("error", introEnde);
+introEbene?.addEventListener("click", (ereignis) => { if (ereignis.target !== introAusKnopf) introEnde(); });
+introAusKnopf?.addEventListener("click", (ereignis) => {
+  ereignis.stopPropagation();
+  if (auftrag) auftrag.elfixIntro = false;
+  bruecke.introAus?.();
+  introEnde();
+});
+document.addEventListener("keydown", (ereignis) => {
+  if (introAktiv && ereignis.key === "Escape") { ereignis.preventDefault(); introEnde(); }
+}, true);
+// Die Folge ist fertig, das Intro noch nicht: allein wartet sie darauf.
+bild.addEventListener("play", () => {
+  if (!introAktiv) return;
+  if (inRunde) return;
+  introHaelt = true;
+  bild.pause();
+});
+// In der Runde beendet der gemeinsame Start das Intro.
+bild.addEventListener("playing", () => { if (introAktiv && inRunde) introEnde(); });
 
 bruecke.aufAuftrag(starten);
 bruecke.aufFillerEinstellung?.(fillerEinstellungZeigen);

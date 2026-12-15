@@ -46,6 +46,12 @@
   let nachhallBis = 0;
   let zuletztGesprochen = "";
   const NACHHALL_MS = 900;
+  // So lange nach dem Ende einer Antwort gilt ein sehr aehnlicher Satz noch
+  // als Echo (Raumhall, spaete Endergebnisse von Vosk). Danach ist derselbe
+  // Wortlaut wieder ein Befehl - sonst verwarf ELFIX "spring zwei Folgen
+  // weiter", wenn es das irgendwann selbst gesagt hatte.
+  const ECHO_MS = 5000;
+  let gesprochenEnde = 0;
   const STOPP = /^(?:stopp|stop|halt|sei still|ruhe|schweig|danke|passt|ok danke|genug|aus|shut up|be quiet|that s enough|arrete|basta|para)$/u;
 
   function aehnlich(a, b) {
@@ -70,6 +76,7 @@
     if (!spricht) return;
     spricht = false;
     nachhallBis = Date.now() + NACHHALL_MS;
+    gesprochenEnde = Date.now();
     melden({ typ: "gesprochen", unterbrochen });
   }
 
@@ -112,7 +119,8 @@
       if (STOPP.test(satz)) { unterbrechen(); return true; }
       return true;
     }
-    return zuletztGesprochen && aehnlich(satz, zuletztGesprochen) >= 0.6 && satz.split(" ").length >= 3;
+    return Boolean(zuletztGesprochen) && Date.now() - gesprochenEnde < ECHO_MS
+      && aehnlich(satz, zuletztGesprochen) >= 0.6 && satz.split(" ").length >= 3;
   }
 
   function einmalFertig() {
@@ -174,26 +182,72 @@
   // erkennen" an ist). Der Hauptprozess laesst ihn einmal durch Qwen3-ASR
   // laufen - lokal, an 127.0.0.1. Gesammelt wird je Satz: was seit dem
   // letzten Endergebnis von Vosk ankam, hoechstens zwoelf Sekunden.
-  const AUFNAHME_S = 12;
-  let aufnahme = { teile: [], laenge: 0, rate: 48000 };
+  // Ein Ringpuffer mit fortlaufender Probennummer: Vosk nennt zu jedem Wort
+  // Anfang und Ende in Sekunden seit dem Start des Erkenners (setWords). Damit
+  // wird genau der Satz ausgeschnitten, samt etwas Vorlauf.
+  //
+  // Vorher wurde bei jedem Endergebnis von Vosk geleert. Vosk meldet ein Satz-
+  // ende aber erst nach einer Pause - wer nach "Hey Elfix" gleich weiter-
+  // sprach, verlor den Anfang. Gemessen am 15.12.2026 in der echten App:
+  // Vosk hoerte "naechste folge", die genaue Erkennung bekam nur "... folge"
+  // und schrieb "Der Folge".
+  const AUFNAHME_S = 15;
+  const VORLAUF_S = 0.35;
+  const NACHLAUF_S = 0.3;
+  let aufnahme = { teile: [], beginn: 0, gesamt: 0, rate: 48000 };
   let letzteAufnahme = null;
+  let letztesSatzende = 0; // Probennummer, bis zu der der vorige Satz reichte
 
   function aufnehmen(block) {
-    if (!konfig.genau) return;
+    if (!konfig.genau) { aufnahme.gesamt += block.length; return; }
     aufnahme.teile.push(new Float32Array(block));
-    aufnahme.laenge += block.length;
-    while (aufnahme.laenge > aufnahme.rate * AUFNAHME_S && aufnahme.teile.length > 1) {
-      aufnahme.laenge -= aufnahme.teile.shift().length;
+    aufnahme.gesamt += block.length;
+    let laenge = aufnahme.gesamt - aufnahme.beginn;
+    while (laenge > aufnahme.rate * AUFNAHME_S && aufnahme.teile.length > 1) {
+      const weg = aufnahme.teile.shift().length;
+      aufnahme.beginn += weg;
+      laenge -= weg;
     }
   }
 
-  function aufnahmeAbschliessen() {
-    if (!konfig.genau || !aufnahme.laenge) { letzteAufnahme = null; return; }
-    const alles = new Float32Array(aufnahme.laenge);
-    let stelle = 0;
-    for (const teil of aufnahme.teile) { alles.set(teil, stelle); stelle += teil.length; }
-    letzteAufnahme = { proben: alles, rate: aufnahme.rate };
-    aufnahme = { teile: [], laenge: 0, rate: aufnahme.rate };
+  function ausschneiden(von, bis) {
+    const start = Math.max(aufnahme.beginn, Math.floor(von));
+    const ende = Math.min(aufnahme.gesamt, Math.ceil(bis));
+    if (ende <= start) return null;
+    const proben = new Float32Array(ende - start);
+    let stelle = aufnahme.beginn;
+    for (const teil of aufnahme.teile) {
+      const teilEnde = stelle + teil.length;
+      if (teilEnde > start && stelle < ende) {
+        const a = Math.max(start, stelle) - stelle;
+        const b = Math.min(ende, teilEnde) - stelle;
+        proben.set(teil.subarray(a, b), Math.max(start, stelle) - start);
+      }
+      stelle = teilEnde;
+    }
+    return proben;
+  }
+
+  /**
+   * Den Satz eines Endergebnisses ausschneiden. `worte` sind Voskens
+   * Wortzeiten ([{ start, end, word }]); ohne sie alles seit dem vorigen
+   * Satzende plus Vorlauf.
+   */
+  function aufnahmeAbschliessen(worte) {
+    if (!konfig.genau) { letzteAufnahme = null; return; }
+    const rate = aufnahme.rate;
+    let von;
+    let bis;
+    if (Array.isArray(worte) && worte.length && Number.isFinite(worte[0]?.start)) {
+      von = (worte[0].start - VORLAUF_S) * rate;
+      bis = (worte[worte.length - 1].end + NACHLAUF_S) * rate;
+    } else {
+      von = letztesSatzende - VORLAUF_S * rate;
+      bis = aufnahme.gesamt;
+    }
+    letztesSatzende = Math.min(aufnahme.gesamt, bis);
+    const proben = ausschneiden(von, bis);
+    letzteAufnahme = proben ? { proben, rate } : null;
   }
 
   // 16 kHz, 16 bit, mono - als Base64 fuer die Prozessgrenze.
@@ -248,7 +302,16 @@
     if (eigenesEcho(satz)) return;
     if (modus === "einmal" || wartetAufAnfrage) { anfrage(satz, modus === "einmal" ? "knopf" : "weckwort"); return; }
     const weck = text.weckwort(satz, konfig);
-    if (!weck.erkannt) { weckGemeldet = false; return; }
+    if (!weck.erkannt) {
+      weckGemeldet = false;
+      // Beinahe "Hey Elfix" ("hell sechs ...", "elf hoechst ..."): die genaue
+      // Erkennung hoert sich den Satz an und entscheidet (Hauptprozess).
+      if (konfig.genau && !spricht && text.weckwortBeinahe(satz)) {
+        const wav = aufnahmeAlsWav(letzteAufnahme);
+        if (wav) melden({ typ: "weckpruefung", roh: satz, audio: wav });
+      }
+      return;
+    }
     if (weck.rest) { anfrage(weck.roh || weck.rest, "weckwort", true); return; }
     wartetAufAnfrage = true;
     if (!weckGemeldet) melden({ typ: "weckwort" });
@@ -304,8 +367,11 @@
     }
     const kontext = new AudioContext();
     const erkenner = new geladen.KaldiRecognizer(kontext.sampleRate);
-    aufnahme = { teile: [], laenge: 0, rate: kontext.sampleRate };
-    erkenner.on("result", (nachricht) => { aufnahmeAbschliessen(); ergebnis(nachricht.result?.text); });
+    aufnahme = { teile: [], beginn: 0, gesamt: 0, rate: kontext.sampleRate };
+    letztesSatzende = 0;
+    // Wortzeiten nur, wenn die genaue Erkennung sie braucht.
+    if (konfig.genau) { try { erkenner.setWords(true); } catch { /* aeltere Fassung: ohne Zeiten */ } }
+    erkenner.on("result", (nachricht) => { aufnahmeAbschliessen(nachricht.result?.result); ergebnis(nachricht.result?.text); });
     erkenner.on("partialresult", (nachricht) => teil(nachricht.result?.partial));
     const quelle = kontext.createMediaStreamSource(stream);
     const knoten = kontext.createScriptProcessor(4096, 1, 1);
@@ -364,6 +430,14 @@
     else if (befehl?.typ === "stopp") { unterbrechen(); stoppen(); }
     else if (befehl?.typ === "sprechen") sprechen(befehl);
     else if (befehl?.typ === "schweigen") unterbrechen();
+    // Die Zweitpruefung hat das Weckwort bestaetigt, der Befehl kommt erst.
+    else if (befehl?.typ === "geweckt" && modus === "weckwort" && !wartetAufAnfrage) {
+      wartetAufAnfrage = true;
+      weckGemeldet = true;
+      melden({ typ: "weckwort" });
+      melden({ typ: "zustand", zustand: "hoert" });
+      fristSetzen();
+    }
   });
   melden({ typ: "bereit" });
 }());

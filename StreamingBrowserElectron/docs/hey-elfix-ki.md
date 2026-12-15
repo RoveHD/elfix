@@ -67,3 +67,19 @@ Echtzeit braucht 24 Bilder/s. Die automatische Gerätewahl meidet deshalb die Ka
 - Nur Deutsch und Englisch haben eigene Antworttexte der KI-Schicht; Französisch, Spanisch und Italienisch antworten bei neuen Werkzeugen auf Englisch.
 - Die Sprecherkennung wurde mit TTS-Stimmen gemessen, nicht mit echten Menschen im Wohnzimmer.
 - Der CPU-Rückfall hält mit 4B die Treffsicherheit, ist mit 5,4 s aber über der 1–3-s-Vorgabe; 2B wäre schnell genug, verwechselt aber Werkzeuge. Die Einstellungsseite zeigt, wo die KI gerade rechnet.
+
+## Nachtrag: echte Stimme (15.12.2026, Corsair-Headset)
+
+30 Befehle, frei gesprochen vom Nutzer, ganze Kette wie in der App (Vosk-Weckwort mit Zweitprüfung → Qwen3-ASR 1.7B mit Titel-Kontext → KI zuerst → Werkzeuge):
+
+| Stufe | Ergebnis |
+| --- | --- |
+| Vosk allein, Weckwort | 19/24 („hell sechs“, „elf höchst“, „w x“ verpasst) |
+| mit Zweitprüfung durch Qwen3-ASR | 24/24, 0 Fehlalarme bei 28 Filmsätzen |
+| Vosk-Text der Befehle | meist unbrauchbar („öffnen erotisch boden“ für Naruto Shippuden) |
+| Qwen3-ASR 1.7B mit Kontext-Satz | nahezu wörtlich, alle Titel richtig |
+| **ausgeführte Aktion** | **30/30** |
+
+Änderungen dafür: Zweitprüfung des Weckworts (`weckwortBeinahe`, `weckwortGenau`), Kontext als Satz mit 25 Titeln (eine Kommaliste gab die Erkennung in 9–26 % der Sätze zurück), KI zuerst für jeden Satz, robuste Grundbefehle als Rückfall, Titel aus dem Gesagten über `shared/titelklang.js` (angefangene Serien zuerst, auch Watchparty-Einträge), Schritte nur mit Beleg im Satz (`planBelegen`).
+
+Grenzen: eine Aufnahme, ein Sprecher, ohne laufenden Film. Laute Filme unter der Stimme bleiben ungelöst.

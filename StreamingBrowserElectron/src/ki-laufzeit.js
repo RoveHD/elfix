@@ -74,24 +74,48 @@ const VORGABE_MODELL = "qwen3.5-4b";
 // 0,16 s je Satz auf einer RTX 3050 (Whisper small: 9,7 %, aber 3,0 s auf
 // dem Prozessor). Vosk bleibt der Dauerlauscher fuers Weckwort - das kostet
 // fast nichts; nur der Befehl danach geht einmal durch dieses Modell.
-const ASR_MODELL = {
-  id: "qwen3-asr-0.6b",
-  name: "Qwen3-ASR 0.6B",
-  quant: "Q8_0",
-  datei: "Qwen3-ASR-0.6B-Q8_0.gguf",
-  url: "https://huggingface.co/ggml-org/Qwen3-ASR-0.6B-GGUF/resolve/main/Qwen3-ASR-0.6B-Q8_0.gguf",
-  groesse: 804749536,
-  sha256: "05c9e10cecb37f6fc0cac0e786195dba82f12c15021f0b8a09473dbf3b6f090d",
-  mmproj: {
-    datei: "mmproj-Qwen3-ASR-0.6B-Q8_0.gguf",
-    url: "https://huggingface.co/ggml-org/Qwen3-ASR-0.6B-GGUF/resolve/main/mmproj-Qwen3-ASR-0.6B-Q8_0.gguf",
-    groesse: 214392544,
-    sha256: "3b5e371a03e7d14bc1b5a66f38ff3c5eec3a99b3f96deb72b3814da9adafb16d"
+const ASR_MODELLE = {
+  // Gemessen am 15.12.2026 (Windows-Stimme, Kontext als Satz mit 25 Titeln):
+  // 1.7B 2,7 % Wortfehler, 111/116 Titel, 0,24 s (RTX 4070); 0.6B 6,3 %,
+  // 106/116, 0,18 s. Vosk zum Vergleich: 55 % Wortfehler.
+  "qwen3-asr-1.7b": {
+    id: "qwen3-asr-1.7b",
+    name: "Qwen3-ASR 1.7B",
+    quant: "Q8_0",
+    datei: "Qwen3-ASR-1.7B-Q8_0.gguf",
+    url: "https://huggingface.co/ggml-org/Qwen3-ASR-1.7B-GGUF/resolve/main/Qwen3-ASR-1.7B-Q8_0.gguf",
+    groesse: 2165035232,
+    sha256: "cd5f5ce9d7c9c03ff47d54d7f2726e63a39e61e3001640c5d08b6e4d3aed1e6d",
+    mmproj: {
+      datei: "mmproj-Qwen3-ASR-1.7B-Q8_0.gguf",
+      url: "https://huggingface.co/ggml-org/Qwen3-ASR-1.7B-GGUF/resolve/main/mmproj-Qwen3-ASR-1.7B-Q8_0.gguf",
+      groesse: 355709376,
+      sha256: "24eaf9a96fa94fe36ed0c1de68d44cccdb3f2229ee614e5b1b5bab951bc37883"
+    },
+    lizenz: "Apache-2.0",
+    vramMb: 3000,
+    asr: true
   },
-  lizenz: "Apache-2.0",
-  vramMb: 1400,
-  asr: true
+  "qwen3-asr-0.6b": {
+    id: "qwen3-asr-0.6b",
+    name: "Qwen3-ASR 0.6B",
+    quant: "Q8_0",
+    datei: "Qwen3-ASR-0.6B-Q8_0.gguf",
+    url: "https://huggingface.co/ggml-org/Qwen3-ASR-0.6B-GGUF/resolve/main/Qwen3-ASR-0.6B-Q8_0.gguf",
+    groesse: 804749536,
+    sha256: "05c9e10cecb37f6fc0cac0e786195dba82f12c15021f0b8a09473dbf3b6f090d",
+    mmproj: {
+      datei: "mmproj-Qwen3-ASR-0.6B-Q8_0.gguf",
+      url: "https://huggingface.co/ggml-org/Qwen3-ASR-0.6B-GGUF/resolve/main/mmproj-Qwen3-ASR-0.6B-Q8_0.gguf",
+      groesse: 214392544,
+      sha256: "3b5e371a03e7d14bc1b5a66f38ff3c5eec3a99b3f96deb72b3814da9adafb16d"
+    },
+    lizenz: "Apache-2.0",
+    vramMb: 1400,
+    asr: true
+  }
 };
+const ASR_MODELL = ASR_MODELLE["qwen3-asr-1.7b"];
 // So viel Grafikspeicher muss neben dem Modell frei bleiben. Darunter laeuft
 // die KI auf dem Prozessor - lieber langsamer antworten als dem Hochrechner
 // den Speicher nehmen.
@@ -350,7 +374,7 @@ function erstellen({ verzeichnis, abrufen, einstellungen = () => ({}), melden = 
   let letzteAntwortMs = [];
   let warteschlange = Promise.resolve();
 
-  const modellVon = (id) => festesModell || MODELLE[id] || MODELLE[VORGABE_MODELL];
+  const modellVon = (id) => (typeof festesModell === "function" ? festesModell() : festesModell) || MODELLE[id] || MODELLE[VORGABE_MODELL];
   const aktuellesModell = () => modellVon(einstellungen().modell);
   const modellPfad = (modell) => path.join(verzeichnis, "modelle", modell.datei);
   const mmprojPfad = (modell) => (modell.mmproj ? path.join(verzeichnis, "modelle", modell.mmproj.datei) : "");
@@ -362,8 +386,8 @@ function erstellen({ verzeichnis, abrufen, einstellungen = () => ({}), melden = 
       && (!modell.mmproj || groesseVon(mmprojPfad(modell)) === modell.mmproj.groesse);
   }
 
-  function zustand() {
-    const modell = aktuellesModell();
+  function zustand(wunsch = null) {
+    const modell = wunsch || aktuellesModell();
     return {
       laufzeit: laufzeitDa(),
       laufzeitVersion: LAUFZEIT.version,
@@ -407,9 +431,9 @@ function erstellen({ verzeichnis, abrufen, einstellungen = () => ({}), melden = 
    * Laufzeit und Modell laden. Nur auf ausdruecklichen Wunsch (Knopf in den
    * Einstellungen) - nie im Hintergrund.
    */
-  async function herunterladen() {
+  async function herunterladen(wunsch = null) {
     if (download) return download.versprechen;
-    const modell = aktuellesModell();
+    const modell = wunsch || aktuellesModell();
     const abbruch = new AbortController();
     download = { teil: "laufzeit", geladen: 0, gesamt: 0, abbruch };
     const lauf = (async () => {
@@ -438,8 +462,11 @@ function erstellen({ verzeichnis, abrufen, einstellungen = () => ({}), melden = 
         protokoll(`KI: ${modell.name} und llama.cpp ${LAUFZEIT.version} bereit`);
         return true;
       } catch (fehler) {
-        letzterFehler = fehler?.abgebrochen ? "" : String(fehler?.message || fehler);
-        if (!fehler?.abgebrochen) protokoll(`KI-Download gescheitert: ${letzterFehler}`);
+        // Ein Abbruch per Knopf kommt oft als AbortError aus fetch selbst -
+        // auch das ist kein Fehler, den man anzeigen muss.
+        const abgebrochen = fehler?.abgebrochen === true || abbruch.signal.aborted;
+        letzterFehler = abgebrochen ? "" : String(fehler?.message || fehler);
+        if (!abgebrochen) protokoll(`KI-Download gescheitert: ${letzterFehler}`);
         throw fehler;
       } finally {
         download = null;
@@ -459,7 +486,9 @@ function erstellen({ verzeichnis, abrufen, einstellungen = () => ({}), melden = 
 
   /** Das geladene Modell loeschen (Speicher freigeben). */
   async function modellLoeschen(id) {
-    const modell = modellVon(id || einstellungen().modell);
+    // Ausdruecklich genannt geht vor: bei der Erkennung ist das aktive Modell
+    // nicht immer das gewaehlte.
+    const modell = (id && (MODELLE[id] || ASR_MODELLE[id])) || aktuellesModell();
     if (server && server.modell === modell.id) await beenden("geloescht");
     for (const datei of [modellPfad(modell), mmprojPfad(modell)].filter(Boolean)) {
       fs.rmSync(datei, { force: true });
@@ -601,6 +630,10 @@ function erstellen({ verzeichnis, abrufen, einstellungen = () => ({}), melden = 
 
   /** Den Server sicherstellen. Mehrere Aufrufer warten auf denselben Start. */
   function starten() {
+    // Ein anderes Modell gewuenscht (z. B. 1.7B fertig geladen): neu starten.
+    if (server?.bereit && server.modell !== aktuellesModell().id) {
+      return beenden("anderes Modell").then(() => starten());
+    }
     if (server?.bereit) { ruheplanen(); return Promise.resolve(server); }
     if (startend) return startend;
     startend = (async () => {
@@ -695,7 +728,7 @@ function erstellen({ verzeichnis, abrufen, einstellungen = () => ({}), melden = 
    * Gesprochenes in Text (nur mit festesModell = ASR_MODELL). `wav` ist eine
    * 16-kHz-WAV-Datei als Buffer. Liefert den Satz oder "".
    */
-  function transkribieren(wav, { frist = 2500 } = {}) {
+  function transkribieren(wav, { frist = 2500, kontext = "" } = {}) {
     const auftrag = warteschlange.then(async () => {
       const laufend = await starten();
       const beginn = jetzt();
@@ -706,7 +739,10 @@ function erstellen({ verzeichnis, abrufen, einstellungen = () => ({}), melden = 
           method: "POST",
           headers: { "content-type": "application/json", authorization: `Bearer ${laufend.schluessel}` },
           body: JSON.stringify({ temperature: 0, max_tokens: 120,
-            messages: [{ role: "user", content: [{ type: "input_audio", input_audio: { data: Buffer.from(wav).toString("base64"), format: "wav" } }] }] }),
+            // Qwen3-ASR nimmt Kontext als Systemnachricht: Woerter, die darin
+            // stehen (die Titel der eigenen Bibliothek), erkennt es eher.
+            messages: [...(kontext ? [{ role: "system", content: String(kontext).slice(0, 2000) }] : []),
+              { role: "user", content: [{ type: "input_audio", input_audio: { data: Buffer.from(wav).toString("base64"), format: "wav" } }] }] }),
           signal: abbruch.signal
         });
         const daten = await antwort.json();
@@ -752,6 +788,6 @@ function erstellen({ verzeichnis, abrufen, einstellungen = () => ({}), melden = 
 }
 
 module.exports = {
-  erstellen, LAUFZEIT, MODELLE, ASR_MODELL, VORGABE_MODELL, VRAM_RESERVE_MB, KONTEXT,
+  erstellen, LAUFZEIT, MODELLE, ASR_MODELL, ASR_MODELLE, VORGABE_MODELL, VRAM_RESERVE_MB, KONTEXT,
   dateiLaden, dateiLadenWiederholt, wavAus, geraeteLesen, nvidiaLesen, geraetWaehlen, serverArgumente
 };

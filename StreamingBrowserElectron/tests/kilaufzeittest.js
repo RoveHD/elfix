@@ -108,6 +108,35 @@ const pruefe = (n, b, d) => { pruefungen.push(Boolean(b)); console.log(`${b ? "O
   pruefe("Ohne Modell startet nichts", startFehler?.fehlt === true);
   pruefe("Modelle haben Lizenz, Groesse und Pruefsumme", Object.values(ki.MODELLE).every((m) => m.lizenz === "Apache-2.0" && m.groesse > 1e9 && /^[0-9a-f]{64}$/.test(m.sha256)));
 
+  // Abbruch mitten im Laden ueber die Laufzeit: kein Fehlertext danach.
+  const abbruchOrdner = fs.mkdtempSync(path.join(os.tmpdir(), "elfix-ki-abbruch-"));
+  const langsam = (u, o) => fetch(u.includes("huggingface") || u.includes("github") ? url : u, o);
+  const lzAbbruch = ki.erstellen({ verzeichnis: abbruchOrdner, abrufen: langsam, einstellungen: () => ({ modell: "qwen3.5-2b" }) });
+  const laden = lzAbbruch.herunterladen().catch((e) => e);
+  lzAbbruch.downloadAbbrechen();
+  await laden;
+  pruefe("Abbruch per Knopf zeigt keinen Fehler", lzAbbruch.zustand().fehler === "" && lzAbbruch.zustand().download === null,
+    JSON.stringify(lzAbbruch.zustand()));
+  fs.rmSync(abbruchOrdner, { recursive: true, force: true });
+
+  // Erkennung: aktives und gewaehltes Modell koennen verschieden sein.
+  const asrOrdner = fs.mkdtempSync(path.join(os.tmpdir(), "elfix-asr-"));
+  fs.mkdirSync(path.join(asrOrdner, "modelle"));
+  for (const m of Object.values(ki.ASR_MODELLE)) {
+    fs.writeFileSync(path.join(asrOrdner, "modelle", m.datei), "x");
+    fs.writeFileSync(path.join(asrOrdner, "modelle", m.mmproj.datei), "x");
+  }
+  let aktiv = ki.ASR_MODELLE["qwen3-asr-0.6b"];
+  const asr = ki.erstellen({ verzeichnis: asrOrdner, abrufen, festesModell: () => aktiv });
+  pruefe("Erkennung: Zustand des gewuenschten Modells", asr.zustand(ki.ASR_MODELLE["qwen3-asr-1.7b"]).modell === "qwen3-asr-1.7b");
+  await asr.modellLoeschen("qwen3-asr-1.7b");
+  pruefe("Loeschen trifft das genannte Modell, nicht das aktive",
+    !fs.existsSync(path.join(asrOrdner, "modelle", ki.ASR_MODELLE["qwen3-asr-1.7b"].datei))
+    && fs.existsSync(path.join(asrOrdner, "modelle", ki.ASR_MODELLE["qwen3-asr-0.6b"].datei)));
+  pruefe("Beide Erkennungsmodelle mit Lizenz und Pruefsumme",
+    Object.values(ki.ASR_MODELLE).every((m) => m.lizenz === "Apache-2.0" && /^[0-9a-f]{64}$/.test(m.sha256) && /^[0-9a-f]{64}$/.test(m.mmproj.sha256)));
+  fs.rmSync(asrOrdner, { recursive: true, force: true });
+
   server.close();
   fs.rmSync(ordner, { recursive: true, force: true });
   const ok = pruefungen.filter(Boolean).length;

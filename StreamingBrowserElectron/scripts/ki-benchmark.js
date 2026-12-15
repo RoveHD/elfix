@@ -104,6 +104,22 @@ const FAELLE = [
   ["neu", "how far am i in solo leveling", (p) => nur(p, "verlauf") || nur(p, "was_laeuft")],
   ["neu", "bestell mir eine pizza", (p) => p.schritte.length === 0],
   ["neu", "geh oida des is z laut", (p) => hat(p, "lautstaerke", (s) => s.aktion === "leiser" || (s.aktion === "setzen" && s.wert < 60))],
+  // Grundbefehle - seit "immer zuerst durch die KI" muss das Modell sie sicher koennen.
+  // Die ersten beiden sind woertlich aus der echten App (15.12.2026).
+  ["grund", "Mach Mutins fucking Stream", (p) => hat(p, "wiedergabe", (s) => s.aktion === "stumm")],
+  ["grund", "mute den fucking stream", (p) => hat(p, "wiedergabe", (s) => s.aktion === "stumm")],
+  ["grund", "mach den ton aus", (p) => hat(p, "wiedergabe", (s) => s.aktion === "stumm")],
+  ["grund", "pause", (p) => nur(p, "wiedergabe") && p.schritte[0].aktion === "pause"],
+  ["grund", "spiel weiter", (p) => nur(p, "wiedergabe") && p.schritte[0].aktion === "abspielen"],
+  ["grund", "nächste folge", (p) => nur(p, "folge") && p.schritte[0].relativ === 1],
+  ["grund", "dreh lauter", (p) => hat(p, "lautstaerke", (s) => s.aktion === "lauter")],
+  ["grund", "viel zu laut", (p) => hat(p, "lautstaerke", (s) => s.aktion === "leiser" || (s.aktion === "setzen" && s.wert < 60))],
+  ["grund", "leiser verdammt", (p) => hat(p, "lautstaerke", (s) => s.aktion === "leiser")],
+  ["grund", "ich hör nix", (p) => hat(p, "lautstaerke", (s) => s.aktion === "lauter") || hat(p, "wiedergabe", (s) => s.aktion === "stumm")],
+  ["grund", "vollbild", (p) => hat(p, "wiedergabe", (s) => s.aktion === "vollbild")],
+  ["grund", "dreißig sekunden zurück", (p) => hat(p, "spulen", (s) => s.richtung === "zurueck" && (s.sekunden === 30 || !s.sekunden))],
+  ["grund", "intro überspringen", (p) => nur(p, "intro")],
+  ["grund", "staffel zwei folge fünf", (p) => hat(p, "folge", (s) => s.staffel === 2 && s.folge === 5)],
   ["mix", "next episode bitte auf deutsch", (p) => hat(p, "folge", (s) => s.relativ === 1) && hat(p, "fassung", (s) => s.ton === "deutsch")]
 ];
 
@@ -136,6 +152,8 @@ function perzentil(werte, p) {
           { schema: ki.ANTWORT_SCHEMA, frist: 60000 });
         ms = antwort.ms;
         plan = ki.planPruefen(antwort.daten);
+        // Wie in der App: Schritte ohne Beleg im Satz fallen weg.
+        plan = { ...plan, schritte: ki.planBelegen(plan.schritte, satz) };
       } catch (e) { fehler = e.message; plan = { schritte: [], antwort: "", frage: "", verworfen: 0 }; }
       const ok = !fehler && pruefung(plan);
       ergebnisse.push({ gruppe, satz, ok, ms, plan, fehler });

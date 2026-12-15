@@ -107,17 +107,35 @@ function erstellen(wege) {
   }
 
   // --- Titel finden ---------------------------------------------------------------
+  // Angefangen und zuletzt geschaut zuerst. Dieselbe Serie steht oft mehrfach
+  // da - privat und je Watchparty-Raum. Gemessen am 15.12.2026 in einer echten
+  // Ablage: Bleach privat bei S1F1 (September), im Raum bei S8F14 (gestern).
+  // "Oeffne Bleach" meint die Folge, an der man steht - also den Eintrag mit
+  // Fortschritt und juengstem Datum, gleich ob privat oder im Raum.
+  function rang(eintrag) {
+    const zeit = Date.parse(eintrag.zuletzt || "") || 0;
+    return (eintrag.fortschritt ? 1e15 : 0) + zeit;
+  }
+
   function ausWatchlist(titel) {
-    return watchlist().map((eintrag, stelle) => ({
+    const besteJeTitel = new Map();
+    for (const eintrag of watchlist()) {
+      const form = befehle.flach(eintrag.titel);
+      const bisher = besteJeTitel.get(form);
+      if (!bisher || rang(eintrag) > rang(bisher)) besteJeTitel.set(form, eintrag);
+    }
+    return [...besteJeTitel.values()].sort((a, b) => rang(b) - rang(a)).map((eintrag, stelle) => ({
       art: "favorit",
       id: eintrag.id,
       titel: eintrag.titel,
       url: eintrag.url,
       providerId: eintrag.providerId,
-      anbieter: eintrag.providerName || "",
+      anbieter: eintrag.raum ? `Watchparty ${eintrag.raum}` : (eintrag.providerName || ""),
       fortschritt: eintrag.fortschritt === true,
-      // Was zuletzt lief, gewinnt bei Gleichstand.
-      punkte: befehle.titelPunkte(titel, eintrag.titel) + (eintrag.fortschritt ? 0.02 : 0) - stelle * 0.0001
+      raum: eintrag.raum || "",
+      // Angefangene Serien gewinnen gegen aehnlich klingende ("Naruto" /
+      // "Naruto Shippuden"), juengere gegen aeltere.
+      punkte: befehle.titelPunkte(titel, eintrag.titel) + (eintrag.fortschritt ? 0.06 : 0) - stelle * 0.0001
     })).filter((kandidat) => kandidat.punkte >= MOEGLICH);
   }
 
@@ -294,7 +312,8 @@ function erstellen(wege) {
         return titelOeffnen(absicht.titel, {}, s);
       case "weiterschauen": {
         if (absicht.titel) return titelOeffnen(absicht.titel, {}, s);
-        const zuletzt = watchlist().find((eintrag) => eintrag.fortschritt);
+        // Das zuletzt Geschaute mit Fortschritt - nicht das erste in der Liste.
+        const zuletzt = watchlist().filter((eintrag) => eintrag.fortschritt).sort((a, b) => rang(b) - rang(a))[0];
         if (!zuletzt) {
           sagen("nichtsZumWeiterschauen", s, {}, "hinweis");
           return { getan: "nichts-zum-weiterschauen" };

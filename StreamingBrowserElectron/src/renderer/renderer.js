@@ -457,6 +457,7 @@ const favoriteProgressMode = document.querySelector("#favoriteProgressMode");
 const pauseOnProviderSwitch = document.querySelector("#pauseOnProviderSwitch");
 const youtubeInMediathek = document.querySelector("#youtubeInMediathek");
 const autoplayNextEpisode = document.querySelector("#autoplayNextEpisode");
+const elfixIntroSchalter = document.querySelector("#elfixIntro");
 const fillerUeberspringen = document.querySelector("#fillerUeberspringen");
 const schlafmodus = document.querySelector("#schlafmodus");
 // Ton (8.12.2026: "ich will das man bei elfix sound einstellungen hat").
@@ -1538,6 +1539,7 @@ function bindEvents() {
   pauseOnProviderSwitch.addEventListener("change", saveSettings);
   youtubeInMediathek?.addEventListener("change", saveSettings);
   autoplayNextEpisode?.addEventListener("change", saveSettings);
+  elfixIntroSchalter?.addEventListener("change", saveSettings);
   fillerUeberspringen?.addEventListener("change", saveSettings);
   schlafmodus?.addEventListener("change", saveSettings);
   for (const feld of [tonAngleichen, tonNachtmodus, tonStart, tonBoost, tonAusgabe]) feld?.addEventListener("change", saveSettings);
@@ -1689,6 +1691,8 @@ function bindEvents() {
     if (autoplayNextEpisode) {
       autoplayNextEpisode.checked = settings.playback?.autoplayNextEpisode !== false;
     }
+    // Der Knopf "Intro aus" im Player aendert die Einstellung von aussen.
+    if (elfixIntroSchalter) elfixIntroSchalter.checked = settings.playback?.elfixIntro !== false;
     if (fillerUeberspringen) fillerUeberspringen.checked = settings.playback?.fillerUeberspringen === true;
     if (schlafmodus) schlafmodus.checked = settings.playback?.schlafmodus !== false;
     tonFormularFuellen();
@@ -3262,7 +3266,17 @@ async function assistentNavigieren(ziel) {
   }
   const ansichten = { start: showHome, watchlist: showFavorites, mediathek: showLibrary, weiterschauen: showContinue,
     kalender: showCalendar, verlauf: showHistory, rueckblick: showReview, watchparty: showWatchparty };
-  if (settingsModal.open) settingsModal.close();
+  // Offene Einstellungen springen beim Schliessen selbst zurueck (zeigeAnsicht,
+  // asynchron) - das Ziel wird deshalb als dieser Ruecksprung uebergeben,
+  // statt danach von ihm wieder ueberschrieben zu werden.
+  const routen = { start: "start", watchlist: "watchlist", mediathek: "library", weiterschauen: "continue",
+    kalender: "calendar", verlauf: "history", rueckblick: "review", watchparty: "watchparty" };
+  if (settingsModal.open) {
+    routeBeforeSettings = routen[ziel] || "start";
+    settingsModal.close();
+    if (ziel === "suche") omnibox.focus();
+    return;
+  }
   if (ansichten[ziel]) { await ansichten[ziel](); return; }
   if (ziel === "suche") omnibox.focus();
 }
@@ -3278,6 +3292,7 @@ function assistentFelderFuellen() {
   setzen("assistentGespraechsmodus", "checked", a.gespraechsmodus === true);
   setzen("assistentGedaechtnis", "checked", a.gedaechtnis !== false);
   setzen("assistentGenau", "checked", a.genau !== false);
+  setzen("assistentAsrModell", "value", a.asrModell || "qwen3-asr-1.7b");
   setzen("assistentEmpfindlichkeit", "value", a.empfindlichkeit || "normal");
   setzen("assistentTempo", "value", String(a.tempo || 1.1));
   const tempoWert = assistentFeld("assistentTempoWert");
@@ -3319,7 +3334,8 @@ function assistentFelderLesen() {
     gedaechtnis: wert("assistentGedaechtnis", "checked", alt.gedaechtnis !== false),
     empfindlichkeit: wert("assistentEmpfindlichkeit", "value", alt.empfindlichkeit || "normal"),
     mikrofon: wert("assistentMikrofon", "value", alt.mikrofon || ""),
-    genau: wert("assistentGenau", "checked", alt.genau !== false)
+    genau: wert("assistentGenau", "checked", alt.genau !== false),
+    asrModell: wert("assistentAsrModell", "value", alt.asrModell || "qwen3-asr-1.7b")
   };
 }
 
@@ -3373,6 +3389,10 @@ function assistentAsrStandZeigen(stand) {
   else if (!da) text = `Nicht geladen · ${String(stand.downloadMb).replace(/\B(?=(\d{3})+(?!\d))/g, ".")} MB Download`;
   else if (stand.server === "bereit") text = `Bereit auf ${stand.geraetName}`;
   else text = "Geladen · startet beim nächsten „Hey ELFIX“";
+  // Noch nicht geladen, aber ein anderes vorhanden: das arbeitet bis dahin.
+  if (!da && stand.aktiv && stand.aktiv !== String(stand.modellName || "").replace(/\s*\(.*$/, "")) text += ` · bis dahin ${stand.aktiv}`;
+  const name = assistentFeld("assistentAsrName");
+  if (name && stand.modellName) name.textContent = stand.modellName;
   if (stand.fehler) text += ` · Fehler: ${stand.fehler}`;
   if (status) status.textContent = text;
   const laden = assistentFeld("assistentAsrLaden");
@@ -3483,7 +3503,7 @@ function assistentPlanText(ergebnis) {
 function assistentEinrichten() {
   const speichern = () => saveSettings();
   for (const id of ["assistentKi", "assistentModell", "assistentGeraet", "assistentHalten", "assistentSprachausgabe", "assistentStimme",
-    "assistentAbsenken", "assistentGespraechsmodus", "assistentGedaechtnis", "assistentEmpfindlichkeit", "assistentMikrofon", "assistentGenau"]) {
+    "assistentAbsenken", "assistentGespraechsmodus", "assistentGedaechtnis", "assistentEmpfindlichkeit", "assistentMikrofon", "assistentGenau", "assistentAsrModell"]) {
     assistentFeld(id)?.addEventListener("change", speichern);
   }
   const tempo = assistentFeld("assistentTempo");
@@ -3548,6 +3568,7 @@ function assistentEinrichten() {
   testSatz?.addEventListener("keydown", (ereignis) => { if (ereignis.key === "Enter") assistentFeld("assistentPlanen")?.click(); });
   api.onAssistentStand?.(assistentStandZeigen);
   api.onAssistentAsrStand?.(assistentAsrStandZeigen);
+  assistentFeld("assistentAsrModell")?.addEventListener("change", () => setTimeout(() => api.assistentAsrStand?.().then(assistentAsrStandZeigen).catch(() => {}), 300));
   assistentFeld("assistentAsrLaden")?.addEventListener("click", async () => assistentAsrStandZeigen(await api.assistentAsrLaden?.().catch(() => null)));
   assistentFeld("assistentAsrAbbrechen")?.addEventListener("click", () => api.assistentAsrAbbrechen?.());
   assistentFeld("assistentAsrLoeschen")?.addEventListener("click", async () => {
@@ -10615,6 +10636,7 @@ function renderSettings() {
   pauseOnProviderSwitch.checked = settings.playback?.pauseOnProviderSwitch !== false;
   if (youtubeInMediathek) youtubeInMediathek.checked = settings.playback?.youtubeInMediathek === true;
   if (autoplayNextEpisode) autoplayNextEpisode.checked = settings.playback?.autoplayNextEpisode !== false;
+  if (elfixIntroSchalter) elfixIntroSchalter.checked = settings.playback?.elfixIntro !== false;
   if (fillerUeberspringen) fillerUeberspringen.checked = settings.playback?.fillerUeberspringen === true;
   if (schlafmodus) schlafmodus.checked = settings.playback?.schlafmodus !== false;
   tonFormularFuellen();
@@ -10909,6 +10931,7 @@ async function saveSettings(options = {}) {
     youtubeInMediathek: Boolean(youtubeInMediathek?.checked),
     // Fehlt das Kaestchen, gilt weiter, was gespeichert ist - nicht "aus".
     autoplayNextEpisode: autoplayNextEpisode ? autoplayNextEpisode.checked : settings.playback?.autoplayNextEpisode !== false,
+    elfixIntro: elfixIntroSchalter ? elfixIntroSchalter.checked : settings.playback?.elfixIntro !== false,
     fillerUeberspringen: fillerUeberspringen ? fillerUeberspringen.checked : settings.playback?.fillerUeberspringen === true,
     schlafmodus: schlafmodus ? schlafmodus.checked : settings.playback?.schlafmodus !== false,
     skipSegments: skipSegments ? skipSegments.checked : settings.playback?.skipSegments !== false,
@@ -11186,7 +11209,8 @@ async function resetAllSettings() {
     pauseOnMinimize: false,
     pauseOnBlur: false,
     youtubeInMediathek: false,
-    autoplayNextEpisode: true
+    autoplayNextEpisode: true,
+    elfixIntro: true
   };
   settings.home = { ...DEFAULT_HOME_SETTINGS };
   settings.appearance = { ...DEFAULT_APPEARANCE_SETTINGS };

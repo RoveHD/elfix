@@ -46,12 +46,25 @@ pruefe("Nur das Weckwort laesst die Suche offen", weckwort("hey elfix").rest ===
 
 // Gemessen am 15.12.2026 mit Vosk (de schnell gesprochen, en-Modell).
 for (const [gehoert, roh] of [["herr wie ein fix nächste folge", "nächste folge"], ["herr wie ein fix pause", "pause"],
+  ["herr will fix öffnen naruto", "öffnen naruto"], ["herr will fix öffne pokémon", "öffne pokémon"],
   ["hey i ll fix next episode", "next episode"], ["hey i'll fix skip the intro", "skip the intro"], ["hey i'll fix what did i watch last", "what did i watch last"]]) {
   const w = weckwort(gehoert);
   pruefe(`gemessen "${gehoert}" weckt, Rest "${roh}"`, w.erkannt && w.roh === roh, JSON.stringify(w));
 }
-for (const satz of ["hey i'll fix it tomorrow", "okay i'll fix that", "i'll fix the car", "das ist ein fix und fertiger plan", "ein fix pause"]) {
+for (const satz of ["der will fix fertig werden", "er will fix los", "hey i'll fix it tomorrow", "okay i'll fix that", "i'll fix the car", "das ist ein fix und fertiger plan", "ein fix pause"]) {
   pruefe(`"${satz}" weckt nicht`, !weckwort(satz).erkannt, JSON.stringify(weckwort(satz)));
+}
+
+// Zweitpruefung mit einer echten Stimme (15.12.2026): so schrieb Vosk beinahe
+// "Hey Elfix", so die genaue Erkennung.
+for (const satz of ["hell sechs startet tag enthalten", "hell füchse überspringt das intro", "elf höchst öffnet bull super", "w x schließt im player"]) {
+  pruefe(`"${satz}" ist ein Beinahe-Weckwort`, require("../shared/sprachsuche-text").weckwortBeinahe(satz));
+}
+for (const satz of ["Hellfix startet Attack on Titan.", "Hey Elfex, überspring das Intro.", "Elfex öffnet Dragonball Super.", "Hey Netflix, mach Vollbild.", "Elfix schließt den Player."]) {
+  pruefe(`genau: Weckwort in "${satz}"`, require("../shared/sprachsuche-text").weckwortGenau(satz));
+}
+for (const satz of ["Herr Felix, komm sofort her.", "Hallo Felix, schön dich zu sehen.", "Elf Fische schwimmen im Teich.", "Das ist fix, wir fahren morgen."]) {
+  pruefe(`genau: kein Weckwort in "${satz}"`, !require("../shared/sprachsuche-text").weckwortGenau(satz));
 }
 
 // Gemessen am 15.12.2026: so schreibt Qwen3-ASR "Hey Elfix" (genaue Erkennung).

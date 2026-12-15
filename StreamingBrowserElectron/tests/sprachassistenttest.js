@@ -209,6 +209,21 @@ const letzte = (liste) => liste[liste.length - 1];
     assistent.folgenAdresse("https://x.example/season-1/episode-2", 3, 4) === "https://x.example/season-3/episode-4");
   pruefe("Staffel aus der Adresse", assistent.staffelAus(`${ANIWORLD}/one-piece/staffel-4/episode-1`) === 4);
 
+  // --- Angefangene Serien zuerst (echte Ablage, 15.12.2026) ---
+  const ablage = [
+    { id: "bleach-privat", titel: "Bleach", url: `${ANIWORLD}/bleach/staffel-1/episode-1`, providerId: "p", fortschritt: false, zuletzt: "2026-09-07T10:00:00Z", raum: "" },
+    { id: "bleach-raum", titel: "Bleach", url: `${ANIWORLD}/bleach/staffel-8/episode-14`, providerId: "p", fortschritt: true, zuletzt: "2026-12-14T21:00:00Z", raum: "Bangus" },
+    { id: "naruto", titel: "Naruto", url: `${ANIWORLD}/naruto/staffel-1/episode-1`, providerId: "p", fortschritt: false, zuletzt: "2026-12-14T10:00:00Z", raum: "" },
+    { id: "shippuden-raum", titel: "Naruto Shippuden", url: `${ANIWORLD}/naruto-shippuden/staffel-1/episode-30`, providerId: "p", fortschritt: true, zuletzt: "2026-12-12T10:00:00Z", raum: "Bangus" }
+  ];
+  const angefangen = buehne({ watchlist: ablage });
+  await sag(angefangen, "öffne bleach");
+  pruefe("Bleach: der angefangene Eintrag (S8F14 im Raum), nicht S1F1 von September",
+    angefangen.log.geoeffnet[0]?.id === "bleach-raum" && angefangen.log.geoeffnet[0]?.autoplay === true, JSON.stringify(angefangen.log.geoeffnet));
+  const weiter = buehne({ watchlist: ablage });
+  await sag(weiter, "weiterschauen");
+  pruefe("Weiterschauen: das zuletzt Geschaute mit Fortschritt", weiter.log.geoeffnet[0]?.id === "bleach-raum", JSON.stringify(weiter.log.geoeffnet));
+
   console.log(`${pruefungen.filter(Boolean).length}/${pruefungen.length} bestanden`);
   process.exit(pruefungen.every(Boolean) ? 0 : 1);
 })().catch((fehler) => { console.error(fehler); process.exit(1); });

@@ -14,13 +14,14 @@ const ANIWORLD = "https://aniworld.to/anime/stream";
 const BC_URL = `${ANIWORLD}/black-clover/staffel-1/episode-20`;
 
 function buehne({ laeuft = null, lage = null, watchlist = [], treffer = {}, plaene = [], kiAn = true, verlauf = [], llmFehler = null,
-  empfehlungen = [], diagnose = { befunde: [], details: [] } } = {}) {
+  empfehlungen = [], diagnose = { befunde: [], details: [] }, bibliothek = [] } = {}) {
   const log = { gesteuert: [], geoeffnet: [], gesucht: [], gezeigt: [], antworten: [], llm: [], spieler: [], fassung: [],
     watchlist: [], zustand: [], navigiert: [], einstellung: [], upscaling: [], vorlieben: [] };
   let uhr = Date.parse("2026-12-15T20:00:00Z");
   let vorliebenListe = [];
   const a = ki.erstellen({
     sprache: () => "de",
+    bibliothek: () => bibliothek,
     watchlist: () => watchlist,
     suchen: async (titel) => { log.gesucht.push(titel); return treffer[titel] || []; },
     wiedergabe: () => laeuft || { art: "" },
@@ -66,19 +67,40 @@ const plan = (schritte, antwort = "", mehr = {}) => ({ sprache: "de", schritte, 
     hosterliste: [{ hoster: "VOE", fassung: "Deutsch", adresse: "a" }, { hoster: "Vidmoly", fassung: "Deutsch", adresse: "b" }],
     upscaling: { an: true, verfahren: "animejanai", aufloesung: 1440 }, laeuft: true };
 
-  // --- Die Weiche ------------------------------------------------------------------
-  for (const satz of ["pause", "nächste folge", "staffel zwei folge fünf", "dreißig sekunden vor", "intro überspringen", "upscaling an", "öffne one piece"]) {
-    const b = buehne({ laeuft: SPIELER, lage: LAGE });
-    await sag(b, satz);
-    pruefe(`Direkt ohne KI: "${satz}"`, b.log.llm.length === 0, JSON.stringify(b.log.llm.length));
-  }
-  for (const satz of ["spiel die nächste folge aber diesmal auf deutsch", "nein ich meinte den anderen anime",
-    "spring zwei folgen weiter und überspring das intro", "warum ruckelt es gerade", "such mir etwas ähnliches wie black clover",
-    "was habe ich zuletzt angeschaut", "mach das bild ein bisschen schärfer", "mach da weiter wo ich gestern aufgehört habe"]) {
+  // --- Die Weiche: mit KI geht jeder Satz zuerst durch die KI ---
+  for (const satz of ["pause", "nächste folge", "staffel zwei folge fünf", "öffne one piece",
+    "spiel die nächste folge aber diesmal auf deutsch", "nein ich meinte den anderen anime", "warum ruckelt es gerade"]) {
     const b = buehne({ laeuft: SPIELER, lage: LAGE, plaene: [plan([])] });
     await sag(b, satz);
-    pruefe(`Zur KI: "${satz}"`, b.log.llm.length === 1);
+    pruefe(`Zuerst zur KI: "${satz}"`, b.log.llm.length === 1);
   }
+  // Rueckfall: die KI plant nichts oder faellt aus - Grundbefehle gehen trotzdem.
+  const leer = buehne({ laeuft: SPIELER, lage: LAGE, plaene: [plan([], "Das kann ELFIX nicht.")] });
+  await sag(leer, "mute den fucking stream");
+  pruefe("KI ohne Plan: 'mute den fucking stream' schaltet stumm", leer.log.gesteuert[0]?.befehl === "stumm", JSON.stringify(leer.log.gesteuert));
+  const kiWeg = buehne({ laeuft: SPIELER, lage: LAGE, llmFehler: "llama-server antwortet nicht" });
+  await sag(kiWeg, "mach den ton aus");
+  pruefe("KI aus der Welt: 'mach den Ton aus' schaltet stumm", kiWeg.log.gesteuert[0]?.befehl === "stumm", JSON.stringify(kiWeg.log.gesteuert));
+  const zuLaut = buehne({ laeuft: SPIELER, lage: LAGE, plaene: [plan([{ tool: "lautstaerke", aktion: "lauter" }])] });
+  await sag(zuLaut, "geh oida des is z laut");
+  pruefe("KI sagt lauter, Satz sagt zu laut: leiser", zuLaut.log.gesteuert[0]?.befehl === "leiser", JSON.stringify(zuLaut.log.gesteuert));
+  pruefe("'Ton wieder an' ist kein Abspielen", JSON.stringify(ki.planBelegen([{ tool: "wiedergabe", aktion: "stumm" }, { tool: "wiedergabe", aktion: "abspielen" }],
+    "mach den Ton wieder an")) === JSON.stringify([{ tool: "wiedergabe", aktion: "stumm" }]));
+  pruefe("'Pause und Vollbild' behaelt beides", ki.planBelegen([{ tool: "wiedergabe", aktion: "pause" }, { tool: "wiedergabe", aktion: "vollbild" }],
+    "pause und mach vollbild").length === 2);
+  const ohneKi = buehne({ laeuft: SPIELER, lage: LAGE, kiAn: false });
+  await sag(ohneKi, "viel zu laut oida");
+  pruefe("Ohne KI: 'viel zu laut' ist zwei Stufen leiser", ohneKi.log.gesteuert.map((g) => g.befehl).join(",") === "leiser,leiser",
+    JSON.stringify(ohneKi.log.gesteuert));
+  for (const [satz, absicht] of [["mute den fucking stream", "stumm"], ["Mach Mutins fucking Stream", "stumm"], ["mach den ton aus", "stumm"],
+    ["dreh lauter", "lauter"], ["ich hör nix", "lauter"], ["des is z laut", "leiser"], ["mach die lautstärke runter", "leiser"],
+    ["halt stopp", "pause"], ["mach weiter verdammt", "abspielen"], ["vollbild", "vollbild"]]) {
+    pruefe(`Grundbefehl "${satz}" -> ${absicht}`, ki.grundbefehl(satz)?.absicht === absicht, JSON.stringify(ki.grundbefehl(satz)));
+  }
+  for (const satz of ["nächste folge", "lauter und dann vollbild", "30 sekunden zurück", "öffne naruto"]) {
+    pruefe(`Kein Grundbefehl: "${satz}"`, ki.grundbefehl(satz) === null, JSON.stringify(ki.grundbefehl(satz)));
+  }
+  pruefe("Mit Titel im Satz kein Grundbefehl", ki.grundbefehl("öffne stumme zeugen", { titelImSatz: true }) === null);
   const aus = buehne({ laeuft: SPIELER, lage: LAGE, kiAn: false });
   await sag(aus, "spiel die nächste folge aber diesmal auf deutsch");
   pruefe("KI aus: der Satz geht an die Regeln, nie an ein Modell", aus.log.llm.length === 0);
@@ -188,20 +210,20 @@ const plan = (schritte, antwort = "", mehr = {}) => ({ sprache: "de", schritte, 
   // --- Gespraechsgedaechtnis ----------------------------------------------------------
   const bcTreffer = { "black clover": [{ titel: "Black Clover", quellen: [{ providerId: "p", providerName: "AniWorld", url: `${ANIWORLD}/black-clover` }] }] };
   const gespraech = buehne({ treffer: { ...bcTreffer, "Black Clover": bcTreffer["black clover"] },
-    plaene: [(nachrichten) => {
+    plaene: [plan([{ tool: "oeffnen", titel: "Black Clover" }]), (nachrichten) => {
       const inhalt = nachrichten[1].content;
       return inhalt.includes("Fokus: Black Clover") ? plan([{ tool: "folge", folge: 20 }]) : plan([]);
     }] });
   await sag(gespraech, "öffne black clover");
-  pruefe("Gedaechtnis: direkter Befehl setzt den Fokus", gespraech.a.fokus?.titel === "Black Clover", JSON.stringify(gespraech.a.fokus));
+  pruefe("Gedaechtnis: Oeffnen setzt den Fokus", gespraech.a.fokus?.titel === "Black Clover", JSON.stringify(gespraech.a.fokus));
   await sag(gespraech, "und dann starte folge zwanzig");
-  pruefe("Gedaechtnis: der Kontext nennt die Serie", gespraech.log.llm[0]?.nachrichten[1].content.includes("Fokus: Black Clover"));
+  pruefe("Gedaechtnis: der Kontext nennt die Serie", gespraech.log.llm[1]?.nachrichten[1].content.includes("Fokus: Black Clover"));
   pruefe("Gedaechtnis: Folge 20 von Black Clover", /black-clover\/staffel-1\/episode-20$/.test(letzte(gespraech.log.geoeffnet)?.url || ""),
     JSON.stringify(gespraech.log.geoeffnet));
-  pruefe("Gedaechtnis: das Gespraech steht im Kontext", gespraech.log.llm[0]?.nachrichten[1].content.includes("Nutzer: öffne black clover"));
+  pruefe("Gedaechtnis: das Gespraech steht im Kontext", gespraech.log.llm[1]?.nachrichten[1].content.includes("Nutzer: öffne black clover"));
   gespraech.warten(ki.GESPRAECH_MS + 1000);
   await sag(gespraech, "staffel 3 folge 1 und upscaling an");
-  pruefe("Nach zehn Minuten ist das Gespraech vergessen", !gespraech.log.llm[1]?.nachrichten[1].content.includes("Fokus: Black Clover"));
+  pruefe("Nach zehn Minuten ist das Gespraech vergessen", !gespraech.log.llm[2]?.nachrichten[1].content.includes("Fokus: Black Clover"));
 
   // --- Bestaetigung bei destruktiven Aktionen ------------------------------------------
   const weg = buehne({ laeuft: SPIELER, lage: LAGE, plaene: [plan([{ tool: "watchlist", aktion: "entfernen" }], "Entfernt.")] });
@@ -227,6 +249,60 @@ const plan = (schritte, antwort = "", mehr = {}) => ({ sprache: "de", schritte, 
   const scharfAus = buehne({ laeuft: SPIELER, lage: { ...LAGE, upscaling: { an: false } }, plaene: [plan([{ tool: "bild", richtung: "schaerfer" }])] });
   await sag(scharfAus, "mach das bild schärfer");
   pruefe("Schaerfer ohne Upscaling: einschalten", scharfAus.log.upscaling[0] === true, JSON.stringify(scharfAus.log.upscaling));
+
+  // --- Anbieterseite: Titel aus Watchlist bzw. Adresse ---
+  const seite = buehne({ laeuft: { art: "seite", url: "https://s.to/serie/the-last-of-us/staffel-1/episode-3" },
+    watchlist: [{ id: "d", titel: "Dark", url: "https://s.to/serie/dark/staffel-2/episode-3", providerId: "p" }],
+    plaene: [(n) => (n[1].content.includes("Läuft: The Last Of Us S1F3") ? plan([{ tool: "watchlist", aktion: "hinzufuegen" }]) : plan([]))] });
+  await sag(seite, "setz das auf die watchlist und dann fertig");
+  pruefe("Anbieterseite: der Titel kommt aus der Adresse", seite.log.watchlist[0]?.titel === "The Last Of Us", JSON.stringify(seite.log.watchlist));
+  const seiteDark = buehne({ laeuft: { art: "seite", url: "https://s.to/serie/dark/staffel-2/episode-4" },
+    watchlist: [{ id: "d", titel: "Dark", url: "https://s.to/serie/dark/staffel-2/episode-3", providerId: "p" }],
+    plaene: [(n) => (n[1].content.includes("Läuft: Dark S2F4") ? plan([{ tool: "was_laeuft" }]) : plan([]))] });
+  await sag(seiteDark, "was läuft da gerade");
+  pruefe("Anbieterseite: der Titel kommt aus der Watchlist", /Dark, Staffel 2 Folge 4/.test(letzte(seiteDark.log.antworten)?.text || ""),
+    letzte(seiteDark.log.antworten)?.text);
+
+  // --- Vosk oder genaue Erkennung (gemessen in der echten App) ---
+  pruefe("Vosk 'naechste folge' schlaegt genau 'Der Folge'",
+    ki.erkennungWaehlen({ vosk: "nächste folge", genau: "Der Folge." }).quelle === "vosk");
+  pruefe("Gleicher Befehl: die genaue Fassung gilt",
+    ki.erkennungWaehlen({ vosk: "nächste folge", genau: "Nächste Folge." }).quelle === "genau");
+  pruefe("Titel: die genaue Erkennung gilt", ki.erkennungWaehlen({ vosk: "kannst so blieb starten", genau: "Kannst du Bleach starten?" }).text === "Kannst du Bleach starten?");
+  pruefe("Nachgeplapperte Titelliste: Vosk gilt", ki.erkennungWaehlen({ vosk: "öffne blick",
+    genau: "Hell's Paradise, Bleach, Naruto, Black Clover", bibliothek: ["Hell's Paradise", "Bleach", "Naruto", "Black Clover"] }).quelle === "vosk");
+
+  // --- Titel aus der eigenen Ablage ("Bleach oeffnen geht schlecht") ---
+  const BLEACH = { "Bleach": [{ titel: "Bleach", quellen: [{ providerId: "p", providerName: "AniWorld", url: `${ANIWORLD}/bleach` }] }] };
+  const blitz = buehne({ bibliothek: ["Hell's Paradise", "Bleach", "Black Clover"], treffer: BLEACH });
+  await sag(blitz, "öffne blitz");
+  pruefe("Direkt: 'oeffne blitz' sucht Bleach", blitz.log.gesucht[0] === "Bleach" && blitz.log.geoeffnet[0]?.url?.endsWith("/bleach"),
+    JSON.stringify({ gesucht: blitz.log.gesucht, geoeffnet: blitz.log.geoeffnet }));
+  const blitzKi = buehne({ bibliothek: ["Hell's Paradise", "Bleach", "Black Clover"], treffer: BLEACH,
+    plaene: [plan([{ tool: "oeffnen", titel: "Blitz" }])] });
+  await sag(blitzKi, "kannst du blitz starten");
+  pruefe("KI: abgeschriebenes 'Blitz' wird Bleach", blitzKi.log.gesucht[0] === "Bleach", JSON.stringify(blitzKi.log.gesucht));
+  pruefe("Die KI kennt die Bibliothek", blitzKi.log.llm[0]?.nachrichten[1].content.includes("Bleach"));
+  const fremd = buehne({ bibliothek: ["Bleach", "Black Clover"], treffer: { "Frieren": [{ titel: "Frieren", quellen: [{ providerId: "p", url: `${ANIWORLD}/frieren` }] }] },
+    plaene: [plan([{ tool: "oeffnen", titel: "Frieren" }])] });
+  await sag(fremd, "öffne frieren");
+  pruefe("Ein Titel ausserhalb der Ablage bleibt, wie er gesagt wurde", fremd.log.gesucht[0] === "frieren" || fremd.log.gesucht[0] === "Frieren",
+    JSON.stringify(fremd.log.gesucht));
+
+  const frieren = buehne({ bibliothek: [{ titel: "Frieren", angefangen: true }, "Bleach"],
+    treffer: { "Frieren": [{ titel: "Frieren", quellen: [{ providerId: "p", url: `${ANIWORLD}/frieren` }] }] },
+    plaene: [plan([], "Das kann ELFIX nicht.")] });
+  await sag(frieren, "kannst du frieren starten");
+  pruefe("Kein Plan, aber Start-Wort und Titel der Ablage: oeffnen", frieren.log.gesucht[0] === "Frieren", JSON.stringify(frieren.log));
+  const frierenFassung = buehne({ bibliothek: [{ titel: "Frieren", angefangen: true }, "Bleach"],
+    treffer: { "Frieren": [{ titel: "Frieren", quellen: [{ providerId: "p", url: `${ANIWORLD}/frieren` }] }] },
+    plaene: [plan([{ tool: "fassung", ton: "deutsch" }])] });
+  await sag(frierenFassung, "kannst du frieren starten");
+  pruefe("Erfundener Schritt faellt weg, dann wird der Titel geoeffnet", frierenFassung.log.gesucht[0] === "Frieren" && frierenFassung.log.fassung.length === 0,
+    JSON.stringify(frierenFassung.log));
+  const flug = buehne({ bibliothek: ["Bleach"], plaene: [plan([], "Das kann ELFIX nicht.")] });
+  await sag(flug, "kannst du mir einen flug buchen");
+  pruefe("Ohne Titel bleibt es bei 'kann ich nicht'", flug.log.gesucht.length === 0 && /nicht/.test(letzte(flug.log.antworten)?.text || ""));
 
   // --- Vorlieben ---------------------------------------------------------------------------
   const merk = buehne({ plaene: [plan([{ tool: "vorliebe", aktion: "merken", text: "Anime auf Japanisch mit Untertiteln" }])] });

@@ -8260,6 +8260,10 @@ function sprachsucheMelden(ereignis) {
     return;
   }
   if (ereignis.typ === "nichts") assistentDuckSetzen(false);
+  if (ereignis.typ === "weckpruefung") {
+    weckwortZweitpruefen(ereignis).catch(() => {});
+    return;
+  }
   // Wer "Hey Elfix" sagt, schaut vielleicht gerade nicht hin: das Fenster
   // kommt nach vorn, damit man sieht, dass zugehoert wird.
   if (ereignis.typ === "weckwort" || (ereignis.typ === "anfrage" && ereignis.quelle === "weckwort")) {
@@ -8347,7 +8351,7 @@ function kiAsrHolen() {
       verzeichnis: path.join(app.getPath("userData"), "ki"),
       abrufen: (url, optionen) => (/^http:\/\/127\.0\.0\.1:/.test(String(url)) ? fetch(url, optionen) : net.fetch(url, optionen)),
       einstellungen: () => ({ geraet: settings.assistent?.geraet, haltenMinuten: settings.assistent?.haltenMinuten, meidenGpu: hochrechnerKarten() }),
-      festesModell: ki.ASR_MODELL,
+      festesModell: () => asrModellAktiv(),
       melden: (stand) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("assistent:asr-stand", stand); },
       protokoll: (text) => console.log(`[ELFIX ERKENNUNG] ${text}`)
     });
@@ -8358,7 +8362,10 @@ function kiAsrHolen() {
 // Auf welcher Karte rechnet der Hochrechner? AnimeJaNai und Real-ESRGAN
 // merken sie sich bei ihrer Tempo-Messung (aji nennt sie selbst). Die KI soll
 // diese Karte meiden, wenn es eine andere gibt.
+let hochrechnerKartenStand = { zeit: 0, karten: [] };
 function hochrechnerKarten() {
+  // Wird bei jeder Zustandsabfrage der Laufzeit gefragt - eine Minute merken.
+  if (Date.now() - hochrechnerKartenStand.zeit < 60000) return hochrechnerKartenStand.karten;
   const ordner = path.join(app.getPath("userData"), "hochrechner", "animejanai");
   const karten = new Set();
   for (const datei of ["tempo.json", "tempo-realesrgan.json"]) {
@@ -8367,7 +8374,29 @@ function hochrechnerKarten() {
       if (typeof karte === "string" && karte) karten.add(karte);
     } catch { /* noch nie gemessen */ }
   }
-  return [...karten];
+  hochrechnerKartenStand = { zeit: Date.now(), karten: [...karten] };
+  return hochrechnerKartenStand.karten;
+}
+
+// Beim Beenden die KI-Server mitnehmen. Sie enden zwar auch von selbst, wenn
+// ihre Ausgabeleitung wegbricht (gemessen), aber nicht erst beim naechsten Log.
+app.once("will-quit", () => {
+  kiLaufzeit?.beenden("ELFIX beendet").catch(() => {});
+  kiAsr?.beenden("ELFIX beendet").catch(() => {});
+});
+
+// Das gewuenschte Erkennungsmodell - oder, solange es noch nicht geladen ist,
+// ein schon vorhandenes anderes. So wird niemand schlechter, nur weil die
+// Vorgabe auf das groessere Modell gewechselt hat.
+function asrModellWunsch() {
+  const { ASR_MODELLE } = require("./ki-laufzeit");
+  return ASR_MODELLE[settings.assistent?.asrModell] || ASR_MODELLE["qwen3-asr-1.7b"];
+}
+function asrModellAktiv() {
+  const { ASR_MODELLE } = require("./ki-laufzeit");
+  const wunsch = asrModellWunsch();
+  if (!kiAsr || kiAsr.modellDa(wunsch)) return wunsch;
+  return Object.values(ASR_MODELLE).find((modell) => kiAsr.modellDa(modell)) || wunsch;
 }
 
 function asrBereit() {
@@ -8380,15 +8409,72 @@ function asrBereit() {
  * Den Befehl genau erkennen lassen. Gelingt das nicht in 2,5 s, gilt, was
  * Vosk gehoert hat - ein langsamer Erkenner darf "Pause" nie verzoegern.
  */
+// Die Titel der eigenen Ablage, zuletzt geschaute zuerst - fuer die
+// Laut-Zuordnung im Assistenten und als Kontext der genauen Erkennung.
+function bibliothekTitel({ mitStand = false } = {}) {
+  const jeTitel = new Map();
+  const sortiert = [...favorites].sort((a, b) => Date.parse(b?.lastWatchedAt || b?.openedAt || 0) - Date.parse(a?.lastWatchedAt || a?.openedAt || 0));
+  for (const eintrag of sortiert) {
+    if (/youtube\.com|youtu\.be/i.test(String(eintrag?.url || ""))) continue;
+    const titel = (cleanBaseMediaTitle(eintrag?.title || "", eintrag?.url) || eintrag?.title || "").replace(/\s*\[(?:movie|film)\]\s*/ig, " ").trim();
+    const schluessel = titel.toLowerCase();
+    if (!titel) continue;
+    const angefangen = hasContinueProgressRecord(eintrag);
+    const bisher = jeTitel.get(schluessel);
+    if (!bisher) jeTitel.set(schluessel, { titel, angefangen });
+    else if (angefangen) bisher.angefangen = true;
+  }
+  // Angefangene zuerst - auch im Kontext der genauen Erkennung, der nach 60
+  // Titeln abgeschnitten wird.
+  const liste = [...jeTitel.values()].sort((a, b) => Number(b.angefangen) - Number(a.angefangen));
+  return mitStand ? liste : liste.map((eintrag) => eintrag.titel);
+}
+
+/**
+ * Zweitpruefung: Vosk hoerte beinahe "Hey Elfix". Die genaue Erkennung
+ * entscheidet - mit einer echten Stimme erkannte Vosk das Weckwort nur in 19
+ * von 24 Saetzen, mit dieser Pruefung in 24 von 24, ohne Fehlalarm bei 28
+ * Filmsaetzen (15.12.2026).
+ */
+async function weckwortZweitpruefen(ereignis) {
+  if (!ereignis.audio || !asrBereit() || settings.sprachsuche?.weckwort !== true) return;
+  const textModul = require("../shared/sprachsuche-text");
+  const bibliothek = bibliothekTitel();
+  const kontext = `Das ist ein Sprachbefehl an eine Video-App. Vorkommen koennen diese Titel: ${bibliothek.slice(0, 25).join("; ")}.`;
+  let text = "";
+  try {
+    ({ text } = await kiAsrHolen().transkribieren(Buffer.from(ereignis.audio, "base64"), { frist: 3000, kontext }));
+  } catch { return; }
+  if (!textModul.weckwortGenau(text)) return;
+  const rest = textModul.weckwortAbtrennen(text);
+  console.log(`[ELFIX ERKENNUNG] Zweitpruefung: Vosk "${ereignis.roh || ""}" -> "${text}"`);
+  sprachsucheMelden({ typ: "weckwort" });
+  if (rest && rest.replace(/[\s.,!?]/g, "")) {
+    sprachsucheMelden({ typ: "anfrage", text: textModul.bereinigen(rest) || rest, roh: rest, quelle: "weckwort" });
+  } else {
+    sprachsuche?.geweckt();
+  }
+}
+
 async function befehlGenauErkennen(ereignis) {
   if (!ereignis.audio || !asrBereit()) return ereignis;
   const textModul = require("../shared/sprachsuche-text");
   try {
-    const { text, ms } = await kiAsrHolen().transkribieren(Buffer.from(ereignis.audio, "base64"), { frist: 2500 });
+    // Die eigenen Titel als Kontext: gemessen 41 -> 67 von 116 Titeln
+    // woertlich richtig (15.12.2026), ohne Zeitverlust.
+    // Als Satz und nur 25 Titel (angefangene zuerst): eine blosse Komma-
+    // liste gab die Erkennung in 9 % (0.6B) bzw. 26 % (1.7B) der Saetze
+    // statt des Gesagten zurueck; so formuliert in keinem (gemessen).
+    const bibliothek = bibliothekTitel();
+    const kontext = `Das ist ein Sprachbefehl an eine Video-App. Vorkommen koennen diese Titel: ${bibliothek.slice(0, 25).join("; ")}.`;
+    const { text, ms } = await kiAsrHolen().transkribieren(Buffer.from(ereignis.audio, "base64"), { frist: 3000, kontext });
     const satz = ereignis.mitWeckwort ? textModul.weckwortAbtrennen(text) : text;
     if (!satz) return ereignis;
-    console.log(`[ELFIX ERKENNUNG] ${ms} ms: Vosk "${ereignis.roh || ereignis.text}" -> "${satz}"`);
-    return { ...ereignis, roh: satz, text: textModul.bereinigen(satz) || satz, vosk: ereignis.roh || ereignis.text };
+    const vosk = ereignis.roh || ereignis.text || "";
+    const wahl = require("./ki-assistent").erkennungWaehlen({ vosk, genau: satz, sprache: sprachsucheSprache(), bibliothek });
+    console.log(`[ELFIX ERKENNUNG] ${ms} ms: Vosk "${vosk}" | genau "${satz}" -> ${wahl.quelle} (${wahl.grund})`);
+    if (wahl.quelle === "vosk") return ereignis;
+    return { ...ereignis, roh: wahl.text, text: textModul.bereinigen(wahl.text) || wahl.text, vosk };
   } catch (fehler) {
     console.log(`[ELFIX ERKENNUNG] Rueckfall auf Vosk (${fehler?.message || fehler})`);
     return ereignis;
@@ -8409,13 +8495,19 @@ function sprachassistentHolen() {
   if (!sprachassistent) {
     sprachassistent = require("./ki-assistent").erstellen({
       sprache: sprachsucheSprache,
-      watchlist: () => favorites.filter((eintrag) => !String(eintrag?.watchpartyRoom || "")).map((eintrag) => ({
+      bibliothek: () => bibliothekTitel({ mitStand: true }),
+      // Auch die Eintraege der Watchparty-Raeume: dort stehen oft die Serien,
+      // die man wirklich schaut (sprachassistent.js waehlt je Titel den
+      // angefangenen, juengsten Eintrag).
+      watchlist: () => favorites.filter((eintrag) => !eintrag?.watchpartyArchived).map((eintrag) => ({
         id: String(eintrag.id || ""),
         titel: cleanBaseMediaTitle(eintrag.title || "", eintrag.url) || eintrag.title || "",
         url: eintrag.url || "",
         providerId: eintrag.providerId,
         providerName: eintrag.providerName || "",
-        fortschritt: hasContinueProgressRecord(eintrag)
+        fortschritt: hasContinueProgressRecord(eintrag),
+        zuletzt: eintrag.lastWatchedAt || eintrag.openedAt || "",
+        raum: String(eintrag.watchpartyRoom || "")
       })),
       suchen: sprachassistentSuchen,
       wiedergabe: sprachassistentWiedergabe,
@@ -8484,7 +8576,10 @@ function assistentDuckSetzen(an) {
   const ziel = an && settings.assistent?.absenken !== false;
   clearTimeout(assistentDuckUhr);
   if (ziel) {
-    assistentDuckUhr = setTimeout(() => assistentDuckSetzen(false), 25000);
+    // Geht das Ende-Signal der Sprachausgabe verloren, gibt dieselbe Frist
+    // auch den Merker frei - sonst blieb der Film beim naechsten Mal bis zur
+    // Frist leise.
+    assistentDuckUhr = setTimeout(() => { assistentSprichtGerade = false; assistentDuckSetzen(false); }, 25000);
     assistentDuckUhr.unref?.();
   }
   if (assistentDuck === ziel) return;
@@ -8763,7 +8858,7 @@ function assistentEinstellungenGeaendert(alt = {}) {
   else if (alt.modell !== neu.modell || alt.geraet !== neu.geraet) {
     kiLaufzeit.beenden("neue Einstellung").then(() => kiLaufzeit.vorwaermen()).catch(() => {});
   } else if (!alt.ki) kiLaufzeit.vorwaermen();
-  if (kiAsr && (neu.genau === false || alt.geraet !== neu.geraet)) kiAsr.beenden("neue Einstellung").catch(() => {});
+  if (kiAsr && (neu.genau === false || alt.geraet !== neu.geraet || alt.asrModell !== neu.asrModell)) kiAsr.beenden("neue Einstellung").catch(() => {});
   if (sprachsuche && (alt.mikrofon !== neu.mikrofon || alt.empfindlichkeit !== neu.empfindlichkeit || alt.genau !== neu.genau)) {
     const war = sprachsuche.neuLaden();
     if (war === "weckwort" || settings.sprachsuche?.weckwort === true) sprachsuche.starten("weckwort").catch(() => {});
@@ -8804,21 +8899,21 @@ ipcMain.handle("assistent:sagen", async (_event, satz) => {
   const ergebnis = await sprachassistentHolen().verarbeiten({ text, roh: text, quelle: "tastatur" }).catch(() => null);
   return { ok: Boolean(ergebnis), weg: ergebnis?.weg || "", ms: ergebnis?.ms || 0 };
 });
-ipcMain.handle("assistent:asr-stand", () => kiAsrHolen().zustand());
+ipcMain.handle("assistent:asr-stand", () => ({ ...kiAsrHolen().zustand(asrModellWunsch()), aktiv: asrModellAktiv().name }));
 ipcMain.handle("assistent:asr-laden", () => {
-  kiAsrHolen().herunterladen().then(() => {
+  kiAsrHolen().herunterladen(asrModellWunsch()).then(() => {
     // Die Erkennungsseite liest "genau" beim Start - einmal neu aufbauen.
     if (sprachsuche && settings.assistent?.genau !== false) {
       const war = sprachsuche.neuLaden();
       if (war === "weckwort" || settings.sprachsuche?.weckwort === true) sprachsuche.starten("weckwort").catch(() => {});
     }
   }).catch(() => {});
-  return kiAsrHolen().zustand();
+  return { ...kiAsrHolen().zustand(asrModellWunsch()), aktiv: asrModellAktiv().name };
 });
 ipcMain.handle("assistent:asr-abbrechen", () => kiAsrHolen().downloadAbbrechen());
 ipcMain.handle("assistent:asr-loeschen", async () => {
-  await kiAsrHolen().modellLoeschen();
-  return kiAsrHolen().zustand();
+  await kiAsrHolen().modellLoeschen(asrModellWunsch().id);
+  return { ...kiAsrHolen().zustand(asrModellWunsch()), aktiv: asrModellAktiv().name };
 });
 ipcMain.handle("assistent:mikrofone", () => (sprachsuche ? sprachsuche.mikrofone() : []));
 ipcMain.handle("assistent:vergessen", () => {
@@ -13399,6 +13494,7 @@ function spielerAuftrag() {
     // einer Stelle, damit beide Wege nicht auseinanderlaufen.
     weiterAbProzent: NEXT_EPISODE_PROMPT_PERCENT,
     skipSegments: settings.playback?.skipSegments !== false,
+    elfixIntro: settings.playback?.elfixIntro !== false,
     videoUpscaling: spielerUpscalingAktiv(),
     ton: settings.ton || tonNormalisieren({}),
     videoUpscalingMethod: spielerUpscalingVerfahren(),
@@ -14536,6 +14632,16 @@ ipcMain.handle("spieler:spoiler-einstellung", (ereignis, feld, an) => {
  * Einstellung, drei Wege dorthin. Zurueck kommt der neue Zaehler: der Player
  * soll die Regel nicht ein zweites Mal kennen.
  */
+// Der Knopf oben rechts im Intro: ab jetzt ohne Intro (wieder an in den
+// Einstellungen unter Wiedergabe).
+ipcMain.handle("spieler:intro-aus", (ereignis) => {
+  if (!vomSpieler(ereignis)) return false;
+  settings.playback = { ...(settings.playback || {}), elfixIntro: false };
+  saveSettings();
+  meldeEinstellungen();
+  return true;
+});
+
 ipcMain.handle("spieler:autoplay", (ereignis, an) => {
   if (!vomSpieler(ereignis)) return 0;
   settings.playback = { ...(settings.playback || {}), autoplayNextEpisode: Boolean(an) };
@@ -19756,6 +19862,8 @@ function normalizeSettings(raw) {
       // ausdrueckliches Nein schaltet den Zaehler ab; der Knopf bleibt in
       // jedem Fall.
       autoplayNextEpisode: raw?.playback?.autoplayNextEpisode !== false,
+      // Das ELFIX-Intro vor jeder neuen Folge im eigenen Player (abschaltbar).
+      elfixIntro: raw?.playback?.elfixIntro !== false,
       // Von Haus aus aus: wer Filler schauen will, soll sie nicht suchen
       // muessen. Wirkt nur bei Anime, zu denen AnimeFillerList etwas weiss.
       fillerUeberspringen: raw?.playback?.fillerUeberspringen === true,
@@ -19975,7 +20083,8 @@ function assistentEinstellungen(roh = {}) {
     empfindlichkeit: ["niedrig", "normal", "hoch"].includes(wert.empfindlichkeit) ? wert.empfindlichkeit : "normal",
     mikrofon: typeof wert.mikrofon === "string" ? wert.mikrofon.slice(0, 512) : "",
     // Befehle genauer erkennen (Qwen3-ASR) - wirkt erst, wenn das Modell da ist.
-    genau: wert.genau !== false
+    genau: wert.genau !== false,
+    asrModell: ["qwen3-asr-1.7b", "qwen3-asr-0.6b"].includes(wert.asrModell) ? wert.asrModell : "qwen3-asr-1.7b"
   };
 }
 

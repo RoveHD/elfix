@@ -381,6 +381,20 @@
     #spielen[aria-busy="true"]::after, #mitteSpielen[aria-busy="true"]::after { animation: none; }
   }
 
+  #elfixIntro {
+    position: fixed; inset: 0; z-index: 2147482000; background: #000;
+    display: grid; place-items: center; cursor: pointer;
+    opacity: 1; transition: opacity 260ms ease;
+  }
+  #elfixIntro[hidden] { display: none; }
+  #elfixIntro.geht { opacity: 0; }
+  #elfixIntroBild { width: 100%; height: 100%; object-fit: contain; }
+  #elfixIntroAus {
+    position: absolute; top: 18px; right: 18px; padding: 8px 14px; border-radius: 999px;
+    border: 1px solid rgba(255,255,255,.28); background: rgba(10,14,22,.62); color: #fff;
+    font: 600 13px/1 system-ui, sans-serif; cursor: pointer; opacity: .72; transition: opacity 160ms ease, background 160ms ease;
+  }
+  #elfixIntroAus:hover, #elfixIntroAus:focus-visible { opacity: 1; background: rgba(61,146,255,.85); }
   #puffer {
     width: 46px; height: 46px; border-radius: 50%;
     border: 3px solid rgba(255, 255, 255, 0.22); border-top-color: #3D92FF;
@@ -585,6 +599,12 @@
       <p id="fehlerText"></p>
       <button id="zurueckZumHoster" type="button">Andere Folge oder anderen Hoster wählen</button>
     </div>
+  </div>
+
+  <!-- Das ELFIX-Intro vor einer Folge. Der Knopf oben rechts schaltet es ab. -->
+  <div id="elfixIntro" hidden>
+    <video id="elfixIntroBild" playsinline preload="auto" src="assets/elfix-intro.mp4"></video>
+    <button id="elfixIntroAus" type="button" title="Das Intro nicht mehr zeigen (wieder an: Einstellungen → Wiedergabe)">Intro aus ✕</button>
   </div>
 
   <!-- Wer sonst noch bei dieser Folge sitzt. Leer, solange man allein ist. -->
