@@ -6,6 +6,8 @@ const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("ElfixSprachsucheHost", {
   modellUrl: () => ipcRenderer.invoke("sprachsuche:modell-url"),
   mikrofon: () => ipcRenderer.invoke("sprachsuche:mikrofon"),
+  // Mikrofon und Weckwort-Empfindlichkeit aus den Einstellungen.
+  konfig: () => ipcRenderer.invoke("sprachsuche:konfig"),
   melden: (ereignis) => ipcRenderer.send("sprachsuche:melden", ereignis),
   onBefehl: (callback) => ipcRenderer.on("sprachsuche:befehl", (_event, befehl) => callback(befehl))
 });

@@ -1882,6 +1882,13 @@ async function markeNutzen() {
 /** Der Knopf steht nur in seinem Fenster - davor und danach waere er im Weg. */
 function markeZeigen(stelle) {
   const segment = aktuellesSkipsegment(stelle);
+  // "Hey ELFIX, ueberspring das Intro", gesagt bevor es kommt: sobald es
+  // da ist, springt der Player selbst - genau wie der Knopf.
+  if (segment && introVorgemerkt && introVorgemerkt.bis > Date.now() && segment.type !== "outro"
+    && (!introVorgemerkt.nichtUrl || introVorgemerkt.nichtUrl !== auftrag?.url)) {
+    introVorgemerkt = null;
+    markeNutzen();
+  }
   const sichtbar = Boolean(segment);
   const text = segment ? skipRegeln.beschriftung(segment.type) : "Intro überspringen";
   if (knopfMarke.textContent !== text) knopfMarke.textContent = text;
@@ -4708,4 +4715,168 @@ setInterval(() => {
     rundeWarten
   });
 }, 1000);
+/* ------------------------------------------------------ "Hey ELFIX" (KI) */
+
+/*
+ * Was der Sprachassistent ueber diesen Player wissen und an ihm tun darf.
+ *
+ * Der Hauptprozess ruft das per executeJavaScript - Anfrage und Antwort in
+ * einem, statt einen Befehl zu schicken und auf ein Echo zu hoffen. Jede
+ * Handlung geht ueber dieselbe Funktion wie der Knopf daneben (fassungWechseln,
+ * hosterWechseln, tempoSetzen ...), mit denselben Rechten in einer Runde.
+ */
+let introVorgemerkt = null;
+
+function assistentLage() {
+  const untertitelNummer = Number(untertitelWahl.value);
+  const spur = untertitelNummer >= 0 ? untertitelSpuren[untertitelNummer] : null;
+  return {
+    titel: String(auftrag?.titel || ""),
+    url: String(auftrag?.url || ""),
+    stelle: Number(bild.currentTime) || 0,
+    dauer: Number.isFinite(bild.duration) ? bild.duration : 0,
+    laeuft: !bild.paused && !bild.ended,
+    stumm: bild.muted || bild.volume === 0,
+    lautstaerke: Number(lautstaerke.value) || 0,
+    tempo,
+    fassung: String(fassungWahl.value || ""),
+    fassungen: [...new Set(hosterBestand.map(fassungVon).filter(Boolean))],
+    hoster: String(hosterBestand.find((eintrag) => eintrag.adresse === hosterWahl.value)?.hoster || auftrag?.hoster || ""),
+    hosterliste: hosterBestand.map((eintrag) => ({ hoster: String(eintrag.hoster || ""), fassung: fassungVon(eintrag), adresse: eintrag.adresse })),
+    untertitel: { aktiv: spur ? String(spur.name || spur.label || spur.lang || "") : "",
+      spuren: untertitelSpuren.map((eintrag, i) => String(eintrag.name || eintrag.label || eintrag.lang || `Spur ${i + 1}`)) },
+    upscaling: { an: Boolean(auftrag?.videoUpscaling ?? upscalingEingeschaltet),
+      verfahren: String(hochrechnerStrom ? hochrechnerStromMethode : auftrag?.videoUpscalingMethod || ""),
+      aufloesung: Number(auftrag?.videoUpscalingResolution) || (Number(upscalingAufloesung) || 0) },
+    runde: inRunde, host: binHost,
+    quellenWechsel: quellenWechselErlaubt()
+  };
+}
+
+function untertitelNach(sprache) {
+  const muster = sprache === "deutsch" ? /deu|ger|^de/i : sprache === "englisch" ? /eng|^en/i : null;
+  if (!untertitelSpuren.length) return -1;
+  if (!muster) return 0;
+  return untertitelSpuren.findIndex((spur) => muster.test(`${spur.lang || spur.language || ""} ${spur.name || spur.label || ""}`));
+}
+
+async function assistentMessen(dauerMs = 3000) {
+  const lesen = () => {
+    const q = typeof bild.getVideoPlaybackQuality === "function" ? bild.getVideoPlaybackQuality() : null;
+    const leinwand = leinwandZaehler();
+    return { zeit: Date.now(), gezeigt: Number(q?.totalVideoFrames) || 0, verworfen: Number(q?.droppedVideoFrames) || 0,
+      leinwandGezeichnet: leinwand.gezeichnet, leinwandAusgelassen: leinwand.ausgelassen, leinwandAktiv: Boolean(leinwand.aktiv),
+      stelle: Number(bild.currentTime) || 0, puffert };
+  };
+  const a = lesen();
+  let pufferte = a.puffert;
+  const uhr = setInterval(() => { if (puffert) pufferte = true; }, 200);
+  await new Promise((fertig) => setTimeout(fertig, dauerMs));
+  clearInterval(uhr);
+  const b = lesen();
+  const sekunden = Math.max(0.5, (b.zeit - a.zeit) / 1000);
+  return {
+    sekunden,
+    laeuft: !bild.paused && !bild.ended,
+    bilderJeSekunde: (b.gezeigt - a.gezeigt) / sekunden,
+    verworfenJeSekunde: Math.max(0, b.verworfen - a.verworfen) / sekunden,
+    leinwandJeSekunde: (b.leinwandGezeichnet - a.leinwandGezeichnet) / sekunden,
+    leinwandAusgelassenJeSekunde: Math.max(0, b.leinwandAusgelassen - a.leinwandAusgelassen) / sekunden,
+    leinwandAktiv: b.leinwandAktiv,
+    vorgerueckt: b.stelle - a.stelle,
+    puffert: pufferte || puffert,
+    vorrat: vorratVoraus(),
+    aufloesung: bild.videoWidth && bild.videoHeight ? `${bild.videoWidth}x${bild.videoHeight}` : "",
+    stufe: String(auftrag?.stufe || ""),
+    tempo,
+    verfahren: (upscalingHinweis && !upscalingHinweis.hidden && upscalingHinweis.textContent)
+      || (hochrechnerStrom ? hochrechnerName(hochrechnerStromMethode) : "Originalbild")
+  };
+}
+
+async function assistentTun(auftragKi = {}) {
+  const tun = String(auftragKi.tun || "");
+  letzteEingabe.zeit = Date.now();
+  letzteEingabe.art = `Sprachassistent ${tun}`;
+  if (tun === "fassung") {
+    if (!quellenWechselErlaubt()) return { ok: false, grund: "runde" };
+    const name = String(auftragKi.name || "");
+    if (!hosterBestand.some((eintrag) => fassungVon(eintrag) === name)) return { ok: false, grund: "fehlt" };
+    if (name === fassungWahl.value) return { ok: true };
+    fassungWahl.value = name;
+    fassungWechseln(name);
+    return { ok: true };
+  }
+  if (tun === "hoster") {
+    if (!quellenWechselErlaubt()) return { ok: false, grund: "runde" };
+    const adresse = String(auftragKi.adresse || "");
+    if (!hosterBestand.some((eintrag) => eintrag.adresse === adresse)) return { ok: false, grund: "fehlt" };
+    hosterWechseln(adresse);
+    return { ok: true };
+  }
+  if (tun === "untertitel") {
+    if (!untertitelSpuren.length) return { ok: false, grund: "keine-spuren" };
+    const nummer = auftragKi.an === false ? -1 : untertitelNach(String(auftragKi.sprache || "egal"));
+    if (auftragKi.an !== false && nummer < 0) return { ok: false, grund: "keine-spuren" };
+    untertitelWahl.value = String(nummer);
+    untertitelVorgabe = window.ElfixUntertitelwahl.merken(nummer >= 0 ? untertitelSpuren[nummer] : null);
+    bruecke.untertitelMerken?.(auftrag?.id, untertitelVorgabe);
+    untertitelAnwenden(nummer);
+    const spur = nummer >= 0 ? untertitelSpuren[nummer] : null;
+    return { ok: true, name: spur ? String(spur.name || spur.label || spur.lang || "") : "" };
+  }
+  if (tun === "tempo") {
+    if (inRunde && !binHost) return { ok: false, grund: "runde" };
+    tempoSetzen(Number(auftragKi.faktor) || 1, true);
+    schichtenZeigen();
+    return { ok: true, tempo };
+  }
+  if (tun === "lautstaerke") {
+    lautstaerke.value = String(Math.max(0, Math.min(100, Math.round(Number(auftragKi.wert) || 0))));
+    sprachchatLautstaerkeAnwenden();
+    if (Number(lautstaerke.value) > 0) bild.muted = false;
+    knopfTon.textContent = bild.muted || bild.volume === 0 ? "🔇" : "🔊";
+    lautstaerkeMerken();
+    return { ok: true };
+  }
+  if (tun === "stelle") {
+    if (!lokalesSpulenErlaubt()) return { ok: false, grund: "runde" };
+    const dauer = Number.isFinite(bild.duration) ? bild.duration : 0;
+    if (!dauer) return { ok: false, grund: "laedt" };
+    const ziel = Math.max(0, Math.min(dauer - 1, Number(auftragKi.sekunden) || 0));
+    await springenAuf(ziel / dauer);
+    return { ok: true };
+  }
+  if (tun === "intro") {
+    if (auftragKi.folgeWechsel) {
+      // Gilt fuer die Folge, die gerade erst kommt - nicht fuer die alte.
+      introVorgemerkt = { bis: Date.now() + 15 * 60000, nichtUrl: String(auftragKi.alteUrl || "") };
+      return { ok: true, ergebnis: "vorgemerkt" };
+    }
+    const segment = aktuellesSkipsegment();
+    if (segment && segment.type !== "outro") { markeNutzen(); return { ok: true, ergebnis: "jetzt" }; }
+    const stelle = Number(bild.currentTime) || 0;
+    const kommt = (skipSegmente || []).some((eintrag) => eintrag && eintrag.type !== "outro" && Number(eintrag.start) > stelle);
+    if (kommt && auftragKi.vormerken) {
+      introVorgemerkt = { bis: Date.now() + 15 * 60000, nichtUrl: "" };
+      return { ok: true, ergebnis: "vorgemerkt" };
+    }
+    return { ok: false, ergebnis: "keins" };
+  }
+  if (tun === "schluss") {
+    const neuerZaehler = await bruecke.schlussNachFolge(auftragKi.an !== false);
+    weiterZaehler = Number(neuerZaehler) || 0;
+    if (auftragKi.an !== false) weiterAbbrechen();
+    autoZeigen();
+    return { ok: true };
+  }
+  if (tun === "messen") return { ok: true, messung: await assistentMessen(Math.min(5000, Number(auftragKi.dauerMs) || 3000)) };
+  return { ok: false, grund: "unbekannt" };
+}
+
+Object.defineProperty(window, "elfixAssistent", {
+  value: Object.freeze({ lage: assistentLage, tun: assistentTun }),
+  writable: false, configurable: false
+});
+
 bruecke.bereit();

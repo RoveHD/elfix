@@ -89,6 +89,10 @@ function erstellen(wege) {
 
   // Die offene Rueckfrage: { art: "auswahl" | "titel" | "folge", bis, ... }
   let offen = null;
+  // Was die letzte Titelsuche gefunden hat - auch wenn eindeutig geoeffnet
+  // wurde. Die KI braucht das fuer "nein, den anderen".
+  let letzteKandidaten = [];
+  let zuletztGeoeffnet = null;
 
   function sagen(schluessel, spracheAntwort, werte, art = "info") {
     const text = befehle.antwort(schluessel, spracheAntwort, werte);
@@ -155,6 +159,7 @@ function erstellen(wege) {
 
   async function kandidatOeffnen(kandidat, wunsch = {}, spracheAntwort = sprache()) {
     offen = null;
+    zuletztGeoeffnet = kandidat;
     const titel = kandidat.titel;
     if (wunsch.folge || wunsch.staffel) {
       const staffel = wunsch.staffel || staffelAus(kandidat.url) || 1;
@@ -184,6 +189,7 @@ function erstellen(wege) {
   async function titelOeffnen(titel, wunsch, spracheAntwort) {
     sagen("sucht", spracheAntwort, { titel }, "laeuft");
     const kandidaten = await kandidatenFinden(titel);
+    letzteKandidaten = kandidaten.slice(0, HOECHSTENS);
     if (!kandidaten.length) {
       sagen("keineTreffer", spracheAntwort, { titel }, "hinweis");
       suchenZeigen(titel);
@@ -384,7 +390,21 @@ function erstellen(wege) {
       if (!kandidat) return { getan: "keine-auswahl" };
       return kandidatOeffnen(kandidat, offen.wunsch, offen.sprache || sprache());
     },
-    get offen() { return offen; }
+    get offen() { return offen; },
+    /** Eine fertige Absicht ausfuehren (fuer die KI: dieselben Wege, dieselben Antworten). */
+    ausfuehren(absicht) {
+      offen = null;
+      return ausfuehren({ sprache: sprache(), ...absicht });
+    },
+    /** Einen der zuletzt gefundenen Kandidaten oeffnen (1..n). */
+    async kandidatNehmen(nummer, wunsch = {}, spracheAntwort = sprache()) {
+      const kandidat = letzteKandidaten[Number(nummer) - 1];
+      if (!kandidat) return { getan: "keine-auswahl" };
+      return kandidatOeffnen(kandidat, wunsch, spracheAntwort);
+    },
+    get letzteKandidaten() { return letzteKandidaten.map((k, i) => ({ nummer: i + 1, titel: k.titel, art: k.art, anbieter: k.anbieter })); },
+    get zuletztGeoeffnet() { return zuletztGeoeffnet ? { titel: zuletztGeoeffnet.titel, art: zuletztGeoeffnet.art, url: zuletztGeoeffnet.url } : null; },
+    offenVerwerfen() { offen = null; }
   };
 }
 

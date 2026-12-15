@@ -19,6 +19,7 @@
         <button class="chrome-btn" id="reloadAllButton" title="Alles neu laden">⟳</button>
         <button class="chrome-btn" id="homeButton" title="Startseite">⌂</button>
         <input id="omnibox" class="omnibox" type="text" placeholder="Film, Serie oder Anime suchen">
+        <div class="assistent-pille" id="assistentPille" role="status" aria-live="polite" hidden><i></i><span></span></div>
         <button class="chrome-btn sprach-knopf" id="sprachsucheButton" type="button" title="Sprachsuche" aria-label="Sprachsuche" aria-pressed="false">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" focusable="false"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
         </button>
@@ -449,7 +450,8 @@
           <button class="tab" data-tab="fern"><span>⌾</span>Fernbedienung<small>Handy als Fernbedienung</small></button>
           <div class="settings-nav-section">System</div>
           <button class="tab" data-tab="browser"><span>◉</span>Werbeblocker<small>Werbung, Pop-ups, Cache</small></button>
-          <button class="tab" data-tab="allgemein"><span>✦</span>Mitteilungen & Sprache<small>Hinweise, „Hey Elfix“</small></button>
+          <button class="tab" data-tab="allgemein"><span>✦</span>Mitteilungen<small>Hinweise, neue Folgen</small></button>
+          <button class="tab" data-tab="assistent"><span>◎</span>Hey ELFIX<small>Sprachassistent & lokale KI</small></button>
           <button class="tab" data-tab="data"><span>▤</span>Daten & Updates<small>Version, Sicherung</small></button>
         </nav>
         <div class="settings-sidebar-actions">
@@ -479,6 +481,7 @@
           <div class="settings-home-grid">
             <button class="settings-home-card" data-jump-tab="playback"><strong>▷ Wiedergabe</strong><span>Eigener Player, nächste Folge, Schlafmodus, Überspringen</span></button>
             <button class="settings-home-card" data-jump-tab="bild"><strong>◐ Bildqualität</strong><span>Upscaling mit Anime4K, FSR oder RTX Video</span></button>
+            <button class="settings-home-card" data-jump-tab="assistent"><strong>◎ Hey ELFIX</strong><span>Sprachassistent, lokale KI, Stimme und Mikrofon</span></button>
             <button class="settings-home-card" data-jump-tab="ton"><strong>♪ Ton</strong><span>Lautstärke angleichen, Nachtmodus, Ausgabegerät, Boost</span></button>
             <button class="settings-home-card" data-jump-tab="youtube"><strong>▶ YouTube</strong><span>SponsorBlock, Dislikes, YouTube in der Mediathek</span></button>
             <button class="settings-home-card" data-jump-tab="appearance"><strong>◈ Aussehen</strong><span>Design, Farben, Karten und Bewegungen</span></button>
@@ -1028,21 +1031,124 @@
         <div class="settings-page" data-page="allgemein">
           <div class="settings-head">
             <div>
-              <h3>Mitteilungen & Sprache</h3>
-              <p>Wann ELFIX sich meldet und ob es auf deine Stimme hört.</p>
+              <h3>Mitteilungen</h3>
+              <p>Wann ELFIX sich meldet.</p>
             </div>
           </div>
           <div class="settings-spalten">
           <section class="settings-group">
             <div class="settings-section-grid">
               <label class="check setting-row"><input id="notifyNewEpisodes" type="checkbox"><span><strong>Bei neuen Folgen benachrichtigen</strong><small>Windows meldet neue Folgen und Staffeln.</small></span></label>
-              <label class="check setting-row"><input id="sprachsucheWeckwort" type="checkbox"><span><strong>„Hey Elfix“</strong><small>Hört dauerhaft zu – das Mikrofon bleibt offen. Offline, rund 45 MB Sprachmodell. Versteht auch Befehle: „Öffne One Piece“, „Staffel 2 Folge 5“, „Nächste Folge“, „Pause“, „30 Sekunden vor“, „Intro überspringen“, „Upscaling an“.</small></span></label>
-              <label class="setting-row setting-feld"><span><strong>Sprache der Spracherkennung</strong><small>Befehle versteht ELFIX in allen fünf Sprachen; erkannt wird die gewählte. Jede Sprache lädt beim ersten Mal ihr eigenes Modell (30–50 MB).</small></span><select id="sprachsucheSprache"><option value="auto">Automatisch (Systemsprache)</option><option value="de">Deutsch</option><option value="en">English</option><option value="fr">Français</option><option value="es">Español</option><option value="it">Italiano</option></select></label>
+              <div class="setting-row"><span><strong>„Hey ELFIX“</strong><small>Sprachassistent und lokale KI haben jetzt eine eigene Seite.</small></span><button type="button" class="soft-action" data-jump-tab="assistent">Öffnen</button></div>
             </div>
           </section>
           </div>
         </div>
 
+
+        <div class="settings-page" data-page="assistent">
+          <div class="settings-head">
+            <div>
+              <h3>Hey ELFIX</h3>
+              <p>Der Sprachassistent. Einfache Befehle versteht er sofort, alles andere mit einer lokalen KI – ohne Konto, ohne Kosten, ohne dass etwas den Rechner verlässt.</p>
+            </div>
+          </div>
+          <div class="assistent-phasen" id="assistentPhasen" aria-live="polite">
+            <span data-phase="zuhoeren">Zuhören</span><span data-phase="verstehen">Verstehen</span><span data-phase="verarbeiten">Verarbeiten</span><span data-phase="ausfuehren">Ausführen</span><span data-phase="antworten">Antworten</span>
+            <small id="assistentPhaseText">Bereit.</small>
+          </div>
+          <div class="settings-spalten">
+          <section class="settings-group">
+            <div class="settings-group-head"><h4>Zuhören</h4><p>Erkannt wird offline mit Vosk.</p></div>
+            <div class="settings-section-grid">
+              <label class="check setting-row"><input id="sprachsucheWeckwort" type="checkbox"><span><strong>„Hey ELFIX“</strong><small>Hört dauerhaft zu – das Mikrofon bleibt offen. Offline, rund 45 MB Sprachmodell.</small></span></label>
+              <label class="setting-row setting-feld"><span><strong>Sprache der Spracherkennung</strong><small>Befehle versteht ELFIX in allen fünf Sprachen; erkannt wird die gewählte. Jede Sprache lädt beim ersten Mal ihr eigenes Modell (30–50 MB).</small></span><select id="sprachsucheSprache"><option value="auto">Automatisch (Systemsprache)</option><option value="de">Deutsch</option><option value="en">English</option><option value="fr">Français</option><option value="es">Español</option><option value="it">Italiano</option></select></label>
+              <label class="setting-row setting-feld"><span><strong>Weckwort-Empfindlichkeit</strong><small>Niedrig braucht eine Anrede („Hey ELFIX“) und reagiert seltener auf Filme. Hoch hört auch Verhörer mitten im Satz.</small></span><select id="assistentEmpfindlichkeit"><option value="niedrig">Niedrig</option><option value="normal">Normal</option><option value="hoch">Hoch</option></select></label>
+              <label class="setting-row setting-feld"><span><strong>Mikrofon</strong><small id="assistentMikrofonHinweis">Die Namen erscheinen, sobald „Hey ELFIX“ einmal zugehört hat.</small></span><select id="assistentMikrofon"><option value="">Standard des Systems</option></select></label>
+              <label class="check setting-row"><input id="assistentGenau" type="checkbox"><span><strong>Befehle genauer erkennen</strong><small>Nach „Hey ELFIX“ hört Qwen3-ASR den Befehl noch einmal genau an – lokal, rund 0,2 s auf der Grafikkarte. Gemessen: 16 statt 55 % falsche Wörter.</small></span></label>
+              <div class="setting-row assistent-modell">
+                <span><strong>Qwen3-ASR 0.6B</strong><small id="assistentAsrStatus">Nicht geladen.</small></span>
+                <div class="assistent-knoepfe">
+                  <button type="button" class="soft-action" id="assistentAsrLaden">Herunterladen</button>
+                  <button type="button" class="soft-action" id="assistentAsrAbbrechen" hidden>Abbrechen</button>
+                  <button type="button" class="soft-action" id="assistentAsrLoeschen" hidden>Löschen</button>
+                </div>
+                <progress class="assistent-fortschritt" id="assistentAsrFortschritt" max="1" value="0" hidden></progress>
+              </div>
+              <label class="check setting-row"><input id="assistentGespraechsmodus" type="checkbox"><span><strong>Gesprächsmodus</strong><small>Nach jeder Antwort noch einige Sekunden ohne „Hey ELFIX“ weiter zuhören.</small></span></label>
+            </div>
+          </section>
+
+          <section class="settings-group">
+            <div class="settings-group-head"><h4>Antworten</h4><p>Gesprochen mit einer Windows-Stimme auf diesem Rechner.</p></div>
+            <div class="settings-section-grid">
+              <label class="check setting-row"><input id="assistentSprachausgabe" type="checkbox"><span><strong>Antworten vorlesen</strong><small>Unterbrechen mit „Hey ELFIX“ oder „Stopp“. Was ELFIX selbst sagt, löst keinen Befehl aus.</small></span></label>
+              <label class="setting-row setting-feld"><span><strong>Stimme</strong><small>Nur Stimmen, die lokal laufen.</small></span><select id="assistentStimme"><option value="">Passend zur Sprache</option></select></label>
+              <label class="setting-row setting-feld"><span><strong>Sprechtempo</strong><small id="assistentTempoWert">1,1×</small></span><input id="assistentTempo" type="range" min="0.7" max="1.6" step="0.1" value="1.1"></label>
+              <label class="check setting-row"><input id="assistentAbsenken" type="checkbox"><span><strong>Film leiser, solange wir reden</strong><small>Im ELFIX-Player – ab „Hey ELFIX“ bis zum Ende der Antwort.</small></span></label>
+              <div class="setting-row"><span><strong>Stimme ausprobieren</strong><small>Liest einen kurzen Satz vor.</small></span><button type="button" class="soft-action" id="assistentStimmeTesten">Anhören</button></div>
+            </div>
+          </section>
+
+          <section class="settings-group">
+            <div class="settings-group-head"><h4>Lokale KI</h4><p>Versteht freie Sätze, mehrere Anweisungen, Korrekturen und Rückfragen. Läuft mit llama.cpp auf diesem Rechner.</p></div>
+            <div class="settings-section-grid">
+              <label class="check setting-row"><input id="assistentKi" type="checkbox"><span><strong>KI verwenden</strong><small>Ohne KI versteht ELFIX weiter die festen Befehle („Pause“, „Nächste Folge“, „Öffne One Piece“).</small></span></label>
+              <div class="setting-row assistent-modell">
+                <span><strong id="assistentModellName">Qwen 3.5 4B</strong><small id="assistentModellStatus">Nicht geladen.</small></span>
+                <div class="assistent-knoepfe">
+                  <button type="button" class="soft-action" id="assistentLaden">Herunterladen</button>
+                  <button type="button" class="soft-action" id="assistentAbbrechen" hidden>Abbrechen</button>
+                  <button type="button" class="soft-action" id="assistentLoeschen" hidden>Löschen</button>
+                </div>
+                <progress class="assistent-fortschritt" id="assistentFortschritt" max="1" value="0" hidden></progress>
+              </div>
+              <label class="setting-row setting-feld"><span><strong>Modell</strong><small>4B versteht deutlich mehr (gemessen: 59 von 60 Testsätzen richtig, 2B 47 von 60); 2B ist halb so groß.</small></span><select id="assistentModell"><option value="qwen3.5-4b">Qwen 3.5 4B · 2,9 GB · empfohlen</option><option value="qwen3.5-2b">Qwen 3.5 2B · 1,2 GB · leicht</option></select></label>
+              <label class="setting-row setting-feld"><span><strong>Rechnen auf</strong><small id="assistentGeraetHinweis">Automatisch nimmt die Grafikkarte mit dem meisten freien Speicher – bei zwei Karten die, auf der nicht hochgerechnet wird. Reicht der Speicher nicht, rechnet der Prozessor.</small></span><select id="assistentGeraet"><option value="auto">Automatisch</option><option value="cpu">Prozessor</option></select></label>
+              <label class="setting-row setting-feld"><span><strong>Im Speicher halten</strong><small>Danach gibt ELFIX Grafik- und Arbeitsspeicher wieder frei; der nächste Satz lädt das Modell neu (einige Sekunden).</small></span><select id="assistentHalten"><option value="5">5 Minuten</option><option value="15">15 Minuten</option><option value="30">30 Minuten</option><option value="60">1 Stunde</option><option value="0">Immer, solange ELFIX läuft</option></select></label>
+              <div class="setting-block assistent-ressourcen">
+                <strong>Verbrauch</strong>
+                <div id="assistentRessourcen" class="assistent-zahlen">–</div>
+                <div class="assistent-knoepfe">
+                  <button type="button" class="soft-action" id="assistentMessen">Messen</button>
+                  <button type="button" class="soft-action" id="assistentServerSchalter">Jetzt laden</button>
+                </div>
+              </div>
+            </div>
+            <details class="setting-info">
+              <summary>Mehr dazu</summary>
+              <p>Geladen wird nur auf Knopfdruck: llama.cpp b12977 (Vulkan, 39 MB) von GitHub und Qwen 3.5 (Apache 2.0) von Hugging Face. Jede Datei hat eine feste SHA-256-Prüfsumme; was nicht passt, wird verworfen. Ein abgebrochener Download macht beim nächsten Mal weiter.</p>
+              <p>Die KI führt nur Werkzeuge aus, die es in ELFIX gibt (Wiedergabe, Folgen, Fassung, Hoster, Untertitel, Upscaling, Watchlist, Verlauf, Empfehlungen, Diagnose, Ansichten, einige Schalter) – kein Befehl an das System. Entfernen von der Watchlist fragt vorher nach. Auskünfte (Verlauf, Empfehlungen, „Warum ruckelt es?“) kommen aus deinen Daten und Messungen, nicht aus dem Modell.</p>
+            </details>
+          </section>
+
+          <section class="settings-group">
+            <div class="settings-group-head"><h4>Gedächtnis</h4><p>Innerhalb eines Gesprächs merkt sich ELFIX, worum es geht („Such Black Clover“ – „Starte Folge 20“ – „Doch lieber auf Englisch“).</p></div>
+            <div class="settings-section-grid">
+              <label class="check setting-row"><input id="assistentGedaechtnis" type="checkbox"><span><strong>Vorlieben dauerhaft merken</strong><small>Nur was du ausdrücklich sagst („Merk dir, dass ich Anime auf Japanisch schaue“).</small></span></label>
+              <div class="setting-block">
+                <strong>Gemerkt</strong>
+                <div id="assistentVorlieben" class="assistent-liste">–</div>
+                <button type="button" class="soft-action" id="assistentVergessen">Gedächtnis zurücksetzen</button>
+              </div>
+            </div>
+          </section>
+
+          <section class="settings-group">
+            <div class="settings-group-head"><h4>Testen</h4><p>Einen Satz tippen statt sprechen. „Planen“ zeigt nur, was passieren würde.</p></div>
+            <div class="settings-section-grid">
+              <div class="setting-block assistent-test">
+                <input id="assistentTestSatz" type="text" maxlength="200" placeholder="z. B. Spiel die nächste Folge, aber auf Deutsch" autocomplete="off">
+                <div class="assistent-knoepfe">
+                  <button type="button" class="soft-action" id="assistentPlanen">Planen</button>
+                  <button type="button" class="soft-action" id="assistentAusfuehren">Ausführen</button>
+                </div>
+                <pre id="assistentTestErgebnis" class="assistent-ausgabe" hidden></pre>
+              </div>
+            </div>
+          </section>
+          </div>
+        </div>
         <div class="settings-page is-active" data-page="appearance">
           <div class="settings-head">
             <div>

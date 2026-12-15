@@ -1562,6 +1562,13 @@ function erstellen(umgebung) {
     persoenlich: collectPersonalRecommendations,
     // Eine Seite der Entdeckungsansicht ("Mehr anzeigen").
     entdeckungsSeite,
+    // Was der Anbieter selbst neben einem Titel als aehnlich zeigt - fuer
+    // "Hey ELFIX, such mir was wie Black Clover". Dieselbe Detailseite und
+    // derselbe Cache wie die Saat der Empfehlungen.
+    async aehnlicheTitel(url, provider) {
+      const seite = await tastePage(seriesPageUrl(url), provider);
+      return Array.isArray(seite?.related) ? seite.related : [];
+    },
     // Wurde ein Vorschlag geoeffnet, faengt seine Muedigkeit von vorn an.
     vergissMuedigkeit: vergissEmpfehlungsMuedigkeit,
     // Was AniList/TMDB ueber einen einzelnen Titel sagen - fuer den

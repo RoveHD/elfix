@@ -47,7 +47,7 @@ const kontext = {
   syncFern: () => { aufrufe.fern += 1; }
 };
 vm.createContext(kontext);
-for (const name of ["function sanitizeChoice(", "function sanitizeColor(", "function sanitizeNumber(", "function publicSettings(", "function defaultSettings(", "function normalizeSettings(", "function tonNormalisieren("]) {
+for (const name of ["function sanitizeChoice(", "function sanitizeColor(", "function sanitizeNumber(", "function publicSettings(", "function defaultSettings(", "function normalizeSettings(", "function tonNormalisieren(", "function assistentEinstellungen("]) {
   vm.runInContext(abschnitt(name), kontext);
 }
 vm.runInContext(abschnitt('ipcMain.handle("settings:appearance-save"', "});"), kontext);

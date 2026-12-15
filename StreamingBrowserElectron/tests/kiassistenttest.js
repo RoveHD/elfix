@@ -1,0 +1,243 @@
+"use strict";
+// "Hey ELFIX" mit KI (src/ki-assistent.js) - ohne Modell: die KI ist hier ein
+// Stellvertreter, der festgelegte Plaene zurueckgibt. Geprueft wird alles, was
+// NICHT am Modell liegt: welcher Satz ueberhaupt zur KI geht, dass nur
+// gepruefte Werkzeugaufrufe ausgefuehrt werden, die Reihenfolge, das
+// Gespraechsgedaechtnis, Bestaetigungen und der Rueckfall ohne KI.
+// Wie gut das echte Modell plant, misst scripts/ki-benchmark.js.
+const ki = require("../src/ki-assistent");
+
+const pruefungen = [];
+const pruefe = (n, b, d) => { pruefungen.push(Boolean(b)); console.log(`${b ? "OK  " : "FAIL"}  ${n}${d !== undefined && !b ? "   -> " + d : ""}`); };
+
+const ANIWORLD = "https://aniworld.to/anime/stream";
+const BC_URL = `${ANIWORLD}/black-clover/staffel-1/episode-20`;
+
+function buehne({ laeuft = null, lage = null, watchlist = [], treffer = {}, plaene = [], kiAn = true, verlauf = [], llmFehler = null,
+  empfehlungen = [], diagnose = { befunde: [], details: [] } } = {}) {
+  const log = { gesteuert: [], geoeffnet: [], gesucht: [], gezeigt: [], antworten: [], llm: [], spieler: [], fassung: [],
+    watchlist: [], zustand: [], navigiert: [], einstellung: [], upscaling: [], vorlieben: [] };
+  let uhr = Date.parse("2026-12-15T20:00:00Z");
+  let vorliebenListe = [];
+  const a = ki.erstellen({
+    sprache: () => "de",
+    watchlist: () => watchlist,
+    suchen: async (titel) => { log.gesucht.push(titel); return treffer[titel] || []; },
+    wiedergabe: () => laeuft || { art: "" },
+    steuern: async (befehl, optionen) => { log.gesteuert.push({ befehl, ...optionen }); return { ok: true }; },
+    upscaling: async (an) => { log.upscaling.push(an); return { ok: true, an: an === null ? true : an }; },
+    oeffnen: async (ziel) => { log.geoeffnet.push(ziel); },
+    suchenZeigen: (text) => log.gezeigt.push(text),
+    auswahlZeigen: () => {},
+    antworten: (text, info) => log.antworten.push({ text, ...info }),
+    nachfragen: () => {},
+    kiAktiv: () => kiAn,
+    llm: async (nachrichten, schema) => {
+      log.llm.push({ nachrichten, schema });
+      if (llmFehler) throw new Error(llmFehler);
+      const plan = plaene.shift();
+      return { daten: typeof plan === "function" ? plan(nachrichten) : plan, ms: 5 };
+    },
+    spielerLage: async () => lage,
+    spielerTun: async (auftrag) => { log.spieler.push(auftrag); return auftrag.tun === "intro" ? { ok: true, ergebnis: "vorgemerkt" } : { ok: true, name: "Deutsch" }; },
+    fassungSetzen: async (name, optionen) => { log.fassung.push({ name, ...optionen }); return { ok: true }; },
+    verlauf: () => verlauf,
+    empfehlungen: async (wunsch) => { log.empfehlungen = wunsch; return empfehlungen; },
+    diagnose: async () => diagnose,
+    watchlistSetzen: async (w) => { log.watchlist.push(w); return { ok: true, titel: w.titel }; },
+    navigieren: (ziel) => log.navigiert.push(ziel),
+    einstellungSetzen: async (name, an) => { log.einstellung.push({ name, an }); return { ok: true, name }; },
+    upscalingEinstellen: async (w) => { log.upscaling.push(w); return { ok: true, verfahren: w.verfahren }; },
+    vorlieben: () => vorliebenListe,
+    vorliebenSetzen: (liste) => { vorliebenListe = liste; log.vorlieben.push(liste); },
+    zustand: (phase) => log.zustand.push(phase),
+    jetzt: () => uhr
+  });
+  return { a, log, warten: (ms) => { uhr += ms; } };
+}
+const sag = (b, satz) => b.a.verarbeiten({ text: satz, roh: satz, quelle: "weckwort" });
+const letzte = (liste) => liste[liste.length - 1];
+const plan = (schritte, antwort = "", mehr = {}) => ({ sprache: "de", schritte, antwort, frage: "", ...mehr });
+
+(async () => {
+  const SPIELER = { art: "spieler", url: BC_URL };
+  const LAGE = { titel: "Black Clover", staffel: 1, folge: 20, fassung: "Deutsch",
+    fassungen: ["Deutsch", "Japanisch mit deutschen Untertiteln", "Englisch"], hoster: "VOE",
+    hosterliste: [{ hoster: "VOE", fassung: "Deutsch", adresse: "a" }, { hoster: "Vidmoly", fassung: "Deutsch", adresse: "b" }],
+    upscaling: { an: true, verfahren: "animejanai", aufloesung: 1440 }, laeuft: true };
+
+  // --- Die Weiche ------------------------------------------------------------------
+  for (const satz of ["pause", "nächste folge", "staffel zwei folge fünf", "dreißig sekunden vor", "intro überspringen", "upscaling an", "öffne one piece"]) {
+    const b = buehne({ laeuft: SPIELER, lage: LAGE });
+    await sag(b, satz);
+    pruefe(`Direkt ohne KI: "${satz}"`, b.log.llm.length === 0, JSON.stringify(b.log.llm.length));
+  }
+  for (const satz of ["spiel die nächste folge aber diesmal auf deutsch", "nein ich meinte den anderen anime",
+    "spring zwei folgen weiter und überspring das intro", "warum ruckelt es gerade", "such mir etwas ähnliches wie black clover",
+    "was habe ich zuletzt angeschaut", "mach das bild ein bisschen schärfer", "mach da weiter wo ich gestern aufgehört habe"]) {
+    const b = buehne({ laeuft: SPIELER, lage: LAGE, plaene: [plan([])] });
+    await sag(b, satz);
+    pruefe(`Zur KI: "${satz}"`, b.log.llm.length === 1);
+  }
+  const aus = buehne({ laeuft: SPIELER, lage: LAGE, kiAn: false });
+  await sag(aus, "spiel die nächste folge aber diesmal auf deutsch");
+  pruefe("KI aus: der Satz geht an die Regeln, nie an ein Modell", aus.log.llm.length === 0);
+  for (const satz of ["avatar", "one piece", "black clover"]) {
+    pruefe(`Kurzer Titel bleibt sofortige Suche: "${satz}"`, ki.kurzeSuche(satz, { absicht: "suche" }));
+  }
+  for (const satz of ["wechsel auf streamtape", "stell leiser", "mach lauter"]) {
+    pruefe(`Kurzer Befehl geht zur KI: "${satz}"`, !ki.kurzeSuche(satz, { absicht: "suche" }));
+  }
+
+  // --- Schema und Pruefung ----------------------------------------------------------
+  const schema = ki.ANTWORT_SCHEMA;
+  pruefe("Schema: jedes Werkzeug ist eine Variante", schema.properties.schritte.items.anyOf.length === Object.keys(ki.WERKZEUGE).length);
+  pruefe("Unbekanntes Werkzeug wird verworfen", ki.schrittPruefen({ tool: "shell", befehl: "del *" }) === null);
+  pruefe("Unbekannter Parameter wird verworfen", ki.schrittPruefen({ tool: "folge", relativ: 1, pfad: "x" }) === null);
+  pruefe("Zahl ausserhalb des Bereichs wird verworfen", ki.schrittPruefen({ tool: "folge", relativ: 99 }) === null);
+  pruefe("Falsche Auswahl wird verworfen", ki.schrittPruefen({ tool: "upscaling", verfahren: "dlss" }) === null);
+  pruefe("Pflichtfeld fehlt", ki.schrittPruefen({ tool: "oeffnen" }) === null);
+  pruefe("Gueltiger Schritt bleibt", JSON.stringify(ki.schrittPruefen({ tool: "fassung", ton: "deutsch" })) === '{"tool":"fassung","ton":"deutsch"}');
+  const gemischt = ki.planPruefen({ sprache: "de", schritte: [{ tool: "wiedergabe", aktion: "pause" }, { tool: "exec", cmd: "x" }], antwort: "", frage: "" });
+  pruefe("Plan: gute Schritte bleiben, schlechte werden gezaehlt", gemischt.schritte.length === 1 && gemischt.verworfen === 1);
+
+  const schlecht = buehne({ laeuft: SPIELER, lage: LAGE, plaene: [plan([{ tool: "dateien_loeschen", pfad: "C:\\" }])] });
+  await sag(schlecht, "loesch und dann alle dateien");
+  pruefe("Erfundenes Werkzeug fuehrt zu nichts", schlecht.log.gesteuert.length === 0 && schlecht.log.spieler.length === 0
+    && /nicht verstanden/i.test(letzte(schlecht.log.antworten)?.text || ""), JSON.stringify(schlecht.log.antworten));
+
+  // --- Plaene ausfuehren --------------------------------------------------------------
+  const naechsteDeutsch = buehne({ laeuft: SPIELER, lage: LAGE,
+    plaene: [plan([{ tool: "folge", relativ: 1 }, { tool: "fassung", ton: "deutsch" }], "Nächste Folge auf Deutsch.")] });
+  await sag(naechsteDeutsch, "spiel die nächste folge aber diesmal auf deutsch");
+  pruefe("Fassung nach Folgenwechsel wird VORHER gemerkt", naechsteDeutsch.log.fassung[0]?.merken === true
+    && naechsteDeutsch.log.fassung[0]?.name === "Deutsch", JSON.stringify(naechsteDeutsch.log.fassung));
+  pruefe("... und danach die naechste Folge", naechsteDeutsch.log.gesteuert[0]?.befehl === "naechste");
+  pruefe("Eine einzige Antwort, aus dem, was passiert ist", naechsteDeutsch.log.antworten.length === 1 && naechsteDeutsch.log.antworten[0].text === "Nächste Folge in Deutsch",
+    JSON.stringify(naechsteDeutsch.log.antworten));
+
+  const zwei = buehne({ laeuft: SPIELER, lage: LAGE, plaene: [plan([{ tool: "folge", relativ: 2 }, { tool: "intro" }])] });
+  await sag(zwei, "spring zwei folgen weiter und überspring das intro");
+  pruefe("Zwei Folgen weiter = Folge 22 derselben Staffel", /episode-22$/.test(zwei.log.gesteuert[0]?.url || ""), JSON.stringify(zwei.log.gesteuert));
+  pruefe("Intro nach Folgenwechsel wird vorgemerkt", zwei.log.spieler.some((s) => s.tun === "intro" && s.vormerken && s.folgeWechsel));
+
+  const englisch = buehne({ laeuft: SPIELER, lage: LAGE, plaene: [plan([{ tool: "fassung", ton: "englisch" }])] });
+  await sag(englisch, "doch lieber auf englisch");
+  pruefe("Fassung ohne Folgenwechsel: sofort, Name aus der Liste", englisch.log.fassung[0]?.name === "Englisch" && !englisch.log.fassung[0]?.merken,
+    JSON.stringify(englisch.log.fassung));
+
+  const fehlt = buehne({ laeuft: SPIELER, lage: { ...LAGE, fassungen: ["Deutsch"] }, plaene: [plan([{ tool: "fassung", ton: "englisch" }], "Auf Englisch.")] });
+  await sag(fehlt, "auf englisch bitte");
+  pruefe("Nicht vorhandene Fassung: ehrliche Absage statt Bestaetigung", /nur als Deutsch/.test(letzte(fehlt.log.antworten)?.text || "")
+    && fehlt.log.fassung.length === 0, letzte(fehlt.log.antworten)?.text);
+
+  pruefe("Fassung: Japanisch mit Untertiteln", ki.fassungFinden(["Deutsch", "Japanisch mit deutschen Untertiteln"], { ton: "japanisch" }) === "Japanisch mit deutschen Untertiteln");
+  pruefe("Fassung: 'Deutsche Untertitel' ist japanischer Ton", ki.fassungFinden(["Deutsch", "Deutsche Untertitel"], { ton: "japanisch", untertitel: "deutsch" }) === "Deutsche Untertitel");
+  pruefe("Fassung: Deutsch ist nicht 'Deutsche Untertitel'", ki.fassungFinden(["Deutsche Untertitel", "Deutsch"], { ton: "deutsch" }) === "Deutsch");
+  pruefe("Fassung: Englisch mit dt. UT bei Wunsch UT", ki.fassungFinden(["Englisch", "Englisch mit deutschen Untertiteln"], { ton: "englisch", untertitel: "deutsch" }) === "Englisch mit deutschen Untertiteln");
+
+  const hoster = buehne({ laeuft: SPIELER, lage: LAGE, plaene: [plan([{ tool: "hoster", name: "vid moly" }])] });
+  await sag(hoster, "nimm einen anderen hoster vidmoly");
+  pruefe("Hoster ueber den Namen", hoster.log.spieler[0]?.tun === "hoster" && hoster.log.spieler[0].adresse === "b", JSON.stringify(hoster.log.spieler));
+  const hosterFalsch = buehne({ laeuft: SPIELER, lage: LAGE, plaene: [plan([{ tool: "hoster", name: "Streamtape" }])] });
+  await sag(hosterFalsch, "wechsel auf streamtape");
+  pruefe("Unbekannter Hoster: Liste statt Wechsel", hosterFalsch.log.spieler.length === 0 && /VOE und Vidmoly/.test(letzte(hosterFalsch.log.antworten)?.text || ""),
+    letzte(hosterFalsch.log.antworten)?.text);
+
+  // --- Auskuenfte kommen aus Daten, nicht vom Modell ------------------------------
+  const verlauf = [{ titel: "Hell's Paradise", staffel: 1, folge: 6, zeit: "2026-12-15T19:00:00Z" },
+    { titel: "Black Clover", staffel: 1, folge: 19, zeit: "2026-12-14T21:10:00Z" }];
+  const frage = buehne({ verlauf, plaene: [plan([{ tool: "verlauf", anzahl: 2 }], "Du hast zuletzt Naruto Folge 500 gesehen.")] });
+  await sag(frage, "was habe ich zuletzt angeschaut");
+  const t = letzte(frage.log.antworten)?.text || "";
+  pruefe("Verlauf: echte Titel", /Hell's Paradise S1F6/.test(t) && /Black Clover S1F19/.test(t), t);
+  pruefe("Verlauf: die Behauptung des Modells wird NICHT gezeigt", !/Naruto/.test(t));
+
+  const gestern = buehne({ verlauf, watchlist: [{ id: "bc", titel: "Black Clover", url: BC_URL, providerId: "p", fortschritt: true }],
+    plaene: [plan([{ tool: "weiterschauen", wann: "gestern" }])] });
+  await sag(gestern, "mach da weiter wo ich gestern aufgehört habe");
+  pruefe("Gestern: der Titel von gestern wird weitergeschaut", gestern.log.geoeffnet[0]?.id === "bc" && gestern.log.geoeffnet[0]?.autoplay === true,
+    JSON.stringify(gestern.log.geoeffnet));
+
+  const ruckeln = buehne({ laeuft: SPIELER, lage: LAGE, diagnose: { befunde: ["Der Hochrechner schafft nur 19 von 24 Bildern pro Sekunde."], details: [] },
+    plaene: [plan([{ tool: "diagnose" }], "Dein Internet ist langsam.")] });
+  await sag(ruckeln, "warum ruckelt es gerade");
+  pruefe("Diagnose: Befund aus Messung, nicht geraten", /19 von 24/.test(letzte(ruckeln.log.antworten)?.text || "")
+    && !/Internet/.test(letzte(ruckeln.log.antworten)?.text || ""), letzte(ruckeln.log.antworten)?.text);
+
+  const aehnlich = buehne({ empfehlungen: [{ titel: "Fairy Tail", url: "https://aniworld.to/anime/stream/fairy-tail", providerId: "p", anbieter: "AniWorld" },
+    { titel: "Magi", url: "https://aniworld.to/anime/stream/magi", providerId: "p" }],
+  plaene: [plan([{ tool: "empfehlungen", aehnlich_wie: "Black Clover" }]), plan([{ tool: "auswahl", nummer: 2 }])] });
+  await sag(aehnlich, "such mir etwas ähnliches wie black clover");
+  pruefe("Empfehlungen: Wunsch geht weiter", aehnlich.log.empfehlungen?.aehnlichWie === "Black Clover");
+  pruefe("Empfehlungen: echte Titel nummeriert", /1 Fairy Tail, 2 Magi/.test(letzte(aehnlich.log.antworten)?.text || ""), letzte(aehnlich.log.antworten)?.text);
+  await sag(aehnlich, "nimm die zweite davon");
+  pruefe("... und 'die zweite' oeffnet Magi", aehnlich.log.geoeffnet[0]?.url?.endsWith("/magi"), JSON.stringify(aehnlich.log.geoeffnet));
+
+  const puffer = ki.diagnoseBewerten({ art: "spieler", upscalingAn: true, hosterAndere: ["Vidmoly"],
+    messung: { laeuft: true, bilderJeSekunde: 23.9, verworfenJeSekunde: 0, puffert: true, vorrat: 0.4, verfahren: "AnimeJaNai" }, cpu: 30, gpus: [] });
+  pruefe("Diagnose: leerer Puffer -> Hoster", /Puffer ist leer/.test(puffer.befunde[0] || "") && /Vidmoly/.test(puffer.befunde[0]), JSON.stringify(puffer));
+  const bilder = ki.diagnoseBewerten({ art: "spieler", upscalingAn: true,
+    messung: { laeuft: true, bilderJeSekunde: 19, verworfenJeSekunde: 5, vorrat: 30, verfahren: "AnimeJaNai" }, cpu: 40,
+    gpus: [{ name: "RTX 4070", auslastung: 99, belegtMb: 6000, gesamtMb: 12000 }], ki: { geraetName: "RTX 4070" } });
+  pruefe("Diagnose: verworfene Bilder mit Upscaling", /21 % der Bilder/.test(bilder.befunde.join(" ")) && /Upscaling/.test(bilder.befunde.join(" ")), JSON.stringify(bilder));
+  pruefe("Diagnose: volle Karte und KI auf derselben Karte", /RTX 4070 ist zu 99 %/.test(bilder.befunde.join(" ")) && /andere Karte/.test(bilder.befunde.join(" ")));
+  const gut = ki.diagnoseBewerten({ art: "spieler", messung: { laeuft: true, bilderJeSekunde: 23.976, verworfenJeSekunde: 0, vorrat: 31, verfahren: "Originalbild", aufloesung: "1920x1080" }, cpu: 12, gpus: [] });
+  pruefe("Diagnose: alles gut -> keine Befunde, Messwerte als Details", gut.befunde.length === 0 && /24,0 Bilder\/s/.test(gut.details.join(" ")), JSON.stringify(gut));
+
+  // --- Gespraechsgedaechtnis ----------------------------------------------------------
+  const bcTreffer = { "black clover": [{ titel: "Black Clover", quellen: [{ providerId: "p", providerName: "AniWorld", url: `${ANIWORLD}/black-clover` }] }] };
+  const gespraech = buehne({ treffer: { ...bcTreffer, "Black Clover": bcTreffer["black clover"] },
+    plaene: [(nachrichten) => {
+      const inhalt = nachrichten[1].content;
+      return inhalt.includes("Fokus: Black Clover") ? plan([{ tool: "folge", folge: 20 }]) : plan([]);
+    }] });
+  await sag(gespraech, "öffne black clover");
+  pruefe("Gedaechtnis: direkter Befehl setzt den Fokus", gespraech.a.fokus?.titel === "Black Clover", JSON.stringify(gespraech.a.fokus));
+  await sag(gespraech, "und dann starte folge zwanzig");
+  pruefe("Gedaechtnis: der Kontext nennt die Serie", gespraech.log.llm[0]?.nachrichten[1].content.includes("Fokus: Black Clover"));
+  pruefe("Gedaechtnis: Folge 20 von Black Clover", /black-clover\/staffel-1\/episode-20$/.test(letzte(gespraech.log.geoeffnet)?.url || ""),
+    JSON.stringify(gespraech.log.geoeffnet));
+  pruefe("Gedaechtnis: das Gespraech steht im Kontext", gespraech.log.llm[0]?.nachrichten[1].content.includes("Nutzer: öffne black clover"));
+  gespraech.warten(ki.GESPRAECH_MS + 1000);
+  await sag(gespraech, "staffel 3 folge 1 und upscaling an");
+  pruefe("Nach zehn Minuten ist das Gespraech vergessen", !gespraech.log.llm[1]?.nachrichten[1].content.includes("Fokus: Black Clover"));
+
+  // --- Bestaetigung bei destruktiven Aktionen ------------------------------------------
+  const weg = buehne({ laeuft: SPIELER, lage: LAGE, plaene: [plan([{ tool: "watchlist", aktion: "entfernen" }], "Entfernt.")] });
+  await sag(weg, "nimm das von der watchlist runter");
+  pruefe("Entfernen fragt erst", weg.log.watchlist.length === 0 && /wirklich/.test(letzte(weg.log.antworten)?.text || ""), letzte(weg.log.antworten)?.text);
+  await sag(weg, "ja");
+  pruefe("... und 'ja' entfernt", weg.log.watchlist[0]?.an === false && weg.log.watchlist[0]?.titel === "Black Clover", JSON.stringify(weg.log.watchlist));
+  const nein = buehne({ laeuft: SPIELER, lage: LAGE, plaene: [plan([{ tool: "watchlist", aktion: "entfernen" }])] });
+  await sag(nein, "nimm das von der watchlist runter");
+  await sag(nein, "na lieber ned");
+  pruefe("'na' bricht ab", nein.log.watchlist.length === 0 && /nichts geändert/.test(letzte(nein.log.antworten)?.text || ""));
+
+  // --- Rueckfall -----------------------------------------------------------------------------
+  const kaputt = buehne({ laeuft: SPIELER, lage: LAGE, llmFehler: "llama-server antwortet nicht" });
+  const r = await sag(kaputt, "warum ruckelt es");
+  pruefe("KI kaputt: die Regeln uebernehmen, ohne Absturz", r.weg === "rueckfall" && Boolean(r.getan), JSON.stringify(r));
+  pruefe("KI kaputt: der Nutzer bekommt trotzdem eine Antwort", kaputt.log.antworten.length + kaputt.log.gezeigt.length > 0);
+
+  // --- Bild schaerfer: aus dem Zustand, nicht geraten ----------------------------------
+  const scharf = buehne({ laeuft: SPIELER, lage: LAGE, plaene: [plan([{ tool: "bild", richtung: "schaerfer" }])] });
+  await sag(scharf, "mach das bild ein bisschen schärfer");
+  pruefe("Schaerfer bei 1440p: auf 2160p", scharf.log.upscaling[0]?.aufloesung === 2160, JSON.stringify(scharf.log.upscaling));
+  const scharfAus = buehne({ laeuft: SPIELER, lage: { ...LAGE, upscaling: { an: false } }, plaene: [plan([{ tool: "bild", richtung: "schaerfer" }])] });
+  await sag(scharfAus, "mach das bild schärfer");
+  pruefe("Schaerfer ohne Upscaling: einschalten", scharfAus.log.upscaling[0] === true, JSON.stringify(scharfAus.log.upscaling));
+
+  // --- Vorlieben ---------------------------------------------------------------------------
+  const merk = buehne({ plaene: [plan([{ tool: "vorliebe", aktion: "merken", text: "Anime auf Japanisch mit Untertiteln" }])] });
+  await sag(merk, "merk dir dass ich anime immer auf japanisch schaue");
+  pruefe("Vorliebe gemerkt", merk.log.vorlieben[0]?.[0] === "Anime auf Japanisch mit Untertiteln");
+
+  // --- Zustandsanzeige -----------------------------------------------------------------------
+  pruefe("Zustaende: verstehen -> verarbeiten -> ausfuehren -> antworten", JSON.stringify(naechsteDeutsch.log.zustand.slice(0, 4))
+    === JSON.stringify(["verstehen", "verarbeiten", "ausfuehren", "antworten"]), JSON.stringify(naechsteDeutsch.log.zustand));
+
+  const ok = pruefungen.filter(Boolean).length;
+  console.log(`\n${ok}/${pruefungen.length} bestanden`);
+  process.exit(ok === pruefungen.length ? 0 : 1);
+})().catch((fehler) => { console.error(fehler); process.exit(1); });

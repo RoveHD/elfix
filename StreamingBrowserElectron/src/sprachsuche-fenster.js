@@ -20,7 +20,7 @@ const MODELL_URL = `${MODELL_BASIS}de.tar.gz`;
  * eigene Adresse, damit vosk-browser nie ein deutsches Modell fuer ein
  * englisches haelt.
  */
-function erstellen({ BrowserWindow, session, ipcMain, modell: modellQuelle, melden = () => {} }) {
+function erstellen({ BrowserWindow, session, ipcMain, modell: modellQuelle, melden = () => {}, konfig = () => ({}) }) {
   const datei = path.join(__dirname, "..", "shared", "sprachsuche.html");
   const aktuell = () => (typeof modellQuelle === "function" ? modellQuelle() : modellQuelle);
   const modellUrl = () => `${MODELL_BASIS}${/^[a-z]{2}$/.test(aktuell()?.sprache || "") ? aktuell().sprache : "de"}.tar.gz`;
@@ -42,6 +42,11 @@ function erstellen({ BrowserWindow, session, ipcMain, modell: modellQuelle, meld
 
   ipc.handle("sprachsuche:modell-url", () => modellUrl());
   ipc.handle("sprachsuche:mikrofon", () => gewuenscht !== "aus");
+  ipc.handle("sprachsuche:konfig", () => {
+    const wert = konfig() || {};
+    return { empfindlichkeit: ["niedrig", "normal", "hoch"].includes(wert.empfindlichkeit) ? wert.empfindlichkeit : "normal",
+      mikrofon: typeof wert.mikrofon === "string" ? wert.mikrofon.slice(0, 512) : "", genau: wert.genau === true };
+  });
   ipc.on("sprachsuche:melden", (_event, ereignis) => {
     if (!ereignis || typeof ereignis.typ !== "string") return;
     if (ereignis.typ === "bereit") { bereit?.fertig(); return; }
@@ -50,6 +55,13 @@ function erstellen({ BrowserWindow, session, ipcMain, modell: modellQuelle, meld
     if (typeof ereignis.roh === "string") sauber.roh = ereignis.roh.slice(0, 200);
     if (typeof ereignis.zustand === "string") sauber.zustand = ereignis.zustand;
     if (typeof ereignis.quelle === "string") sauber.quelle = ereignis.quelle;
+    if (typeof ereignis.unterbrochen === "boolean") sauber.unterbrochen = ereignis.unterbrochen;
+    // Die Aufnahme eines Befehls (genaue Erkennung): nur Base64, hoechstens
+    // ~12 s bei 16 kHz.
+    if (typeof ereignis.audio === "string" && ereignis.audio.length <= 600000 && /^[A-Za-z0-9+/=]+$/.test(ereignis.audio)) {
+      sauber.audio = ereignis.audio;
+      sauber.mitWeckwort = ereignis.mitWeckwort === true;
+    }
     // Ein Modell, das sich nicht laden laesst, wird verworfen - samt der
     // entpackten Kopie in der Sitzung. Der naechste Versuch laedt es neu,
     // statt fuer immer an derselben kaputten Datei zu scheitern.
@@ -167,6 +179,27 @@ function erstellen({ BrowserWindow, session, ipcMain, modell: modellQuelle, meld
     stoppen() {
       gewuenscht = "aus";
       senden({ typ: "stopp" });
+    },
+    /** Eine Antwort vorlesen (lokale Stimme). Die Seite meldet "gesprochen". */
+    sprechen(text, optionen = {}) {
+      if (!fenster || fenster.isDestroyed()) return false;
+      senden({ typ: "sprechen", text: String(text || "").slice(0, 400), stimme: String(optionen.stimme || "").slice(0, 200),
+        tempo: Number(optionen.tempo) || 1.1, sprache: /^[a-z]{2}$/.test(optionen.sprache || "") ? optionen.sprache : "de",
+        danachZuhoeren: optionen.danachZuhoeren === true });
+      return true;
+    },
+    schweigen() { senden({ typ: "schweigen" }); },
+    /** Die Namen der Mikrofone - nur diese Sitzung darf sie lesen (Freigabe). */
+    async mikrofone() {
+      if (!fenster || fenster.isDestroyed()) return [];
+      try {
+        const namen = await fenster.webContents.executeJavaScript(`navigator.mediaDevices.enumerateDevices().then((liste) => liste
+          .filter((g) => g.kind === "audioinput" && g.deviceId !== "default" && g.deviceId !== "communications")
+          .map((g) => g.label).filter(Boolean))`, true);
+        return Array.isArray(namen) ? namen.filter((name) => typeof name === "string").slice(0, 30) : [];
+      } catch {
+        return [];
+      }
     },
     schliessen() {
       gewuenscht = "aus";

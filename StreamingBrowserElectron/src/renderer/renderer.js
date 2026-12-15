@@ -577,6 +577,7 @@ const notifyNewEpisodes = document.querySelector("#notifyNewEpisodes");
 const sprachsucheWeckwort = document.querySelector("#sprachsucheWeckwort");
 const sprachsucheSprache = document.querySelector("#sprachsucheSprache");
 const sprachsucheButton = document.querySelector("#sprachsucheButton");
+const assistentFeld = (id) => document.querySelector(`#${id}`);
 const pauseOnMinimize = document.querySelector("#pauseOnMinimize");
 const pauseOnBlur = document.querySelector("#pauseOnBlur");
 const blockedList = document.querySelector("#blockedList");
@@ -1592,6 +1593,7 @@ function bindEvents() {
   sprachsucheSprache?.addEventListener("change", saveSettings);
   sprachsucheButton?.addEventListener("click", sprachsucheKnopf);
   api.onSprachsuche?.(sprachsucheEreignis);
+  assistentEinrichten();
   favoriteProgressMode.addEventListener("change", saveSettings);
   pauseOnMinimize.addEventListener("change", saveSettings);
   pauseOnBlur.addEventListener("change", saveSettings);
@@ -3221,6 +3223,351 @@ async function anbieterMenue(provider, karte) {
   else if (wahl === "new") await anbieterHinzufuegen();
 }
 
+// --- "Hey ELFIX": Zustand, Ansichten und Einstellungsseite -----------------------
+const ASSISTENT_PHASE_TEXT = {
+  zuhoeren: "Ich höre …", verstehen: "Verstehe …", verarbeiten: "Ich denke nach …",
+  ausfuehren: "Wird erledigt …", antworten: "", bereit: "Bereit."
+};
+let assistentPhaseUhr = null;
+
+function assistentPhaseZeigen(phase, text = "") {
+  const pille = assistentFeld("assistentPille");
+  const leiste = assistentFeld("assistentPhasen");
+  for (const schritt of leiste?.querySelectorAll("[data-phase]") || []) {
+    schritt.classList.toggle("is-aktiv", schritt.dataset.phase === phase);
+  }
+  const anzeige = phase === "antworten" ? String(text || "") : ASSISTENT_PHASE_TEXT[phase] ?? "";
+  const zeile = assistentFeld("assistentPhaseText");
+  if (zeile) zeile.textContent = anzeige || ASSISTENT_PHASE_TEXT.bereit;
+  if (!pille) return;
+  clearTimeout(assistentPhaseUhr);
+  if (phase === "bereit" || !anzeige) {
+    assistentPhaseUhr = setTimeout(() => { pille.hidden = true; }, phase === "bereit" ? 600 : 0);
+    return;
+  }
+  pille.dataset.phase = phase;
+  pille.querySelector("span").textContent = anzeige;
+  pille.hidden = false;
+  if (phase === "antworten") assistentPhaseUhr = setTimeout(() => { pille.hidden = true; }, 6000);
+}
+
+async function assistentNavigieren(ziel) {
+  const einstellungen = { einstellungen: lastSettingsTab, einstellungen_assistent: "assistent",
+    einstellungen_upscaling: "bild", einstellungen_ton: "ton" };
+  if (ziel in einstellungen) {
+    lastSettingsTab = einstellungen[ziel] || lastSettingsTab;
+    await openSettings();
+    activateTab(lastSettingsTab);
+    return;
+  }
+  const ansichten = { start: showHome, watchlist: showFavorites, mediathek: showLibrary, weiterschauen: showContinue,
+    kalender: showCalendar, verlauf: showHistory, rueckblick: showReview, watchparty: showWatchparty };
+  if (settingsModal.open) settingsModal.close();
+  if (ansichten[ziel]) { await ansichten[ziel](); return; }
+  if (ziel === "suche") omnibox.focus();
+}
+
+function assistentFelderFuellen() {
+  const a = settings.assistent || {};
+  const setzen = (id, eigenschaft, wert) => { const feld = assistentFeld(id); if (feld) feld[eigenschaft] = wert; };
+  setzen("assistentKi", "checked", a.ki === true);
+  setzen("assistentModell", "value", a.modell || "qwen3.5-4b");
+  setzen("assistentHalten", "value", String(a.haltenMinuten ?? 15));
+  setzen("assistentSprachausgabe", "checked", a.sprachausgabe !== false);
+  setzen("assistentAbsenken", "checked", a.absenken !== false);
+  setzen("assistentGespraechsmodus", "checked", a.gespraechsmodus === true);
+  setzen("assistentGedaechtnis", "checked", a.gedaechtnis !== false);
+  setzen("assistentGenau", "checked", a.genau !== false);
+  setzen("assistentEmpfindlichkeit", "value", a.empfindlichkeit || "normal");
+  setzen("assistentTempo", "value", String(a.tempo || 1.1));
+  const tempoWert = assistentFeld("assistentTempoWert");
+  if (tempoWert) tempoWert.textContent = `${String(a.tempo || 1.1).replace(".", ",")}×`;
+  assistentAuswahlSetzen("assistentGeraet", a.geraet || "auto");
+  assistentAuswahlSetzen("assistentStimme", a.stimme || "");
+  assistentAuswahlSetzen("assistentMikrofon", a.mikrofon || "");
+}
+
+// Ein gespeicherter Wert, den die Liste (noch) nicht hat - etwa eine Karte,
+// deren Liste erst laedt -, bleibt als eigener Eintrag stehen, statt beim
+// naechsten Speichern still auf "Automatisch" zu fallen.
+function assistentAuswahlSetzen(id, wert) {
+  const feld = assistentFeld(id);
+  if (!feld) return;
+  if (wert && ![...feld.options].some((option) => option.value === wert)) {
+    const option = document.createElement("option");
+    option.value = wert;
+    option.textContent = wert;
+    feld.appendChild(option);
+  }
+  feld.value = wert;
+}
+
+function assistentFelderLesen() {
+  const alt = settings.assistent || {};
+  const wert = (id, eigenschaft, vorgabe) => { const feld = assistentFeld(id); return feld ? feld[eigenschaft] : vorgabe; };
+  return {
+    ...alt,
+    ki: wert("assistentKi", "checked", alt.ki === true),
+    modell: wert("assistentModell", "value", alt.modell || "qwen3.5-4b"),
+    geraet: wert("assistentGeraet", "value", alt.geraet || "auto"),
+    haltenMinuten: Number(wert("assistentHalten", "value", alt.haltenMinuten ?? 15)),
+    sprachausgabe: wert("assistentSprachausgabe", "checked", alt.sprachausgabe !== false),
+    stimme: wert("assistentStimme", "value", alt.stimme || ""),
+    tempo: Number(wert("assistentTempo", "value", alt.tempo || 1.1)),
+    absenken: wert("assistentAbsenken", "checked", alt.absenken !== false),
+    gespraechsmodus: wert("assistentGespraechsmodus", "checked", alt.gespraechsmodus === true),
+    gedaechtnis: wert("assistentGedaechtnis", "checked", alt.gedaechtnis !== false),
+    empfindlichkeit: wert("assistentEmpfindlichkeit", "value", alt.empfindlichkeit || "normal"),
+    mikrofon: wert("assistentMikrofon", "value", alt.mikrofon || ""),
+    genau: wert("assistentGenau", "checked", alt.genau !== false)
+  };
+}
+
+function assistentStandZeigen(stand) {
+  if (!stand) return;
+  const status = assistentFeld("assistentModellStatus");
+  const name = assistentFeld("assistentModellName");
+  const laden = assistentFeld("assistentLaden");
+  const abbrechen = assistentFeld("assistentAbbrechen");
+  const loeschen = assistentFeld("assistentLoeschen");
+  const balken = assistentFeld("assistentFortschritt");
+  const schalter = assistentFeld("assistentServerSchalter");
+  if (name) name.textContent = stand.modellName || "Qwen 3.5 4B";
+  const bereitGeladen = stand.laufzeit && stand.modellDa;
+  let text;
+  if (stand.download) {
+    const teil = stand.download.teil === "laufzeit" ? "llama.cpp" : "Modell";
+    text = `${teil} wird geladen … ${stand.download.geladenMb} von ${stand.download.gesamtMb} MB`;
+  } else if (!bereitGeladen) {
+    text = `Nicht geladen · ${String(stand.downloadMb).replace(/\B(?=(\d{3})+(?!\d))/g, ".")} MB Download`;
+  } else if (stand.server === "bereit") {
+    const zeiten = (stand.antwortMs || []).slice().sort((x, y) => x - y);
+    const median = zeiten.length ? zeiten[Math.floor(zeiten.length / 2)] : 0;
+    text = `Geladen auf ${stand.geraetName}${stand.geraetGrund === "vram-knapp" ? " (Grafikspeicher war knapp)" : stand.geraetGrund === "gpu-fehler" ? " (GPU-Fehler, Rückfall)" : ""}${median ? ` · Antwort meist ${(median / 1000).toFixed(1).replace(".", ",")} s` : ""}`;
+  } else if (stand.server === "startet") {
+    text = "Wird gestartet …";
+  } else {
+    text = "Bereit · startet beim nächsten Satz";
+  }
+  if (stand.fehler) text += ` · Fehler: ${stand.fehler}`;
+  if (status) status.textContent = text;
+  if (laden) laden.hidden = Boolean(stand.download) || bereitGeladen;
+  if (abbrechen) abbrechen.hidden = !stand.download;
+  if (loeschen) loeschen.hidden = Boolean(stand.download) || !stand.modellDa;
+  if (balken) {
+    balken.hidden = !stand.download;
+    balken.value = stand.download?.anteil || 0;
+  }
+  if (schalter) {
+    schalter.hidden = !bereitGeladen;
+    schalter.textContent = stand.server === "bereit" ? "Aus dem Speicher nehmen" : "Jetzt laden";
+  }
+}
+
+function assistentAsrStandZeigen(stand) {
+  if (!stand) return;
+  const status = assistentFeld("assistentAsrStatus");
+  const da = stand.laufzeit && stand.modellDa;
+  let text;
+  if (stand.download) text = `Wird geladen … ${stand.download.geladenMb} von ${stand.download.gesamtMb} MB`;
+  else if (!da) text = `Nicht geladen · ${String(stand.downloadMb).replace(/\B(?=(\d{3})+(?!\d))/g, ".")} MB Download`;
+  else if (stand.server === "bereit") text = `Bereit auf ${stand.geraetName}`;
+  else text = "Geladen · startet beim nächsten „Hey ELFIX“";
+  if (stand.fehler) text += ` · Fehler: ${stand.fehler}`;
+  if (status) status.textContent = text;
+  const laden = assistentFeld("assistentAsrLaden");
+  const abbrechen = assistentFeld("assistentAsrAbbrechen");
+  const loeschen = assistentFeld("assistentAsrLoeschen");
+  const balken = assistentFeld("assistentAsrFortschritt");
+  if (laden) laden.hidden = Boolean(stand.download) || da;
+  if (abbrechen) abbrechen.hidden = !stand.download;
+  if (loeschen) loeschen.hidden = Boolean(stand.download) || !stand.modellDa;
+  if (balken) { balken.hidden = !stand.download; balken.value = stand.download?.anteil || 0; }
+}
+
+async function assistentGeraeteLaden() {
+  const feld = assistentFeld("assistentGeraet");
+  if (!feld) return;
+  const geraete = await api.assistentGeraete?.().catch(() => []) || [];
+  const gewaehlt = settings.assistent?.geraet || "auto";
+  feld.textContent = "";
+  for (const [wert, text] of [["auto", "Automatisch"], ["cpu", "Prozessor"],
+    ...geraete.map((g) => [g.id, `${g.name} · ${Math.round(g.freiMb / 1024 * 10) / 10} GB frei`])]) {
+    const option = document.createElement("option");
+    option.value = wert;
+    option.textContent = text;
+    feld.appendChild(option);
+  }
+  assistentAuswahlSetzen("assistentGeraet", gewaehlt);
+}
+
+function assistentStimmenLaden() {
+  const feld = assistentFeld("assistentStimme");
+  if (!feld || !window.speechSynthesis) return;
+  const stimmen = window.speechSynthesis.getVoices().filter((stimme) => stimme.localService !== false);
+  feld.textContent = "";
+  const standard = document.createElement("option");
+  standard.value = "";
+  standard.textContent = "Passend zur Sprache";
+  feld.appendChild(standard);
+  for (const stimme of stimmen) {
+    const option = document.createElement("option");
+    option.value = stimme.voiceURI;
+    option.textContent = `${stimme.name} (${stimme.lang})`;
+    feld.appendChild(option);
+  }
+  assistentAuswahlSetzen("assistentStimme", settings.assistent?.stimme || "");
+}
+
+async function assistentMikrofoneLaden() {
+  const feld = assistentFeld("assistentMikrofon");
+  if (!feld) return;
+  const liste = await api.assistentMikrofone?.().catch(() => null);
+  const hinweis = assistentFeld("assistentMikrofonHinweis");
+  if (!Array.isArray(liste)) return;
+  feld.textContent = "";
+  const standard = document.createElement("option");
+  standard.value = "";
+  standard.textContent = "Standard des Systems";
+  feld.appendChild(standard);
+  for (const name of liste) {
+    const option = document.createElement("option");
+    option.value = name;
+    option.textContent = name;
+    feld.appendChild(option);
+  }
+  if (hinweis && liste.length) hinweis.textContent = "Gemerkt wird der Name – steckt es woanders, wird es wiedergefunden.";
+  assistentAuswahlSetzen("assistentMikrofon", settings.assistent?.mikrofon || "");
+}
+
+async function assistentRessourcenZeigen() {
+  const feld = assistentFeld("assistentRessourcen");
+  if (!feld) return;
+  feld.textContent = "Messe …";
+  const [stand, res] = await Promise.all([api.assistentStand?.(), api.assistentRessourcen?.()]);
+  const zeilen = [];
+  if (stand?.server === "bereit") zeilen.push(`KI: ${res?.ramMb || 0} MB Arbeitsspeicher, auf ${stand.geraetName}`);
+  else zeilen.push("KI: nicht im Speicher");
+  for (const g of res?.geraete || []) {
+    zeilen.push(`${g.name}: ${g.belegtMb ?? "?"} von ${g.gesamtMb} MB belegt${Number.isFinite(g.auslastung) ? `, ${g.auslastung} % ausgelastet` : ""}`);
+  }
+  const zeiten = stand?.antwortMs || [];
+  if (zeiten.length) zeilen.push(`Letzte Antworten: ${zeiten.map((ms) => `${(ms / 1000).toFixed(1).replace(".", ",")} s`).join(", ")}`);
+  feld.textContent = zeilen.join("\n");
+}
+
+async function assistentGedaechtnisZeigen() {
+  const feld = assistentFeld("assistentVorlieben");
+  if (!feld) return;
+  const stand = await api.assistentGedaechtnis?.().catch(() => null);
+  const vorlieben = stand?.vorlieben || [];
+  const gespraech = stand?.gespraech || [];
+  feld.textContent = [vorlieben.length ? `Vorlieben: ${vorlieben.join(" · ")}` : "Keine Vorlieben gemerkt.",
+    gespraech.length ? `Gespräch: ${gespraech.join(" → ")}` : ""].filter(Boolean).join("\n");
+}
+
+function assistentPlanText(ergebnis) {
+  if (!ergebnis?.ok) return `Fehler: ${ergebnis?.fehler || "keine Antwort"}`;
+  if (!ergebnis.ki) return `Weg: feste Befehle (KI aus oder nicht geladen)\nAbsicht: ${JSON.stringify(ergebnis.absicht)}`;
+  const zeilen = [`Weg: ${ergebnis.weg === "direkt" ? "direkt, ohne KI (so würde es im Betrieb laufen)" : "KI"}`,
+    `KI-Antwort in ${(ergebnis.ms / 1000).toFixed(2).replace(".", ",")} s`];
+  const plan = ergebnis.plan || {};
+  if (plan.frage) zeilen.push(`Rückfrage: ${plan.frage}`);
+  for (const schritt of plan.schritte || []) zeilen.push(`→ ${JSON.stringify(schritt)}`);
+  if (!plan.schritte?.length && !plan.frage) zeilen.push(`Keine Aktion: ${plan.antwort || "–"}`);
+  if (plan.antwort && plan.schritte?.length) zeilen.push(`Bestätigung: ${plan.antwort}`);
+  if (plan.verworfen) zeilen.push(`${plan.verworfen} ungültige Schritte verworfen`);
+  return zeilen.join("\n");
+}
+
+function assistentEinrichten() {
+  const speichern = () => saveSettings();
+  for (const id of ["assistentKi", "assistentModell", "assistentGeraet", "assistentHalten", "assistentSprachausgabe", "assistentStimme",
+    "assistentAbsenken", "assistentGespraechsmodus", "assistentGedaechtnis", "assistentEmpfindlichkeit", "assistentMikrofon", "assistentGenau"]) {
+    assistentFeld(id)?.addEventListener("change", speichern);
+  }
+  const tempo = assistentFeld("assistentTempo");
+  tempo?.addEventListener("input", () => {
+    const anzeige = assistentFeld("assistentTempoWert");
+    if (anzeige) anzeige.textContent = `${String(tempo.value).replace(".", ",")}×`;
+  });
+  tempo?.addEventListener("change", speichern);
+  assistentFeld("assistentLaden")?.addEventListener("click", async () => {
+    const stand = await api.assistentHerunterladen?.().catch(() => null);
+    assistentStandZeigen(stand);
+  });
+  assistentFeld("assistentAbbrechen")?.addEventListener("click", () => api.assistentAbbrechen?.());
+  assistentFeld("assistentLoeschen")?.addEventListener("click", async () => {
+    if (!window.confirm("Das KI-Modell löschen? Es lässt sich jederzeit wieder laden.")) return;
+    assistentStandZeigen(await api.assistentLoeschen?.().catch(() => null));
+  });
+  assistentFeld("assistentServerSchalter")?.addEventListener("click", async () => {
+    const stand = await api.assistentStand?.();
+    if (stand?.server === "bereit") assistentStandZeigen(await api.assistentBeenden?.());
+    else {
+      const ergebnis = await api.assistentStarten?.();
+      if (!ergebnis?.ok) showToast(`KI startet nicht: ${ergebnis?.fehler || "unbekannt"}`);
+      assistentStandZeigen(ergebnis?.stand || await api.assistentStand?.());
+    }
+    assistentRessourcenZeigen().catch(() => {});
+  });
+  assistentFeld("assistentMessen")?.addEventListener("click", () => assistentRessourcenZeigen().catch(() => {}));
+  assistentFeld("assistentVergessen")?.addEventListener("click", async () => {
+    await api.assistentVergessen?.();
+    assistentGedaechtnisZeigen().catch(() => {});
+    showToast("Gedächtnis zurückgesetzt");
+  });
+  assistentFeld("assistentStimmeTesten")?.addEventListener("click", () => {
+    const a = assistentFelderLesen();
+    const rede = new SpeechSynthesisUtterance("Hallo, ich bin ELFIX. Was möchtest du schauen?");
+    const stimme = window.speechSynthesis.getVoices().find((v) => v.voiceURI === a.stimme)
+      || window.speechSynthesis.getVoices().find((v) => v.localService !== false && /^de/i.test(v.lang));
+    if (stimme) { rede.voice = stimme; rede.lang = stimme.lang; }
+    rede.rate = a.tempo || 1.1;
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(rede);
+  });
+  const ausgabe = assistentFeld("assistentTestErgebnis");
+  const testSatz = assistentFeld("assistentTestSatz");
+  assistentFeld("assistentPlanen")?.addEventListener("click", async () => {
+    if (!testSatz?.value.trim() || !ausgabe) return;
+    ausgabe.hidden = false;
+    ausgabe.textContent = "Plane …";
+    ausgabe.textContent = assistentPlanText(await api.assistentTesten?.(testSatz.value).catch((fehler) => ({ ok: false, fehler: String(fehler) })));
+    api.assistentStand?.().then(assistentStandZeigen).catch(() => {});
+  });
+  assistentFeld("assistentAusfuehren")?.addEventListener("click", async () => {
+    if (!testSatz?.value.trim()) return;
+    const ergebnis = await api.assistentSagen?.(testSatz.value).catch(() => null);
+    if (ausgabe) {
+      ausgabe.hidden = false;
+      ausgabe.textContent = ergebnis?.ok ? `Ausgeführt (${ergebnis.weg === "ki" ? `KI, ${(ergebnis.ms / 1000).toFixed(2).replace(".", ",")} s` : ergebnis.weg})` : "Nicht ausgeführt";
+    }
+    assistentGedaechtnisZeigen().catch(() => {});
+  });
+  testSatz?.addEventListener("keydown", (ereignis) => { if (ereignis.key === "Enter") assistentFeld("assistentPlanen")?.click(); });
+  api.onAssistentStand?.(assistentStandZeigen);
+  api.onAssistentAsrStand?.(assistentAsrStandZeigen);
+  assistentFeld("assistentAsrLaden")?.addEventListener("click", async () => assistentAsrStandZeigen(await api.assistentAsrLaden?.().catch(() => null)));
+  assistentFeld("assistentAsrAbbrechen")?.addEventListener("click", () => api.assistentAsrAbbrechen?.());
+  assistentFeld("assistentAsrLoeschen")?.addEventListener("click", async () => {
+    if (!window.confirm("Die genaue Erkennung löschen? Sie lässt sich jederzeit wieder laden.")) return;
+    assistentAsrStandZeigen(await api.assistentAsrLoeschen?.().catch(() => null));
+  });
+  window.speechSynthesis?.addEventListener?.("voiceschanged", assistentStimmenLaden);
+  document.querySelector('.tab[data-tab="assistent"]')?.addEventListener("click", assistentSeiteGeoeffnet);
+  for (const knopf of document.querySelectorAll('[data-jump-tab="assistent"]')) knopf.addEventListener("click", assistentSeiteGeoeffnet);
+}
+
+function assistentSeiteGeoeffnet() {
+  api.assistentStand?.().then(assistentStandZeigen).catch(() => {});
+  api.assistentAsrStand?.().then(assistentAsrStandZeigen).catch(() => {});
+  assistentGeraeteLaden().catch(() => {});
+  assistentStimmenLaden();
+  assistentMikrofoneLaden().catch(() => {});
+  assistentGedaechtnisZeigen().catch(() => {});
+}
+
 // Die Sprachsuche. Erkannt wird im Hauptprozess (sprachsuche-fenster.js);
 // hier kommt nur an, was zu zeigen ist, und am Ende der Text, nach dem
 // gesucht wird - derselbe Weg wie beim Tippen.
@@ -3292,7 +3639,8 @@ function sprachsucheEreignis(ereignis) {
     case "gesagt":
       break;
     case "antwort":
-      if (ereignis.text) showToast(String(ereignis.text), ereignis.art === "frage" || ereignis.art === "hilfe" ? 7000 : 2600);
+      if (ereignis.text) showToast(String(ereignis.text), ["frage", "hilfe", "auskunft", "hinweis"].includes(ereignis.art) ? 7000 : 2600);
+      assistentPhaseZeigen("antworten", ereignis.text);
       break;
     case "oeffnen":
       sprachZielOeffnen(ereignis.ziel).catch(() => showToast("Konnte nicht geöffnet werden"));
@@ -3301,7 +3649,16 @@ function sprachsucheEreignis(ereignis) {
       sprachAuswahlZeigen(ereignis);
       break;
     case "nichts":
+      assistentPhaseZeigen("bereit");
       showToast("Nichts verstanden");
+      break;
+    // Wo der Assistent gerade steht: Zuhoeren, Verstehen, Verarbeiten,
+    // Ausfuehren, Antworten.
+    case "phase":
+      assistentPhaseZeigen(ereignis.phase, ereignis.text);
+      break;
+    case "navigieren":
+      assistentNavigieren(ereignis.ziel).catch(() => {});
       break;
     case "fehler":
       showToast(`Sprachsuche: ${ereignis.text || "nicht verfügbar"}`);
@@ -10288,6 +10645,7 @@ function renderSettings() {
   if (notifyNewEpisodes) notifyNewEpisodes.checked = settings.notifications?.newEpisodes === true;
   if (sprachsucheWeckwort) sprachsucheWeckwort.checked = settings.sprachsuche?.weckwort === true;
   if (sprachsucheSprache) sprachsucheSprache.value = settings.sprachsuche?.sprache || "auto";
+  assistentFelderFuellen();
   favoriteProgressMode.value = settings.playback?.favoriteProgressMode || "sequential";
   pauseOnMinimize.checked = Boolean(settings.playback?.pauseOnMinimize);
   pauseOnBlur.checked = Boolean(settings.playback?.pauseOnBlur);
@@ -10544,6 +10902,7 @@ async function saveSettings(options = {}) {
     weckwort: sprachsucheWeckwort ? sprachsucheWeckwort.checked : settings.sprachsuche?.weckwort === true,
     sprache: sprachsucheSprache ? sprachsucheSprache.value : settings.sprachsuche?.sprache || "auto"
   };
+  settings.assistent = assistentFelderLesen();
   settings.ton = tonAuslesen();
   settings.playback = {
     pauseOnProviderSwitch: pauseOnProviderSwitch.checked,

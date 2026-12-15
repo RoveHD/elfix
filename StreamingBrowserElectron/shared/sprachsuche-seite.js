@@ -31,6 +31,90 @@
 
   const melden = (ereignis) => host.melden(ereignis);
 
+  // --- Sprachausgabe ("Hey ELFIX" antwortet) ---------------------------------
+  //
+  // Gesprochen wird hier, auf derselben Seite, die zuhoert - nur so weiss die
+  // Erkennung genau, wann sie sich selbst hoert. Solange ELFIX spricht und
+  // eine knappe Sekunde danach zaehlt nur das Weckwort oder "Stopp": das
+  // bricht die Antwort ab (unterbrechen). Was sonst gehoert wird, ist das
+  // eigene Echo und wird verworfen - auch spaeter noch, wenn es dem
+  // Gesprochenen zu sehr aehnelt.
+  // Nur Stimmen, die lokal laufen (localService): "Online (Natural)"-Stimmen
+  // schickten den Text an einen Dienst.
+  let konfig = { empfindlichkeit: "normal", mikrofon: "", genau: false };
+  let spricht = false;
+  let nachhallBis = 0;
+  let zuletztGesprochen = "";
+  const NACHHALL_MS = 900;
+  const STOPP = /^(?:stopp|stop|halt|sei still|ruhe|schweig|danke|passt|ok danke|genug|aus|shut up|be quiet|that s enough|arrete|basta|para)$/u;
+
+  function aehnlich(a, b) {
+    const worte = (t) => new Set(String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-z0-9 ]+/g, " ").split(/\s+/).filter((w) => w.length > 2));
+    const x = worte(a);
+    const y = worte(b);
+    if (!x.size || !y.size) return 0;
+    let gemeinsam = 0;
+    for (const w of x) if (y.has(w)) gemeinsam += 1;
+    return gemeinsam / x.size;
+  }
+
+  function stimmeFinden(wunsch, sprache) {
+    const stimmen = (window.speechSynthesis?.getVoices?.() || []).filter((stimme) => stimme.localService !== false);
+    return stimmen.find((stimme) => stimme.voiceURI === wunsch)
+      || stimmen.find((stimme) => String(stimme.lang || "").toLowerCase().startsWith(String(sprache || "de").toLowerCase()))
+      || null;
+  }
+
+  function sprechenBeenden(unterbrochen = false) {
+    if (!spricht) return;
+    spricht = false;
+    nachhallBis = Date.now() + NACHHALL_MS;
+    melden({ typ: "gesprochen", unterbrochen });
+  }
+
+  function sprechen(auftrag) {
+    const synth = window.speechSynthesis;
+    const satz = String(auftrag?.text || "").trim().slice(0, 400);
+    if (!synth || !satz) { melden({ typ: "gesprochen" }); return; }
+    synth.cancel();
+    const rede = new SpeechSynthesisUtterance(satz);
+    const stimme = stimmeFinden(auftrag.stimme, auftrag.sprache);
+    if (stimme) { rede.voice = stimme; rede.lang = stimme.lang; } else rede.lang = auftrag.sprache || "de";
+    rede.rate = Math.max(0.7, Math.min(1.6, Number(auftrag.tempo) || 1.1));
+    zuletztGesprochen = satz;
+    spricht = true;
+    const ende = () => {
+      const war = spricht;
+      sprechenBeenden(false);
+      if (war && auftrag.danachZuhoeren) setTimeout(() => { if (!spricht) starten("einmal", true); }, NACHHALL_MS);
+    };
+    rede.onend = ende;
+    rede.onerror = ende;
+    // Ein haengendes onend (kommt vor, wenn die Ausgabe wechselt) gibt die
+    // Erkennung trotzdem wieder frei.
+    setTimeout(() => { if (spricht && zuletztGesprochen === satz) { synth.cancel(); ende(); } }, 2000 + satz.length * 120);
+    synth.speak(rede);
+  }
+
+  function unterbrechen() {
+    if (!spricht) return;
+    window.speechSynthesis?.cancel();
+    sprechenBeenden(true);
+  }
+
+  // Waehrend ELFIX spricht oder gerade gesprochen hat: was zaehlt?
+  // true = Satz verwerfen.
+  function eigenesEcho(satz) {
+    if (spricht || Date.now() < nachhallBis) {
+      const weck = text.weckwort(satz, konfig);
+      if (weck.erkannt) { unterbrechen(); return false; }
+      if (STOPP.test(satz)) { unterbrechen(); return true; }
+      return true;
+    }
+    return zuletztGesprochen && aehnlich(satz, zuletztGesprochen) >= 0.6 && satz.split(" ").length >= 3;
+  }
+
   function einmalFertig() {
     nachfrage = false;
     if (danach !== "weckwort") { stoppen(); return; }
@@ -74,13 +158,71 @@
   function fristSetzen() {
     clearTimeout(frist);
     frist = setTimeout(() => {
+      // Solange ELFIX noch die Frage vorliest, laeuft die Frist fuer die
+      // Antwort noch gar nicht.
+      if (spricht) { fristSetzen(); return; }
       melden({ typ: "nichts" });
       if (modus === "einmal") einmalFertig();
       else { wartetAufAnfrage = false; weckGemeldet = false; melden({ typ: "zustand", zustand: "wartet" }); }
     }, STILLE_MS);
   }
 
-  function anfrage(gesagt, quelle) {
+  // --- Genaue Befehlserkennung -------------------------------------------------
+  //
+  // Vosk hoert dauernd zu und erkennt das Weckwort; den Befehl danach schickt
+  // diese Seite zusaetzlich als Aufnahme mit (nur, wenn "Befehle genauer
+  // erkennen" an ist). Der Hauptprozess laesst ihn einmal durch Qwen3-ASR
+  // laufen - lokal, an 127.0.0.1. Gesammelt wird je Satz: was seit dem
+  // letzten Endergebnis von Vosk ankam, hoechstens zwoelf Sekunden.
+  const AUFNAHME_S = 12;
+  let aufnahme = { teile: [], laenge: 0, rate: 48000 };
+  let letzteAufnahme = null;
+
+  function aufnehmen(block) {
+    if (!konfig.genau) return;
+    aufnahme.teile.push(new Float32Array(block));
+    aufnahme.laenge += block.length;
+    while (aufnahme.laenge > aufnahme.rate * AUFNAHME_S && aufnahme.teile.length > 1) {
+      aufnahme.laenge -= aufnahme.teile.shift().length;
+    }
+  }
+
+  function aufnahmeAbschliessen() {
+    if (!konfig.genau || !aufnahme.laenge) { letzteAufnahme = null; return; }
+    const alles = new Float32Array(aufnahme.laenge);
+    let stelle = 0;
+    for (const teil of aufnahme.teile) { alles.set(teil, stelle); stelle += teil.length; }
+    letzteAufnahme = { proben: alles, rate: aufnahme.rate };
+    aufnahme = { teile: [], laenge: 0, rate: aufnahme.rate };
+  }
+
+  // 16 kHz, 16 bit, mono - als Base64 fuer die Prozessgrenze.
+  function aufnahmeAlsWav(eintrag) {
+    if (!eintrag) return "";
+    const faktor = eintrag.rate / 16000;
+    const anzahl = Math.floor(eintrag.proben.length / faktor);
+    if (anzahl < 16000 * 0.3) return "";
+    const puffer = new DataView(new ArrayBuffer(44 + anzahl * 2));
+    const schreibe = (stelle, text) => { for (let i = 0; i < text.length; i += 1) puffer.setUint8(stelle + i, text.charCodeAt(i)); };
+    schreibe(0, "RIFF"); puffer.setUint32(4, 36 + anzahl * 2, true); schreibe(8, "WAVEfmt ");
+    puffer.setUint32(16, 16, true); puffer.setUint16(20, 1, true); puffer.setUint16(22, 1, true);
+    puffer.setUint32(24, 16000, true); puffer.setUint32(28, 32000, true); puffer.setUint16(32, 2, true); puffer.setUint16(34, 16, true);
+    schreibe(36, "data"); puffer.setUint32(40, anzahl * 2, true);
+    for (let i = 0; i < anzahl; i += 1) {
+      // Mitteln statt nur jede n-te Probe: sonst faltet sich Hohes ins Hoerbare.
+      const von = Math.floor(i * faktor);
+      const bis = Math.max(von + 1, Math.floor((i + 1) * faktor));
+      let summe = 0;
+      for (let j = von; j < bis; j += 1) summe += eintrag.proben[j] || 0;
+      puffer.setInt16(44 + i * 2, Math.max(-32768, Math.min(32767, Math.round(summe / (bis - von) * 32767))), true);
+    }
+    const bytes = new Uint8Array(puffer.buffer);
+    let binaer = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) binaer += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(binaer);
+  }
+
+  function anfrage(gesagt, quelle, mitWeckwort = false) {
     clearTimeout(frist);
     wartetAufAnfrage = false;
     weckGemeldet = false;
@@ -88,7 +230,12 @@
     const roh = text.normal(gesagt);
     // text bleibt die bereinigte Suche (wie bisher), roh ist der ganze Satz:
     // daraus liest der Hauptprozess Befehle wie "spiel weiter".
-    if (suche || (nachfrage && roh)) melden({ typ: "anfrage", text: suche || roh, roh, quelle: nachfrage ? "nachfrage" : quelle });
+    if (suche || (nachfrage && roh)) {
+      const meldung = { typ: "anfrage", text: suche || roh, roh, quelle: nachfrage ? "nachfrage" : quelle };
+      const wav = konfig.genau ? aufnahmeAlsWav(letzteAufnahme) : "";
+      if (wav) { meldung.audio = wav; meldung.mitWeckwort = mitWeckwort; }
+      melden(meldung);
+    }
     else melden({ typ: "nichts" });
     nachfrage = false;
     if (modus === "einmal") einmalFertig();
@@ -98,10 +245,11 @@
   function ergebnis(gesagt) {
     const satz = text.normal(gesagt);
     if (!satz) return;
+    if (eigenesEcho(satz)) return;
     if (modus === "einmal" || wartetAufAnfrage) { anfrage(satz, modus === "einmal" ? "knopf" : "weckwort"); return; }
-    const weck = text.weckwort(satz);
+    const weck = text.weckwort(satz, konfig);
     if (!weck.erkannt) { weckGemeldet = false; return; }
-    if (weck.rest) { anfrage(weck.roh || weck.rest, "weckwort"); return; }
+    if (weck.rest) { anfrage(weck.roh || weck.rest, "weckwort", true); return; }
     wartetAufAnfrage = true;
     if (!weckGemeldet) melden({ typ: "weckwort" });
     weckGemeldet = true;
@@ -112,6 +260,11 @@
   function teil(gesagt) {
     const satz = text.normal(gesagt);
     if (!satz) return;
+    // Unterbrechen schon am Teilergebnis: "Hey Elfix" mitten in die Antwort.
+    if (spricht) {
+      if (text.weckwort(satz, konfig).erkannt || STOPP.test(satz)) unterbrechen();
+      return;
+    }
     if (modus === "einmal" || wartetAufAnfrage) {
       melden({ typ: "teil", text: satz });
       fristSetzen();
@@ -119,7 +272,7 @@
     }
     // Das Weckwort schon im Teilergebnis melden: die Oberflaeche zeigt
     // "Ich hoere", waehrend der Titel noch gesprochen wird.
-    if (!weckGemeldet && text.weckwort(satz).erkannt) {
+    if (!weckGemeldet && text.weckwort(satz, konfig).erkannt) {
       weckGemeldet = true;
       melden({ typ: "weckwort" });
     }
@@ -129,17 +282,36 @@
     if (audio) return;
     const geladen = await modellLaden();
     if (!(await host.mikrofon())) throw new Error("Mikrofon nicht freigegeben");
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 }, video: false
-    });
+    try { konfig = { ...konfig, ...(await host.konfig?.()) }; } catch { /* Vorgaben */ }
+    const ton = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 };
+    // Gemerkt ist der Name des Mikrofons, nicht seine Kennung: die ist je
+    // Sitzung eine andere, der Name bleibt.
+    if (konfig.mikrofon) {
+      try {
+        const geraete = await navigator.mediaDevices.enumerateDevices();
+        const passend = geraete.find((geraet) => geraet.kind === "audioinput" && geraet.label === konfig.mikrofon);
+        if (passend) ton.deviceId = { exact: passend.deviceId };
+      } catch { /* dann das des Systems */ }
+    }
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: ton, video: false });
+    } catch (fehler) {
+      // Das gewaehlte Mikrofon ist fort (abgesteckt): dann das des Systems.
+      if (!ton.deviceId) throw fehler;
+      delete ton.deviceId;
+      stream = await navigator.mediaDevices.getUserMedia({ audio: ton, video: false });
+    }
     const kontext = new AudioContext();
     const erkenner = new geladen.KaldiRecognizer(kontext.sampleRate);
-    erkenner.on("result", (nachricht) => ergebnis(nachricht.result?.text));
+    aufnahme = { teile: [], laenge: 0, rate: kontext.sampleRate };
+    erkenner.on("result", (nachricht) => { aufnahmeAbschliessen(); ergebnis(nachricht.result?.text); });
     erkenner.on("partialresult", (nachricht) => teil(nachricht.result?.partial));
     const quelle = kontext.createMediaStreamSource(stream);
     const knoten = kontext.createScriptProcessor(4096, 1, 1);
     knoten.onaudioprocess = (ereignis) => {
       try { erkenner.acceptWaveform(ereignis.inputBuffer); } catch { /* ein verlorener Block ist kein Abbruch */ }
+      aufnehmen(ereignis.inputBuffer.getChannelData(0));
     };
     quelle.connect(knoten);
     knoten.connect(kontext.destination);
@@ -189,7 +361,9 @@
 
   host.onBefehl((befehl) => {
     if (befehl?.typ === "start" && (befehl.modus === "einmal" || befehl.modus === "weckwort")) starten(befehl.modus, befehl.nachfrage === true);
-    else if (befehl?.typ === "stopp") stoppen();
+    else if (befehl?.typ === "stopp") { unterbrechen(); stoppen(); }
+    else if (befehl?.typ === "sprechen") sprechen(befehl);
+    else if (befehl?.typ === "schweigen") unterbrechen();
   });
   melden({ typ: "bereit" });
 }());

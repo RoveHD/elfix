@@ -1966,7 +1966,9 @@ ipcMain.handle("library:reorder", (_event, ids) => {
 // Einen Suchtreffer direkt auf die Watchlist nehmen, ohne ihn zu oeffnen.
 // Kennt die App den Titel schon, wird der vorhandene Eintrag markiert statt
 // ein zweiter angelegt.
-ipcMain.handle("favorites:add-result", async (_event, treffer) => {
+ipcMain.handle("favorites:add-result", async (_event, treffer) => trefferAufWatchlist(treffer));
+
+async function trefferAufWatchlist(treffer) {
   const provider = enabledProviders().find((item) => item.id === treffer?.providerId)
     || enabledProviders().find((item) => item.name === treffer?.providerName);
   if (!provider) return { favorites, added: false, reason: "Anbieter nicht gefunden" };
@@ -2010,7 +2012,7 @@ ipcMain.handle("favorites:add-result", async (_event, treffer) => {
   sendActiveState();
   console.log(`[ELFIX] ${favorite.title} aus der Suche auf die Watchlist genommen`);
   return { favorites, added: true, already: false, title: favorite.title, favorite };
-});
+}
 
 // Eigenes Bild fuer einen Titel. Es liegt als Data-URL am Eintrag: die
 // Oberflaeche hat es vorher auf eine vernuenftige Groesse gebracht, damit die
@@ -3222,7 +3224,15 @@ ipcMain.handle("youtubeparty:open", async () => {
   return activeState();
 });
 
-ipcMain.handle("settings:save", (_event, nextSettings) => {
+ipcMain.handle("settings:save", (_event, nextSettings) => einstellungenAnwenden(nextSettings));
+
+/**
+ * Neue Einstellungen uebernehmen und alles nachziehen, was daran haengt.
+ * Dieselbe Stelle fuer die Seitenleiste und den Sprachassistenten ("schalt
+ * das Ueberspringen von Fillern ein") - zwei Wege wuerden auseinanderlaufen.
+ */
+function einstellungenAnwenden(nextSettings) {
+  const alteKi = JSON.stringify(settings.assistent || {});
   const alteRaeume = Array.isArray(settings.watchparty?.rooms) ? settings.watchparty.rooms : [];
   const altesWeckwort = settings.sprachsuche?.weckwort === true;
   const alteSprachsucheSprache = sprachsucheSprache();
@@ -3267,13 +3277,14 @@ ipcMain.handle("settings:save", (_event, nextSettings) => {
   }
   videoUpscalingStandSenden();
   sprachsucheWeckwortAnwenden(altesWeckwort, alteSprachsucheSprache);
+  if (alteKi !== JSON.stringify(settings.assistent || {})) assistentEinstellungenGeaendert(JSON.parse(alteKi));
   syncWatchparty();
   spielerSpoilerAktualisieren();
   syncGeraete();
   syncHochrechner();
   syncFern();
   return publicSettings(settings);
-});
+}
 
 // Die Vorschau in den Einstellungen aendert fortlaufend nur ihr Aussehen.
 // Sie darf dabei keine Verbindungsdaten aus einem aelteren Renderer-Schnappschuss
@@ -8223,7 +8234,8 @@ function sprachsucheHolen() {
     sprachsuche = require("./sprachsuche-fenster").erstellen({
       BrowserWindow, session, ipcMain: nativeIpcMain,
       modell: () => sprachmodellFuer(sprachsucheSprache()),
-      melden: sprachsucheMelden
+      melden: sprachsucheMelden,
+      konfig: () => ({ empfindlichkeit: settings.assistent?.empfindlichkeit, mikrofon: settings.assistent?.mikrofon, genau: asrBereit() })
     });
   }
   return sprachsuche;
@@ -8234,6 +8246,20 @@ function sprachsucheAnOberflaeche(ereignis) {
 }
 
 function sprachsucheMelden(ereignis) {
+  // Das Weckwort: die KI schon hochfahren, waehrend der Satz noch gesprochen
+  // wird, und den Film leiser machen, damit die Erkennung ihn nicht hoert.
+  if (ereignis.typ === "weckwort") {
+    if (kiBereit()) kiLaufzeitHolen().vorwaermen();
+    if (asrBereit()) kiAsrHolen().vorwaermen();
+    assistentDuckSetzen(true);
+    sprachsucheAnOberflaeche({ typ: "phase", phase: "zuhoeren", text: "" });
+  }
+  if (ereignis.typ === "gesprochen") {
+    assistentSprichtGerade = false;
+    assistentDuckSetzen(false);
+    return;
+  }
+  if (ereignis.typ === "nichts") assistentDuckSetzen(false);
   // Wer "Hey Elfix" sagt, schaut vielleicht gerade nicht hin: das Fenster
   // kommt nach vorn, damit man sieht, dass zugehoert wird.
   if (ereignis.typ === "weckwort" || (ereignis.typ === "anfrage" && ereignis.quelle === "weckwort")) {
@@ -8244,12 +8270,15 @@ function sprachsucheMelden(ereignis) {
     }
   }
   if (ereignis.typ === "anfrage") {
-    // Die Oberflaeche zeigt das Gesagte; was daraus wird, entscheidet der Assistent.
-    sprachsucheAnOberflaeche({ typ: "gesagt", text: ereignis.roh || ereignis.text || "" });
-    sprachassistentHolen().verarbeiten(ereignis).catch((fehler) => {
-      console.warn("[ELFIX SPRACHE] Befehl gescheitert:", fehler?.message || fehler);
-      sprachsucheAnOberflaeche({ typ: "anfrage", text: ereignis.text || "" });
-    });
+    befehlGenauErkennen(ereignis).then((genau) => {
+      const { audio: _aufnahme, ...ohneAufnahme } = genau;
+      // Die Oberflaeche zeigt das Gesagte; was daraus wird, entscheidet der Assistent.
+      sprachsucheAnOberflaeche({ typ: "gesagt", text: ohneAufnahme.roh || ohneAufnahme.text || "" });
+      return sprachassistentHolen().verarbeiten(ohneAufnahme).catch((fehler) => {
+        console.warn("[ELFIX SPRACHE] Befehl gescheitert:", fehler?.message || fehler);
+        sprachsucheAnOberflaeche({ typ: "anfrage", text: ohneAufnahme.text || "" });
+      });
+    }).catch(() => {});
     return;
   }
   sprachsucheAnOberflaeche(ereignis);
@@ -8285,10 +8314,100 @@ function sprachsucheWeckwortAnwenden(vorher, alteSprache = sprachsucheSprache())
 }
 
 // --- Sprachassistent: die Wege in die App ----------------------------------
+// Seit 15.12.2026 mit lokaler KI (ki-assistent.js, ki-laufzeit.js). Die Regeln
+// aus sprachassistent.js stecken darin: einfache Befehle laufen weiter direkt,
+// und ohne KI ist "Hey Elfix" genau das, was es vorher war.
 let sprachassistent = null;
+let kiLaufzeit = null;
+let assistentDuck = false;
+let assistentDuckUhr = null;
+
+function kiLaufzeitHolen() {
+  if (!kiLaufzeit) {
+    kiLaufzeit = require("./ki-laufzeit").erstellen({
+      verzeichnis: path.join(app.getPath("userData"), "ki"),
+      // Der lokale Server ueber Node, nicht ueber Chromiums Netz: er braucht
+      // weder Proxy noch eine der sechs Verbindungen je Ziel, die der Player
+      // fuer seine Abrufe braucht. Downloads gehen ueber net.fetch.
+      abrufen: (url, optionen) => (/^http:\/\/127\.0\.0\.1:/.test(String(url)) ? fetch(url, optionen) : net.fetch(url, optionen)),
+      einstellungen: () => ({ ...(settings.assistent || {}), meidenGpu: hochrechnerKarten() }),
+      melden: (stand) => assistentStandSenden(stand),
+      protokoll: (text) => console.log(`[ELFIX KI] ${text}`),
+      aufwaermen: () => [{ role: "system", content: require("./ki-assistent").SYSTEM }, { role: "user", content: "Jetzt:" }]
+    });
+  }
+  return kiLaufzeit;
+}
+
+let kiAsr = null;
+function kiAsrHolen() {
+  if (!kiAsr) {
+    const ki = require("./ki-laufzeit");
+    kiAsr = ki.erstellen({
+      verzeichnis: path.join(app.getPath("userData"), "ki"),
+      abrufen: (url, optionen) => (/^http:\/\/127\.0\.0\.1:/.test(String(url)) ? fetch(url, optionen) : net.fetch(url, optionen)),
+      einstellungen: () => ({ geraet: settings.assistent?.geraet, haltenMinuten: settings.assistent?.haltenMinuten, meidenGpu: hochrechnerKarten() }),
+      festesModell: ki.ASR_MODELL,
+      melden: (stand) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("assistent:asr-stand", stand); },
+      protokoll: (text) => console.log(`[ELFIX ERKENNUNG] ${text}`)
+    });
+  }
+  return kiAsr;
+}
+
+// Auf welcher Karte rechnet der Hochrechner? AnimeJaNai und Real-ESRGAN
+// merken sie sich bei ihrer Tempo-Messung (aji nennt sie selbst). Die KI soll
+// diese Karte meiden, wenn es eine andere gibt.
+function hochrechnerKarten() {
+  const ordner = path.join(app.getPath("userData"), "hochrechner", "animejanai");
+  const karten = new Set();
+  for (const datei of ["tempo.json", "tempo-realesrgan.json"]) {
+    try {
+      const karte = JSON.parse(fs.readFileSync(path.join(ordner, datei), "utf8"))?.karte;
+      if (typeof karte === "string" && karte) karten.add(karte);
+    } catch { /* noch nie gemessen */ }
+  }
+  return [...karten];
+}
+
+function asrBereit() {
+  if (settings.assistent?.genau === false) return false;
+  const laufzeit = kiAsrHolen();
+  return laufzeit.laufzeitDa() && laufzeit.modellDa();
+}
+
+/**
+ * Den Befehl genau erkennen lassen. Gelingt das nicht in 2,5 s, gilt, was
+ * Vosk gehoert hat - ein langsamer Erkenner darf "Pause" nie verzoegern.
+ */
+async function befehlGenauErkennen(ereignis) {
+  if (!ereignis.audio || !asrBereit()) return ereignis;
+  const textModul = require("../shared/sprachsuche-text");
+  try {
+    const { text, ms } = await kiAsrHolen().transkribieren(Buffer.from(ereignis.audio, "base64"), { frist: 2500 });
+    const satz = ereignis.mitWeckwort ? textModul.weckwortAbtrennen(text) : text;
+    if (!satz) return ereignis;
+    console.log(`[ELFIX ERKENNUNG] ${ms} ms: Vosk "${ereignis.roh || ereignis.text}" -> "${satz}"`);
+    return { ...ereignis, roh: satz, text: textModul.bereinigen(satz) || satz, vosk: ereignis.roh || ereignis.text };
+  } catch (fehler) {
+    console.log(`[ELFIX ERKENNUNG] Rueckfall auf Vosk (${fehler?.message || fehler})`);
+    return ereignis;
+  }
+}
+
+function kiBereit() {
+  if (settings.assistent?.ki !== true) return false;
+  const laufzeit = kiLaufzeitHolen();
+  return laufzeit.laufzeitDa() && laufzeit.modellDa();
+}
+
+function assistentStandSenden(stand = kiLaufzeitHolen().zustand()) {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("assistent:stand", stand);
+}
+
 function sprachassistentHolen() {
   if (!sprachassistent) {
-    sprachassistent = require("./sprachassistent").erstellen({
+    sprachassistent = require("./ki-assistent").erstellen({
       sprache: sprachsucheSprache,
       watchlist: () => favorites.filter((eintrag) => !String(eintrag?.watchpartyRoom || "")).map((eintrag) => ({
         id: String(eintrag.id || ""),
@@ -8305,15 +8424,412 @@ function sprachassistentHolen() {
       oeffnen: async (ziel) => sprachsucheAnOberflaeche({ typ: "oeffnen", ziel }),
       suchenZeigen: (text) => sprachsucheAnOberflaeche({ typ: "anfrage", text }),
       auswahlZeigen: (daten) => sprachsucheAnOberflaeche({ typ: "auswahl", frage: daten.frage, kandidaten: daten.kandidaten }),
-      antworten: (text, info = {}) => {
-        console.log(`[ELFIX SPRACHE] ${info.schluessel || ""}: ${text}`);
-        sprachsucheAnOberflaeche({ typ: "antwort", text, art: info.art || "info" });
+      antworten: assistentAntworten,
+      nachfragen: () => { sprachsucheHolen().starten("einmal", { nachfrage: true }).catch(() => {}); },
+      kiAktiv: kiBereit,
+      llm: (nachrichten, schema) => kiLaufzeitHolen().fragen(nachrichten, { schema, frist: 20000 }),
+      // Der erste Satz nach dem Start kann laenger brauchen (Modell laden);
+      // danach haelt der Cache den festen Teil. Wer laenger wartet, bekommt
+      // die Regeln - die KI laedt im Hintergrund weiter.
+      llmFrist: 15000,
+      spielerLage: assistentSpielerLage,
+      spielerTun: assistentSpielerTun,
+      fassungSetzen: assistentFassungSetzen,
+      verlauf: assistentVerlauf,
+      empfehlungen: assistentEmpfehlungen,
+      diagnose: assistentDiagnose,
+      watchlistSetzen: assistentWatchlist,
+      navigieren: (ziel) => sprachsucheAnOberflaeche({ typ: "navigieren", ziel }),
+      einstellungSetzen: assistentSchalter,
+      nachFolgeAufhoeren: assistentSchluss,
+      spielerSchliessen: async () => {
+        if (!spielerLauf) return { ok: false };
+        direktSpielerSchliessen("sprachassistent");
+        return { ok: true };
       },
-      nachfragen: () => { sprachsucheHolen().starten("einmal", { nachfrage: true }).catch(() => {}); }
+      upscalingEinstellen: assistentUpscalingEinstellen,
+      vorlieben: () => assistentGedaechtnisLesen().vorlieben,
+      vorliebenSetzen: (liste) => assistentGedaechtnisSchreiben({ vorlieben: liste }),
+      gedaechtnisAn: () => settings.assistent?.gedaechtnis !== false,
+      zustand: assistentPhaseSetzen,
+      protokoll: (text) => console.log(`[ELFIX KI] ${text}`)
     });
   }
   return sprachassistent;
 }
+
+// --- Was der Assistent zeigt und sagt -------------------------------------
+function spielerHinweis(text) {
+  if (!text || !spielerView || spielerView.webContents.isDestroyed()) return;
+  spielerView.webContents.executeJavaScript(
+    `typeof sprachHinweisZeigen === "function" && sprachHinweisZeigen(${JSON.stringify(String(text).slice(0, 160))})`, true
+  ).catch(() => {});
+}
+
+const ASSISTENT_PHASEN = {
+  zuhoeren: "Ich höre …", verstehen: "Verstehe …", verarbeiten: "Ich denke nach …", ausfuehren: "Wird erledigt …"
+};
+function assistentPhaseSetzen(phase, info = {}) {
+  sprachsucheAnOberflaeche({ typ: "phase", phase, text: String(info.text || info.satz || "").slice(0, 200) });
+  if (phase === "verarbeiten" || phase === "ausfuehren") spielerHinweis(ASSISTENT_PHASEN[phase]);
+  if (phase === "bereit" && !assistentSprichtGerade) assistentDuckSetzen(false);
+}
+
+/**
+ * Den Film leiser, solange gesprochen wird - der eigene Player wie beim
+ * Sprachchat (dieselbe Leitung, spieler:voice-duck). Spaetestens nach 25 s
+ * gibt es ihn wieder, falls ein Ende-Signal verloren geht.
+ */
+function assistentDuckSetzen(an) {
+  const ziel = an && settings.assistent?.absenken !== false;
+  clearTimeout(assistentDuckUhr);
+  if (ziel) {
+    assistentDuckUhr = setTimeout(() => assistentDuckSetzen(false), 25000);
+    assistentDuckUhr.unref?.();
+  }
+  if (assistentDuck === ziel) return;
+  assistentDuck = ziel;
+  if (spielerView && !spielerView.webContents.isDestroyed()) {
+    spielerView.webContents.send("spieler:voice-duck", sprachchatDuckAktiv || assistentDuck);
+  }
+}
+
+let assistentSprichtGerade = false;
+function assistentAntworten(text, info = {}) {
+  console.log(`[ELFIX SPRACHE] ${info.schluessel || info.art || ""}: ${text}`);
+  sprachsucheAnOberflaeche({ typ: "antwort", text, art: info.art || "info" });
+  spielerHinweis(text);
+  const assistent = settings.assistent || {};
+  // Sprechen nur, wenn die Erkennung laeuft: dieselbe Seite spricht und
+  // hoert, und nur so weiss sie, dass sie sich selbst nicht zuhoeren darf.
+  // "Suche One Piece …" ist ein Zwischenstand - vorgelesen wuerde er gleich
+  // von der eigentlichen Antwort abgeschnitten.
+  if (info.art === "laeuft") return;
+  if (assistent.sprachausgabe !== false && sprachsuche?.fenster && !sprachsuche.fenster.isDestroyed()) {
+    assistentSprichtGerade = true;
+    sprachsuche.sprechen(String(text), {
+      stimme: assistent.stimme || "", tempo: assistent.tempo || 1.1, sprache: info.sprache || sprachsucheSprache(),
+      // Gespraechsmodus: danach ohne Weckwort weiter zuhoeren. Eine Rueckfrage
+      // tut das ohnehin (nachfragen).
+      danachZuhoeren: assistent.gespraechsmodus === true && info.art !== "frage"
+    });
+  } else {
+    assistentDuckSetzen(false);
+    if (assistent.gespraechsmodus === true && info.art !== "frage" && settings.sprachsuche?.weckwort === true) {
+      sprachsucheHolen().starten("einmal", { nachfrage: true }).catch(() => {});
+    }
+  }
+}
+
+// --- Wege fuer die KI -----------------------------------------------------
+async function assistentSpielerJs(ausdruck) {
+  if (!spielerLauf || !spielerView || spielerView.webContents.isDestroyed()) return null;
+  try {
+    return await spielerView.webContents.executeJavaScript(ausdruck, true);
+  } catch {
+    return null;
+  }
+}
+
+async function assistentSpielerLage() {
+  if (!spielerLauf) return null;
+  const lage = await assistentSpielerJs("window.elfixAssistent ? window.elfixAssistent.lage() : null");
+  const kennung = episodeIdentity(spielerLauf.url);
+  return {
+    ...(lage || {}),
+    titel: cleanBaseMediaTitle(spielerLauf.titel || "", spielerLauf.url) || spielerLauf.titel || lage?.titel || "",
+    url: spielerLauf.url,
+    staffel: kennung?.season ?? null,
+    folge: kennung?.episode ?? null
+  };
+}
+
+async function assistentSpielerTun(auftrag) {
+  const ergebnis = await assistentSpielerJs(`window.elfixAssistent ? window.elfixAssistent.tun(${JSON.stringify(auftrag || {})}) : null`);
+  return ergebnis || { ok: false, grund: "nur-spieler" };
+}
+
+function fassungsnameVon(eintrag) {
+  return fassung.bezeichnung(eintrag?.spracheRoh || eintrag?.sprache) || String(eintrag?.spracheRoh || eintrag?.sprache || "");
+}
+
+// "Naechste Folge, aber auf Deutsch": gemerkt wird die Fassung genau so wie
+// nach einem Klick in die Fassungswahl - die naechste Folge startet dann
+// gleich in ihr, statt die laufende erst neu zu laden.
+async function assistentFassungSetzen(name, { merken = false } = {}) {
+  if (!spielerLauf) return { ok: false, grund: "nur-spieler" };
+  if (!spielerQuellenwechselErlaubt()) return { ok: false, grund: "runde" };
+  const eintrag = spielerLauf.hosterliste.find((kandidat) => fassungsnameVon(kandidat) === name);
+  if (!eintrag) return { ok: false, grund: "fehlt" };
+  if (merken) {
+    const provider = spielerAnbieter();
+    if (!provider || !eintrag.sprache) return { ok: false, grund: "fehlt" };
+    fassungMelden(provider, spielerLauf.url, "wahl", { key: eintrag.sprache, roh: eintrag.spracheRoh || "" });
+    return { ok: true };
+  }
+  return assistentSpielerTun({ tun: "fassung", name });
+}
+
+function assistentVerlauf() {
+  return favorites
+    .filter((eintrag) => eintrag?.lastWatchedAt)
+    .sort((a, b) => Date.parse(b.lastWatchedAt || 0) - Date.parse(a.lastWatchedAt || 0))
+    .slice(0, 8)
+    .map((eintrag) => ({
+      id: String(eintrag.id || ""),
+      titel: cleanBaseMediaTitle(eintrag.title || "", eintrag.url) || eintrag.title || "",
+      staffel: Number.isFinite(Number(eintrag.season)) && eintrag.season !== "" ? Number(eintrag.season) : null,
+      folge: Number(eintrag.episode) || null,
+      zeit: eintrag.lastWatchedAt,
+      raum: String(eintrag.watchpartyRoom || "")
+    }));
+}
+
+function assistentTitelFinden(titel, nurPrivat = false) {
+  const befehle = require("../shared/sprachbefehle");
+  return favorites
+    .filter((eintrag) => !nurPrivat || !String(eintrag?.watchpartyRoom || ""))
+    .map((eintrag) => ({ eintrag, punkte: befehle.titelPunkte(titel, cleanBaseMediaTitle(eintrag.title || "", eintrag.url) || eintrag.title || "") }))
+    .sort((a, b) => b.punkte - a.punkte)[0];
+}
+
+async function assistentEmpfehlungen({ aehnlichWie = "", art = "" } = {}) {
+  const befehle = require("../shared/sprachbefehle");
+  if (aehnlichWie) {
+    // Erst die eigene Ablage, dann die Suche - dann, was der Anbieter auf der
+    // Seite dieses Titels selbst als aehnlich zeigt.
+    let url = "";
+    let provider = null;
+    const eigen = assistentTitelFinden(aehnlichWie);
+    if (eigen && eigen.punkte >= 0.86) {
+      url = eigen.eintrag.url;
+      provider = enabledProviders().find((eintrag) => eintrag.id === eigen.eintrag.providerId);
+    } else {
+      const gruppen = await sprachassistentSuchen(aehnlichWie);
+      const gruppe = gruppen.find((eintrag) => befehle.titelPunkte(aehnlichWie, eintrag.titel) >= 0.7);
+      const quelle = gruppe?.quellen?.[0];
+      if (quelle) {
+        url = quelle.url;
+        provider = enabledProviders().find((eintrag) => eintrag.id === quelle.providerId);
+      }
+    }
+    if (!url || !provider) return [];
+    const verwandt = await lauf.aehnlicheTitel(url, provider).catch(() => []);
+    return verwandt
+      .filter((eintrag) => eintrag?.title && eintrag.url && befehle.titelPunkte(aehnlichWie, eintrag.title) < 0.86)
+      .map((eintrag) => ({ titel: eintrag.title, url: eintrag.url, providerId: eintrag.providerId || provider.id,
+        anbieter: eintrag.providerName || provider.name || "" }));
+  }
+  const persoenlich = await lauf.persoenlich(12, false, art || "", true).catch(() => []);
+  return (Array.isArray(persoenlich) ? persoenlich : [])
+    .filter((eintrag) => eintrag?.title && eintrag.url && eintrag.providerId)
+    .map((eintrag) => ({ titel: eintrag.title, url: eintrag.url, providerId: eintrag.providerId, anbieter: eintrag.providerName || "" }));
+}
+
+function prozessorStand() {
+  return require("os").cpus().map((kern) => ({ ruhe: kern.times.idle, gesamt: Object.values(kern.times).reduce((a, b) => a + b, 0) }));
+}
+
+async function assistentDiagnose() {
+  const lage = sprachassistentWiedergabe();
+  const vorher = prozessorStand();
+  // Drei Sekunden messen: so lange zaehlt der Player gezeigte und verworfene
+  // Bilder, und so lange wird die Prozessorlast gemittelt.
+  const [messung, gpus] = await Promise.all([
+    lage.art === "spieler" ? assistentSpielerTun({ tun: "messen", dauerMs: 3000 }).then((r) => r?.messung || null)
+      : new Promise((fertig) => setTimeout(() => fertig(null), 3000)),
+    kiLaufzeitHolen().laufzeitDa() ? kiLaufzeitHolen().geraete().catch(() => []) : Promise.resolve([])
+  ]);
+  const nachher = prozessorStand();
+  let ruhe = 0;
+  let gesamt = 0;
+  nachher.forEach((kern, i) => { ruhe += kern.ruhe - (vorher[i]?.ruhe || 0); gesamt += kern.gesamt - (vorher[i]?.gesamt || 0); });
+  const stand = kiLaufzeit ? kiLaufzeit.zustand() : null;
+  const andere = spielerLauf ? [...new Set(spielerLauf.hosterliste.filter((e) => e.hoster && e.hoster !== spielerLauf.hoster).map((e) => e.hoster))] : [];
+  return {
+    art: lage.art,
+    messung,
+    cpu: gesamt > 0 ? (1 - ruhe / gesamt) * 100 : null,
+    gpus: gpus.map((g) => ({ name: g.name, auslastung: g.auslastung, belegtMb: g.belegtMb, gesamtMb: g.gesamtMb })),
+    ki: stand?.server === "bereit" ? { geraetName: stand.geraetName } : null,
+    upscalingAn: spielerUpscalingAktiv(),
+    hosterAndere: andere
+  };
+}
+
+async function assistentWatchlist({ titel = "", an = true } = {}) {
+  const befehle = require("../shared/sprachbefehle");
+  const gefunden = titel ? assistentTitelFinden(titel, true) : null;
+  const eintrag = gefunden && gefunden.punkte >= 0.86 ? gefunden.eintrag : null;
+  if (eintrag) {
+    const urteil = an ? watchlist.aufnehmen(favorites, eintrag.id) : watchlist.entfernen(favorites, eintrag.id);
+    if (urteil.geaendert) {
+      saveFavorites();
+      sendActiveState();
+    }
+    return { ok: true, titel: cleanBaseMediaTitle(eintrag.title || "", eintrag.url) || eintrag.title };
+  }
+  if (!an) return { ok: false };
+  const gruppen = await sprachassistentSuchen(titel);
+  const gruppe = gruppen.find((g) => befehle.titelPunkte(titel, g.titel) >= 0.86);
+  const quelle = gruppe?.quellen?.[0];
+  if (!quelle) return { ok: false };
+  const ergebnis = await trefferAufWatchlist({ providerId: quelle.providerId, providerName: quelle.providerName, url: quelle.url, title: gruppe.titel });
+  return { ok: ergebnis?.added === true, titel: ergebnis?.title || gruppe.titel };
+}
+
+// Was der Assistent umlegen darf: nur diese Schalter, nichts sonst.
+const ASSISTENT_SCHALTER = {
+  autoplay: { name: "Nächste Folge automatisch", setzen: (e, an) => { e.playback.autoplayNextEpisode = an; } },
+  intro_automatisch: { name: "Intro und Abspann überspringen", setzen: (e, an) => { e.playback.skipSegments = an; } },
+  filler_ueberspringen: { name: "Filler überspringen", setzen: (e, an) => { e.playback.fillerUeberspringen = an; } },
+  schlafmodus: { name: "Schlafmodus", setzen: (e, an) => { e.playback.schlafmodus = an; } },
+  spoilerschutz: { name: "Spoiler-Schutz", setzen: (e, an) => { e.playback.spoilerProtection = { ...(e.playback.spoilerProtection || {}), enabled: an }; } },
+  benachrichtigungen: { name: "Benachrichtigungen", setzen: (e, an) => { e.notifications = { ...(e.notifications || {}), newEpisodes: an }; } },
+  gespraechsmodus: { name: "Gesprächsmodus", setzen: (e, an) => { e.assistent.gespraechsmodus = an; } },
+  sprachausgabe: { name: "Sprachausgabe", setzen: (e, an) => { e.assistent.sprachausgabe = an; } },
+  lautstaerke_absenken: { name: "Film leiser beim Sprechen", setzen: (e, an) => { e.assistent.absenken = an; } },
+  nachtmodus: { name: "Nachtmodus", setzen: (e, an) => { e.ton = { ...(e.ton || {}), nachtmodus: an }; } },
+  lautstaerke_angleichen: { name: "Lautstärke angleichen", setzen: (e, an) => { e.ton = { ...(e.ton || {}), angleichen: an }; } }
+};
+
+async function assistentSchalter(name, an) {
+  const schalter = ASSISTENT_SCHALTER[name];
+  if (!schalter || typeof an !== "boolean") return { ok: false };
+  const neu = JSON.parse(JSON.stringify(settings));
+  neu.playback = neu.playback || {};
+  neu.assistent = neu.assistent || {};
+  schalter.setzen(neu, an);
+  einstellungenAnwenden(neu);
+  meldeEinstellungen();
+  return { ok: true, name: schalter.name };
+}
+
+async function assistentUpscalingEinstellen({ verfahren, aufloesung, an } = {}) {
+  if (verfahren === "rtx" && settings.playback?.rtxVideoLicense !== "2024-02-23") return { ok: false, grund: "rtx-lizenz" };
+  const neu = JSON.parse(JSON.stringify(settings));
+  neu.playback = { ...(neu.playback || {}), videoUpscalingGewaehlt: true };
+  if (verfahren) neu.playback.videoUpscalingMethod = verfahren;
+  if (aufloesung) neu.playback.videoUpscalingResolution = aufloesung;
+  neu.playback.videoUpscaling = typeof an === "boolean" ? an : true;
+  einstellungenAnwenden(neu);
+  meldeEinstellungen();
+  return { ok: true, verfahren: neu.playback.videoUpscalingMethod };
+}
+
+async function assistentSchluss(an) {
+  if (spielerLauf) return assistentSpielerTun({ tun: "schluss", an });
+  const provider = activeProvider();
+  if (!provider || !isLiveView(activeView)) return { ok: false };
+  const url = activeView.webContents.getURL();
+  if (!episodeIdentity(url)) return { ok: false };
+  if (an) stopNachFolge.set(provider.id, url);
+  else stopNachFolge.delete(provider.id);
+  return { ok: true };
+}
+
+// Das dauerhafte Gedaechtnis: nur, was der Nutzer ausdruecklich sagt
+// ("merk dir ..."), hoechstens 20 kurze Saetze, zuruecksetzbar.
+function assistentGedaechtnisDatei() {
+  return path.join(app.getPath("userData"), "assistent-gedaechtnis.json");
+}
+function assistentGedaechtnisLesen() {
+  try {
+    const daten = JSON.parse(fs.readFileSync(assistentGedaechtnisDatei(), "utf8"));
+    return { vorlieben: Array.isArray(daten?.vorlieben) ? daten.vorlieben.filter((e) => typeof e === "string").slice(-20) : [] };
+  } catch {
+    return { vorlieben: [] };
+  }
+}
+function assistentGedaechtnisSchreiben(daten) {
+  const datei = assistentGedaechtnisDatei();
+  const zwischen = `${datei}.${process.pid}.tmp`;
+  fs.writeFileSync(zwischen, JSON.stringify({ vorlieben: (daten?.vorlieben || []).slice(-20) }, null, 1));
+  fs.renameSync(zwischen, datei);
+}
+
+function assistentEinstellungenGeaendert(alt = {}) {
+  const neu = settings.assistent || {};
+  if (!kiLaufzeit && sprachsuche && (alt.mikrofon !== neu.mikrofon || alt.empfindlichkeit !== neu.empfindlichkeit || alt.genau !== neu.genau)) {
+    const war = sprachsuche.neuLaden();
+    if (war === "weckwort" || settings.sprachsuche?.weckwort === true) sprachsuche.starten("weckwort").catch(() => {});
+  }
+  if (!kiLaufzeit) {
+    if (neu.ki && !alt.ki) kiLaufzeitHolen().vorwaermen();
+    assistentStandSenden();
+    return;
+  }
+  if (!neu.ki) kiLaufzeit.beenden("ausgeschaltet").catch(() => {});
+  else if (alt.modell !== neu.modell || alt.geraet !== neu.geraet) {
+    kiLaufzeit.beenden("neue Einstellung").then(() => kiLaufzeit.vorwaermen()).catch(() => {});
+  } else if (!alt.ki) kiLaufzeit.vorwaermen();
+  if (kiAsr && (neu.genau === false || alt.geraet !== neu.geraet)) kiAsr.beenden("neue Einstellung").catch(() => {});
+  if (sprachsuche && (alt.mikrofon !== neu.mikrofon || alt.empfindlichkeit !== neu.empfindlichkeit || alt.genau !== neu.genau)) {
+    const war = sprachsuche.neuLaden();
+    if (war === "weckwort" || settings.sprachsuche?.weckwort === true) sprachsuche.starten("weckwort").catch(() => {});
+  }
+  assistentStandSenden();
+}
+
+// --- Die Einstellungsseite ------------------------------------------------
+ipcMain.handle("assistent:stand", () => kiLaufzeitHolen().zustand());
+ipcMain.handle("assistent:herunterladen", () => {
+  kiLaufzeitHolen().herunterladen().then(() => {
+    if (settings.assistent?.ki === true) kiLaufzeitHolen().vorwaermen();
+  }).catch(() => {});
+  return kiLaufzeitHolen().zustand();
+});
+ipcMain.handle("assistent:abbrechen", () => kiLaufzeitHolen().downloadAbbrechen());
+ipcMain.handle("assistent:loeschen", async () => {
+  await kiLaufzeitHolen().modellLoeschen();
+  return kiLaufzeitHolen().zustand();
+});
+ipcMain.handle("assistent:geraete", () => kiLaufzeitHolen().geraete().catch(() => []));
+ipcMain.handle("assistent:ressourcen", () => kiLaufzeitHolen().ressourcen().catch(() => ({ ramMb: 0, geraete: [] })));
+ipcMain.handle("assistent:starten", async () => {
+  try { await kiLaufzeitHolen().starten(); } catch (fehler) { return { ok: false, fehler: String(fehler?.message || fehler) }; }
+  return { ok: true, stand: kiLaufzeitHolen().zustand() };
+});
+ipcMain.handle("assistent:beenden", async () => { await kiLaufzeitHolen().beenden("von Hand"); return kiLaufzeitHolen().zustand(); });
+// Ein Testsatz: nur planen, nichts ausfuehren - mit Zeit und Weg.
+ipcMain.handle("assistent:testen", async (_event, satz) => {
+  const text = String(satz || "").trim().slice(0, 200);
+  if (!text) return { ok: false };
+  return sprachassistentHolen().planen(text).catch((fehler) => ({ ok: false, fehler: String(fehler?.message || fehler) }));
+});
+// Ein getippter Satz wird ausgefuehrt wie ein gesprochener.
+ipcMain.handle("assistent:sagen", async (_event, satz) => {
+  const text = String(satz || "").trim().slice(0, 200);
+  if (!text) return { ok: false };
+  const ergebnis = await sprachassistentHolen().verarbeiten({ text, roh: text, quelle: "tastatur" }).catch(() => null);
+  return { ok: Boolean(ergebnis), weg: ergebnis?.weg || "", ms: ergebnis?.ms || 0 };
+});
+ipcMain.handle("assistent:asr-stand", () => kiAsrHolen().zustand());
+ipcMain.handle("assistent:asr-laden", () => {
+  kiAsrHolen().herunterladen().then(() => {
+    // Die Erkennungsseite liest "genau" beim Start - einmal neu aufbauen.
+    if (sprachsuche && settings.assistent?.genau !== false) {
+      const war = sprachsuche.neuLaden();
+      if (war === "weckwort" || settings.sprachsuche?.weckwort === true) sprachsuche.starten("weckwort").catch(() => {});
+    }
+  }).catch(() => {});
+  return kiAsrHolen().zustand();
+});
+ipcMain.handle("assistent:asr-abbrechen", () => kiAsrHolen().downloadAbbrechen());
+ipcMain.handle("assistent:asr-loeschen", async () => {
+  await kiAsrHolen().modellLoeschen();
+  return kiAsrHolen().zustand();
+});
+ipcMain.handle("assistent:mikrofone", () => (sprachsuche ? sprachsuche.mikrofone() : []));
+ipcMain.handle("assistent:vergessen", () => {
+  sprachassistent?.vergessen();
+  assistentGedaechtnisSchreiben({ vorlieben: [] });
+  return true;
+});
+ipcMain.handle("assistent:gedaechtnis", () => ({
+  vorlieben: assistentGedaechtnisLesen().vorlieben,
+  gespraech: sprachassistent ? sprachassistent.gespraech.map((zug) => zug.satz) : []
+}));
 
 // Dieselbe Suche wie das Suchfeld, ueber denselben Koordinator: sagt man
 // danach "Nummer zwei" oder zeigt die Oberflaeche die Treffer, kommen sie aus
@@ -8423,7 +8939,7 @@ function sprachchatOeffnen(raum, settingsOnly = false) {
     },
     duck: (active) => {
       sprachchatDuckAktiv = active;
-      if (spielerView && !spielerView.webContents.isDestroyed()) spielerView.webContents.send("spieler:voice-duck", active);
+      if (spielerView && !spielerView.webContents.isDestroyed()) spielerView.webContents.send("spieler:voice-duck", active || assistentDuck);
     }
   });
   return sprachchatFenster.oeffnen(raum, settingsOnly);
@@ -19190,6 +19706,9 @@ function normalizeSettings(raw) {
       // "auto" folgt der Systemsprache (siehe sprachsucheSprache).
       sprache: SPRACHSUCHE_SPRACHEN.includes(raw?.sprachsuche?.sprache) ? raw.sprachsuche.sprache : "auto"
     },
+    // "Hey ELFIX" mit KI (15.12.2026, ki-assistent.js). Die KI selbst ist
+    // aus, bis jemand sie einschaltet und das Modell laedt (~3 GB).
+    assistent: assistentEinstellungen(raw?.assistent),
     // Ton im eigenen Player (8.12.2026). Angleichen von Haus aus an; alles
     // andere aus, bis man es waehlt. "ausgabe" ist der Name des Geraets - die
     // Kennung waere je Fenster eine andere.
@@ -19435,6 +19954,31 @@ function normalizeSettings(raw) {
   };
 }
 
+function assistentEinstellungen(roh = {}) {
+  const wert = roh && typeof roh === "object" ? roh : {};
+  const zahl = (eingabe, erlaubt, vorgabe) => (erlaubt.includes(Number(eingabe)) ? Number(eingabe) : vorgabe);
+  const tempo = Number(wert.tempo);
+  return {
+    ki: wert.ki === true,
+    modell: ["qwen3.5-4b", "qwen3.5-2b"].includes(wert.modell) ? wert.modell : "qwen3.5-4b",
+    // "auto" (die Karte mit dem meisten freien Speicher), "cpu" oder eine
+    // Karte, wie llama.cpp sie nennt ("Vulkan1").
+    geraet: /^(?:auto|cpu|Vulkan\d{1,2})$/.test(String(wert.geraet || "")) ? wert.geraet : "auto",
+    // Wie lange das Modell nach der letzten Frage im Speicher bleibt (0 = immer).
+    haltenMinuten: zahl(wert.haltenMinuten, [0, 5, 15, 30, 60], 15),
+    sprachausgabe: wert.sprachausgabe !== false,
+    stimme: typeof wert.stimme === "string" ? wert.stimme.slice(0, 200) : "",
+    tempo: Number.isFinite(tempo) ? Math.max(0.7, Math.min(1.6, tempo)) : 1.1,
+    absenken: wert.absenken !== false,
+    gespraechsmodus: wert.gespraechsmodus === true,
+    gedaechtnis: wert.gedaechtnis !== false,
+    empfindlichkeit: ["niedrig", "normal", "hoch"].includes(wert.empfindlichkeit) ? wert.empfindlichkeit : "normal",
+    mikrofon: typeof wert.mikrofon === "string" ? wert.mikrofon.slice(0, 512) : "",
+    // Befehle genauer erkennen (Qwen3-ASR) - wirkt erst, wenn das Modell da ist.
+    genau: wert.genau !== false
+  };
+}
+
 function publicSettings(value) {
   const publicValue = JSON.parse(JSON.stringify(value));
   if (publicValue.watchparty) delete publicValue.watchparty.deviceSecret;
@@ -19456,6 +20000,7 @@ function defaultSettings() {
       newEpisodes: false
     },
     sprachsuche: { weckwort: false, sprache: "auto" },
+    assistent: assistentEinstellungen({}),
     // Dieselben Werte wie tonNormalisieren({}) - hier als Wert, weil die
     // Standards auch ohne die Funktion lesbar sein muessen.
     ton: { angleichen: true, nachtmodus: false, start: "zuletzt", boost: 100, ausgabe: "" },

@@ -3,6 +3,15 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.1.22 — 15. Dezember 2026
+
+- **„Hey ELFIX“ mit lokaler KI.** Neben den festen Befehlen versteht der Sprachassistent jetzt freie Sätze, mehrere Anweisungen auf einmal, Korrekturen („nein, den anderen“), Rückfragen, Umgangssprache und Österreichisch – etwa „Spiel die nächste Folge, aber diesmal auf Deutsch“ oder „Spring zwei Folgen weiter und überspring das Intro“. Einfache Befehle laufen weiter sofort ohne KI. Die KI (Qwen 3.5 4B, Apache 2.0) läuft mit llama.cpp auf dem eigenen Rechner, ohne Konto und Kosten, und wird nur auf Knopfdruck geladen (rund 3 GB, mit Prüfsumme, fortsetzbar). Ohne KI bleibt alles wie bisher.
+- **Nur echte ELFIX-Funktionen.** Die KI handelt ausschließlich über 26 geprüfte Werkzeuge: Wiedergabe, Folgen und Staffeln, Fassung, Hoster, Untertitel, Tempo, Lautstärke, Intro, Upscaling-Verfahren und -Auflösung, Watchlist, Verlauf, Empfehlungen („etwas wie Black Clover“), Diagnose („warum ruckelt es?“), Ansichten und einige Schalter. Auskünfte kommen aus den eigenen Daten und Messungen, nicht vom Modell. Entfernen von der Watchlist fragt nach.
+- **Gesprächsgedächtnis.** „Such Black Clover“ – „Starte Folge 20“ – „Doch lieber auf Englisch“ bezieht sich auf denselben Titel. Vorlieben merkt sich ELFIX nur auf ausdrücklichen Wunsch; zurücksetzbar.
+- **Zuhören und Antworten.** Antworten werden mit einer lokalen Windows-Stimme vorgelesen, der Film wird dabei leiser, und „Hey ELFIX“ oder „Stopp“ unterbricht. Die eigene Stimme löst keine Befehle aus. Neu: Gesprächsmodus, Mikrofonwahl, Weckwort-Empfindlichkeit und eine optionale genaue Befehlserkennung (Qwen3-ASR, rund 1 GB, gemessen 16 statt 55 % falsche Wörter). Das Weckwort wird in zwei weiteren gemessenen Schreibweisen erkannt.
+- **Leistung.** Gemessen auf einer RTX 3050: Antwort meist 0,9 s. Die KI meidet automatisch die Grafikkarte, auf der hochgerechnet wird; geladen, aber untätig kostet sie das Upscaling nichts. Nach der eingestellten Ruhezeit gibt sie den Speicher frei.
+- **Eigene Einstellungsseite „Hey ELFIX“** mit Zustandsanzeige (Zuhören, Verstehen, Verarbeiten, Ausführen, Antworten), Modell, Gerät, Verbrauch und einer Testfunktion zum Tippen. Messwerte stehen in `docs/hey-elfix-ki.md`.
+
 ## 2.1.21 — 14. Dezember 2026
 
 - **KI-Bild wieder sichtbar.** In 2.1.20 lag das stumme AnimeJaNai-/Real-ESRGAN-Video hinter dem weiterhin sichtbaren Original. Es liegt jetzt davor; Originalton, Zeitachse und Watchparty bleiben erhalten. Ein Chromium-Bildtest prueft den sichtbaren Wechsel zwischen verschiedenfarbiger Original- und KI-Quelle.

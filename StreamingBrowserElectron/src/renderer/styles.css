@@ -9637,3 +9637,116 @@ button:focus-visible,
     justify-self: start;
   }
 }
+
+/* "Hey ELFIX": wo der Assistent steht. Die Pille sitzt neben dem
+   Mikrofonknopf und sagt, was gerade passiert (Ich hoere / Ich denke nach /
+   die Antwort); die Leiste auf der Einstellungsseite zeigt dieselben fuenf
+   Schritte. */
+.assistent-pille {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(420px, 40vw);
+  height: 30px;
+  padding: 0 12px;
+  margin-right: 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg-card-strong), transparent 8%);
+  border: 1px solid color-mix(in srgb, var(--accent), transparent 60%);
+  color: var(--text);
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  -webkit-app-region: no-drag;
+}
+.assistent-pille[hidden] { display: none; }
+.assistent-pille span { overflow: hidden; text-overflow: ellipsis; }
+.assistent-pille i {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.assistent-pille[data-phase="zuhoeren"] i { background: var(--red); animation: assistent-puls 1.1s ease-in-out infinite; }
+.assistent-pille[data-phase="verarbeiten"] i,
+.assistent-pille[data-phase="verstehen"] i { animation: assistent-puls 0.8s ease-in-out infinite; }
+@keyframes assistent-puls { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.35; transform: scale(0.7); } }
+
+.assistent-phasen {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 16px;
+}
+.assistent-phasen span {
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary);
+  font-size: 12px;
+  transition: background calc(0.18s * var(--animation-speed, 1)) ease, color calc(0.18s * var(--animation-speed, 1)) ease;
+}
+.assistent-phasen span.is-aktiv {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: white;
+}
+.assistent-phasen small {
+  flex: 1 1 100%;
+  color: var(--text-secondary);
+  min-height: 1.3em;
+}
+
+.assistent-modell { flex-wrap: wrap; }
+.assistent-knoepfe { display: inline-flex; flex-wrap: wrap; gap: 8px; }
+.assistent-fortschritt {
+  flex: 1 1 100%;
+  height: 6px;
+  accent-color: var(--accent);
+}
+.assistent-zahlen,
+.assistent-liste {
+  white-space: pre-line;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.assistent-test input {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: var(--radius, 10px);
+  border: 1px solid var(--border-color);
+  background: var(--bg-app);
+  color: var(--text);
+}
+.assistent-ausgabe {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius, 10px);
+  background: color-mix(in srgb, var(--bg-app), black 10%);
+  color: var(--text);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+@media (prefers-reduced-motion: reduce) {
+  .assistent-pille i { animation: none !important; }
+}
+.setting-row.assistent-modell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+.setting-row.assistent-modell > span:first-child { flex: 1 1 220px; }
+.assistent-knoepfe .soft-action { width: auto; flex: none; }
+.assistent-knoepfe {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-self: flex-start;
+}

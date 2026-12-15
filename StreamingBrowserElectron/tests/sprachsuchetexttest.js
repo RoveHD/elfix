@@ -1,7 +1,7 @@
 "use strict";
 // Weckwort und Bereinigung der Sprachsuche. Die Faelle spiegeln, was eine
 // deutsche Offline-Erkennung aus "Hey Elfix" macht - sie kennt das Wort nicht.
-const { weckwort, bereinigen } = require("../shared/sprachsuche-text");
+const { weckwort, bereinigen, weckwortAbtrennen } = require("../shared/sprachsuche-text");
 
 const pruefungen = [];
 const pruefe = (n, b, d) => { pruefungen.push(Boolean(b)); console.log(`${b ? "OK  " : "FAIL"}  ${n}${d !== undefined ? "   -> " + d : ""}`); };
@@ -43,6 +43,28 @@ pruefe("Was nach dem Weckwort kommt, ist die Suche",
   weckwort("hey elf fix such mal nach avatar die sieben häfen").rest === "avatar die sieben häfen",
   weckwort("hey elf fix such mal nach avatar die sieben häfen").rest);
 pruefe("Nur das Weckwort laesst die Suche offen", weckwort("hey elfix").rest === "");
+
+// Gemessen am 15.12.2026 mit Vosk (de schnell gesprochen, en-Modell).
+for (const [gehoert, roh] of [["herr wie ein fix nächste folge", "nächste folge"], ["herr wie ein fix pause", "pause"],
+  ["hey i ll fix next episode", "next episode"], ["hey i'll fix skip the intro", "skip the intro"], ["hey i'll fix what did i watch last", "what did i watch last"]]) {
+  const w = weckwort(gehoert);
+  pruefe(`gemessen "${gehoert}" weckt, Rest "${roh}"`, w.erkannt && w.roh === roh, JSON.stringify(w));
+}
+for (const satz of ["hey i'll fix it tomorrow", "okay i'll fix that", "i'll fix the car", "das ist ein fix und fertiger plan", "ein fix pause"]) {
+  pruefe(`"${satz}" weckt nicht`, !weckwort(satz).erkannt, JSON.stringify(weckwort(satz)));
+}
+
+// Gemessen am 15.12.2026: so schreibt Qwen3-ASR "Hey Elfix" (genaue Erkennung).
+for (const [gehoert, rest] of [["Harry Elfiks springt zwei Folgen weiter und überspringt das Intro.", "springt zwei Folgen weiter und überspringt das Intro."],
+  ["Hierflix Spiel die nächste Folge, aber diesmal auf Deutsch.", "Spiel die nächste Folge, aber diesmal auf Deutsch."],
+  ["Herr Elphick's Nein, ich meinte den anderen Anime.", "Nein, ich meinte den anderen Anime."],
+  ["Hey, Elphix, play the next episode in Japanese.", "play the next episode in Japanese."],
+  ["Harry Elfiks, stell die Lautstärke auf dreißig Prozent.", "stell die Lautstärke auf dreißig Prozent."]]) {
+  pruefe(`genau "${gehoert}" -> "${rest}"`, weckwortAbtrennen(gehoert) === rest, weckwortAbtrennen(gehoert));
+}
+for (const satz of ["öffne fairy tail", "spiel den film inception", "schalt filler überspringen ein", "mach das bild schärfer fix"]) {
+  pruefe(`ohne Weckwort bleibt "${satz}"`, weckwortAbtrennen(satz) === satz, weckwortAbtrennen(satz));
+}
 
 const FAELLE = [
   ["Avatar die sieben Häfen", "avatar die sieben häfen"],

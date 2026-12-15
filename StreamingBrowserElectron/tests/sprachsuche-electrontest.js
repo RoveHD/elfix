@@ -222,7 +222,7 @@ app.whenReady().then(async () => {
     /id="sprachsucheSprache"/.test(html) && ["auto", "de", "en", "fr", "es", "it"].every((s) => html.includes(`<option value="${s}"`))
     && /sprache: (?:SPRACHSUCHE_SPRACHEN|\[[^\]]*\])\.includes\(raw\?\.sprachsuche\?\.sprache\)/.test(main));
   pruefe("Erkannte Saetze gehen durch den Assistenten, nicht direkt in die Suche",
-    /sprachassistentHolen\(\)\.verarbeiten\(ereignis\)/.test(main));
+    /sprachassistentHolen\(\)\.verarbeiten\((?:ereignis|ohneAufnahme)\)/.test(main));
   pruefe("Befehle laufen ueber die Fernbedienungswege", /await fernBefehl\(befehl\)/.test(main.slice(main.indexOf("async function sprachassistentSteuern"))));
   pruefe("Die Auswahl ist klickbar (preload + Hauptprozess)", /sprachsucheWaehlen: \(nummer\) => ipcRenderer\.invoke\("sprachsuche:waehlen"/.test(preload)
     && /ipcMain\.handle\("sprachsuche:waehlen"/.test(main));
