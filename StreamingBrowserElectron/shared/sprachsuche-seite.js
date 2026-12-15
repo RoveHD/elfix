@@ -240,7 +240,19 @@
   const NACHLAUF_S = 0.3;
   let aufnahme = { teile: [], beginn: 0, gesamt: 0, rate: 48000 };
   let letzteAufnahme = null;
+  let letzteWorte = null; // Voskens Wortzeiten des letzten Endergebnisses
   let letztesSatzende = 0; // Probennummer, bis zu der der vorige Satz reichte
+
+  /**
+   * Den letzten Satz erst ab Wort `index` (das Weckwort mitten im Satz): der
+   * Filmdialog davor gehoert nicht zum Befehl.
+   */
+  function aufnahmeAbWort(index) {
+    if (!index || !Array.isArray(letzteWorte) || !Number.isFinite(letzteWorte[index]?.start)) return;
+    const rate = aufnahme.rate;
+    const proben = ausschneiden((letzteWorte[index].start - VORLAUF_S) * rate, (letzteWorte[letzteWorte.length - 1].end + NACHLAUF_S) * rate);
+    if (proben) letzteAufnahme = { proben, rate };
+  }
 
   function aufnehmen(block) {
     if (!konfig.genau) { aufnahme.gesamt += block.length; return; }
@@ -278,6 +290,7 @@
    * Satzende plus Vorlauf.
    */
   function aufnahmeAbschliessen(worte) {
+    letzteWorte = Array.isArray(worte) && worte.length ? worte : null;
     if (!konfig.genau) { letzteAufnahme = null; return; }
     const rate = aufnahme.rate;
     let von;
@@ -340,25 +353,53 @@
     else melden({ typ: "zustand", zustand: "wartet" });
   }
 
+  let erzwingenUhr = null;
+  let weckTeilSeit = 0;
+  let befehlSeit = 0;
+
   function ergebnis(gesagt) {
+    clearTimeout(erzwingenUhr);
+    befehlSeit = 0;
     const satz = text.normal(gesagt);
     if (!satz) return;
     if (eigenesEcho(satz)) return;
-    if (modus === "einmal" || wartetAufAnfrage) { anfrage(satz, modus === "einmal" ? "knopf" : "weckwort"); return; }
+    if (modus === "einmal" || wartetAufAnfrage) {
+      // Noch einmal "Hey Elfix" statt des Befehls: von vorn zuhoeren, nicht
+      // das Weckwort als Befehl schicken (gemessen: "Herr Elfex." ging an
+      // die KI, die daraufhin plauderte).
+      const nochmal = wartetAufAnfrage ? text.weckwort(satz, konfig) : null;
+      if (nochmal?.erkannt) {
+        aufnahmeAbWort(nochmal.wort || 0);
+        if (nochmal.rest) { anfrage(nochmal.roh || nochmal.rest, "weckwort", true); return; }
+        melden({ typ: "weckwort" });
+        fristSetzen();
+        return;
+      }
+      anfrage(satz, modus === "einmal" ? "knopf" : "weckwort");
+      return;
+    }
     const weck = text.weckwort(satz, konfig);
     if (!weck.erkannt) {
+      // Das Teilergebnis hatte "Hey Elfix" schon gemeldet ("Ich hoere"),
+      // das Endergebnis nicht mehr: zuruecknehmen, sonst haengt die Anzeige
+      // (gemeldet 15.12.2026) und der Film bleibt leise.
+      if (weckGemeldet) melden({ typ: "nichts", still: true });
       weckGemeldet = false;
       // Beinahe "Hey Elfix" ("hell sechs ...", "elf hoechst ..."): die genaue
-      // Erkennung hoert sich den Satz an und entscheidet (Hauptprozess).
-      if (konfig.genau && !spricht && text.weckwortBeinahe(satz)) {
+      // Erkennung hoert sich den Satz an und entscheidet (Hauptprozess) - ab
+      // der Stelle, an der es beginnen koennte.
+      const stelle = konfig.genau && !spricht ? (text.weckwortBeinaheStelle ? text.weckwortBeinaheStelle(satz) : (text.weckwortBeinahe(satz) ? 0 : -1)) : -1;
+      if (stelle >= 0) {
+        aufnahmeAbWort(stelle);
         const wav = aufnahmeAlsWav(letzteAufnahme);
-        if (wav) melden({ typ: "weckpruefung", roh: satz, audio: wav });
+        if (wav) melden({ typ: "weckpruefung", roh: satz.split(" ").slice(stelle).join(" "), audio: wav });
       }
       return;
     }
+    aufnahmeAbWort(weck.wort || 0);
     if (weck.rest) { anfrage(weck.roh || weck.rest, "weckwort", true); return; }
     wartetAufAnfrage = true;
-    if (!weckGemeldet) melden({ typ: "weckwort" });
+    melden({ typ: "weckwort" });
     weckGemeldet = true;
     melden({ typ: "zustand", zustand: "hoert" });
     fristSetzen();
@@ -375,13 +416,39 @@
     if (modus === "einmal" || wartetAufAnfrage) {
       melden({ typ: "teil", text: satz });
       fristSetzen();
+      // Auch der Befehl nach dem Weckwort: 1,2 s ohne Aenderung, hoechstens
+      // 8 s (laufender Film, keine Pause) - dann abschliessen.
+      if (!befehlSeit) befehlSeit = Date.now();
+      clearTimeout(erzwingenUhr);
+      erzwingenUhr = setTimeout(() => {
+        if ((modus === "einmal" || wartetAufAnfrage) && audio?.erkenner?.retrieveFinalResult) {
+          try { audio.erkenner.retrieveFinalResult(); } catch { /* Frist greift */ }
+        }
+      }, Date.now() - befehlSeit > 8000 ? 0 : 1200);
       return;
     }
     // Das Weckwort schon im Teilergebnis melden: die Oberflaeche zeigt
     // "Ich hoere", waehrend der Titel noch gesprochen wird.
     if (!weckGemeldet && text.weckwort(satz, konfig).erkannt) {
       weckGemeldet = true;
-      melden({ typ: "weckwort" });
+      weckTeilSeit = Date.now();
+      // Nur ein Verdacht: der Hauptprozess laedt vor und senkt den Film ab,
+      // zeigt aber noch kein "Ich hoere" (Wunsch 15.12.2026: "nur wenn er
+      // wirklich zuhoert"). Bestaetigt wird es mit dem Endergebnis.
+      melden({ typ: "weckwort", vorlaeufig: true });
+    }
+    // Ein Endergebnis kommt erst nach einer Sprechpause - bei laufendem Film
+    // gibt es keine. Steht das Weckwort im Teilergebnis und aendert sich der
+    // Text 1,2 s nicht mehr (der Befehl ist gesagt; der Film ist ab dem
+    // Weckwort leiser), wird das Ergebnis abgeschlossen. Spaetestens nach 8 s.
+    if (weckGemeldet && modus === "weckwort") {
+      clearTimeout(erzwingenUhr);
+      const warten = Date.now() - weckTeilSeit > 8000 ? 0 : 1200;
+      erzwingenUhr = setTimeout(() => {
+        if (weckGemeldet && !wartetAufAnfrage && audio?.erkenner?.retrieveFinalResult) {
+          try { audio.erkenner.retrieveFinalResult(); } catch { /* der naechste Satz bringt es */ }
+        }
+      }, warten);
     }
   }
 

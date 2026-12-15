@@ -3,6 +3,14 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.1.26 — 15. Dezember 2026
+
+- **Vorschlags-Automat.** „Hey ELFIX, schlag mir was vor“ (oder der Knopf „🎰 Vorschlags-Automat“ auf der Startseite): drei Walzen drehen sich und bleiben auf je einem Vorschlag stehen – mit Bild, Grund („Ähnlich wie Solo Leveling“) und Anbieter. „Nochmal“ dreht neu, ohne Wiederholungen; „Nummer 2“ oder ein Klick öffnet den Titel. Für dich, Anime, Serien oder Filme.
+- **„Hey ELFIX“ hört auch, wenn ein Film läuft.** Mit Filmton davor kam das Weckwort in 2 von 29 echten Aufnahmen an, jetzt in 18 – ohne Fehlauslösungen bei reinem Film (0 von 14). „hell fix“ zählt auch mitten im Satz, verhörte Formen prüft die genaue Erkennung über den Klang, und ein Befehl wird auch ohne Sprechpause abgeschlossen.
+- **„Ich höre …“ nur, wenn ELFIX wirklich zuhört**, und die Anzeige hängt nicht mehr. Im Vollbild erscheint sie oben über Player und Anbieterseite.
+- **Die genaue Erkennung bleibt geladen**, solange das Weckwort zuhört (ihr Neustart dauerte 7–8 s und verschluckte Befehle).
+- **Behoben:** „Öffne die Watchlist“ statt „Das habe ich nicht verstanden“ nach dem Öffnen einer Ansicht; Wortfetzen öffnen keine Ansicht mehr; „öffne Bleach und mach Vollbild“ wartet auf den Player; ein zweites „Hey ELFIX“ wird nicht mehr als Befehl verstanden.
+
 ## 2.1.25 — 15. Dezember 2026
 
 - **Natürliche Stimme.** „Hey ELFIX“ kann mit Thorsten sprechen, einer neuronalen deutschen Stimme (Piper), die offline auf dem Prozessor läuft: Einstellungen → Hey ELFIX → Antworten → Herunterladen (130 MB). Nach dem einmaligen Laden 0,2–0,9 s je Satz; die Grafikkarte bleibt frei. Unterbrechen mit „Hey ELFIX“ oder „Stopp“ geht wie gewohnt, andere Sprachen spricht weiter eine Windows-Stimme.

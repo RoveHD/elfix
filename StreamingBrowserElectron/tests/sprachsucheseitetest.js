@@ -18,6 +18,7 @@ function buehne({ mikrofon = true, modellFehler = false, genau = false } = {}) {
     acceptWaveform() {}
     remove() { this.entfernt = true; }
     setWords(an) { this.mitWorten = an; }
+    retrieveFinalResult() { zustand.erzwungen = (zustand.erzwungen || 0) + 1; }
     sagen(text, worte) { this.horcher.result?.({ result: { text, ...(worte ? { result: worte } : {}) } }); }
     teil(text) { this.horcher.partialresult?.({ result: { partial: text } }); }
   }
@@ -201,6 +202,39 @@ function buehne({ mikrofon = true, modellFehler = false, genau = false } = {}) {
   await ruhen();
   tonEnde.zustand.tonQuelle.onended();
   pruefe("Ende der WAV meldet 'gesprochen'", tonEnde.gemeldet.some((x) => x.typ === "gesprochen" && !x.unterbrochen));
+
+  // --- Weckwort bei laufendem Film (gemeldet 15.12.2026: reagiert selten,
+  // haengt bei "Ich hoere") ---
+  const vf = buehne();
+  vf.zustand.befehl({ typ: "start", modus: "weckwort" });
+  await ruhen();
+  vf.zustand.erkenner.teil("und dann ging er nach hause hell fix");
+  const vorl = vf.gemeldet.filter((x) => x.typ === "weckwort");
+  pruefe("Verdacht im Teilergebnis meldet nur vorlaeufig", vorl.length === 1 && vorl[0].vorlaeufig === true, JSON.stringify(vorl));
+  vf.zustand.erkenner.teil("und dann ging er nach hause hell fix mach leiser");
+  vf.ablaufen();
+  pruefe("Bleibt das Teilergebnis stehen, wird das Ende erzwungen", vf.zustand.erzwungen === 1, String(vf.zustand.erzwungen));
+  vf.zustand.erkenner.sagen("und dann ging er nach hause hell fix mach leiser");
+  const anfrageFilm = vf.gemeldet.find((x) => x.typ === "anfrage");
+  pruefe("Weckwort mitten im Filmdialog weckt, Befehl ist der Rest", anfrageFilm?.roh === "mach leiser", JSON.stringify(anfrageFilm));
+  const zurueck = buehne();
+  zurueck.zustand.befehl({ typ: "start", modus: "weckwort" });
+  await ruhen();
+  zurueck.zustand.erkenner.teil("hey elf fix");
+  zurueck.zustand.erkenner.sagen("hey elfen");
+  pruefe("Faellt das Weckwort im Endergebnis weg: still zuruecknehmen",
+    zurueck.gemeldet.some((x) => x.typ === "nichts" && x.still === true), JSON.stringify(zurueck.gemeldet.slice(-2)));
+  const bestaetigt = buehne();
+  bestaetigt.zustand.befehl({ typ: "start", modus: "weckwort" });
+  await ruhen();
+  bestaetigt.zustand.erkenner.teil("hell fix");
+  bestaetigt.zustand.erkenner.sagen("hell fix");
+  const weckBest = bestaetigt.gemeldet.filter((x) => x.typ === "weckwort");
+  pruefe("Erst das Endergebnis bestaetigt das Weckwort", weckBest.length === 2 && !weckBest[1].vorlaeufig, JSON.stringify(weckBest));
+  bestaetigt.zustand.erkenner.teil("öffne");
+  bestaetigt.zustand.erkenner.teil("öffne bleach");
+  for (const t of bestaetigt.zustand.zeitgeber) if (t.fn && t.ms === 1200) { const fn = t.fn; t.fn = null; fn(); }
+  pruefe("Auch der Befehl danach wird ohne Pause abgeschlossen", bestaetigt.zustand.erzwungen >= 1);
 
   const st = buehne();
   st.zustand.befehl({ typ: "start", modus: "weckwort" });

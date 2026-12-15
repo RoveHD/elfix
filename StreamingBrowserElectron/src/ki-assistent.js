@@ -81,8 +81,9 @@ const WERKZEUGE = {
     param: { aktion: T.wahl("hinzufuegen", "entfernen"), titel: T.text() }, pflicht: ["aktion"] },
   verlauf: { text: "AUSKUNFT: was zuletzt geschaut wurde", param: { anzahl: T.zahl(1, 8) }, pflicht: [], auskunft: true },
   was_laeuft: { text: "AUSKUNFT: was gerade laeuft (Folge, Fassung, Hoster, Upscaling)", param: {}, pflicht: [], auskunft: true },
-  empfehlungen: { text: "AUSKUNFT: Empfehlungen, optional aehnlich_wie einem Titel, art anime/serie/film",
+  empfehlungen: { text: "AUSKUNFT: Vorschläge/Empfehlungen (dreht den Vorschlags-Automaten), optional aehnlich_wie einem Titel, art anime/serie/film",
     param: { aehnlich_wie: T.text(), art: T.wahl("egal", "anime", "serie", "film") }, pflicht: [], auskunft: true },
+  nochmal_drehen: { text: "die Vorschläge neu würfeln (nochmal, reroll, andere Vorschläge), solange der Vorschlags-Automat offen ist", param: {}, pflicht: [] },
   diagnose: { text: "AUSKUNFT: warum es ruckelt, haengt oder laedt; Leistung und Fehler", param: {}, pflicht: [], auskunft: true },
   navigieren: { text: "Ansicht der App oeffnen (start = ELFIX-Startseite)", param: { ziel: T.wahl(...NAVIGATION) }, pflicht: ["ziel"] },
   anbieter: { text: "Anbieter/Webseite in ELFIX oeffnen (YouTube, Aniworld, S.to, Filmo, Google ...); startseite = dessen Startseite; suche = dort nach etwas suchen",
@@ -217,6 +218,42 @@ function anbieterFinden(satz, liste) {
   return { anbieter: bester.anbieter, startseite, suche };
 }
 
+// Schritte, die einen laufenden Player brauchen.
+const BRAUCHT_PLAYER = new Set(["wiedergabe", "untertitel", "tempo", "spulen", "springen", "hoster", "bild"]);
+
+// Wie eine Ansicht in der Bestaetigung heisst.
+const ANSICHT_NAME = {
+  de: { start: "die Startseite", watchlist: "die Watchlist", mediathek: "die Mediathek", weiterschauen: "Weiterschauen",
+    kalender: "den Kalender", verlauf: "den Verlauf", rueckblick: "den Rückblick", watchparty: "die Watchparty", suche: "die Suche",
+    einstellungen: "die Einstellungen", einstellungen_assistent: "die Einstellungen von Hey ELFIX",
+    einstellungen_upscaling: "die Bild-Einstellungen", einstellungen_ton: "die Ton-Einstellungen" },
+  en: { start: "the home page", watchlist: "the watchlist", mediathek: "the library", weiterschauen: "Continue watching",
+    kalender: "the calendar", verlauf: "the history", rueckblick: "your recap", watchparty: "the watch party", suche: "search",
+    einstellungen: "the settings", einstellungen_assistent: "the Hey ELFIX settings",
+    einstellungen_upscaling: "the picture settings", einstellungen_ton: "the sound settings" }
+};
+// Eine Ansicht nur, wenn der Satz sie nennt: aus "oef." machte das Modell
+// die Startseite (15.12.2026).
+const BELEG_ANSICHT = {
+  start: /start|home|haupt|anfang|zuruck|zurueck|ubersicht|uebersicht|elfix/,
+  watchlist: /watch ?l|merkliste|favorit|vorgemerkt|liste|list/,
+  mediathek: /mediathek|bibliothek|library|sammlung/,
+  weiterschauen: /weiter|fortsetz|continue/,
+  kalender: /kalender|calendar|neu|woche|termin|erschein/,
+  verlauf: /verlauf|history|zuletzt|geschaut|gesehen/,
+  rueckblick: /ruckblick|rueckblick|wrapped|jahr|recap/,
+  watchparty: /watch ?part|party|raum|gemeinsam/,
+  suche: /such|search|find/,
+  einstellungen: /einstell|setting|option|konfig/,
+  einstellungen_assistent: /einstell|setting/,
+  einstellungen_upscaling: /einstell|setting|upscal|bild|hochrechn/,
+  einstellungen_ton: /einstell|setting|ton|audio|sound/
+};
+
+// Vorschlags-Automat ohne KI.
+const VORSCHLAG = /\b(?:schlag\w* .*vor|vorschl\w*|empfiehl\w*|empfehl\w*|was soll ich (?:heute |jetzt )?schauen|slot ?maschine|slotmachine|automat\w*|suggest\w*|recommend\w*)\b/;
+const NOCHMAL = /^(?:hey |elfix )*(?:nochmal|noch mal|noch einmal|reroll|re roll|dreh\w*(?: nochmal)?|neu|was anderes|andere|wurfel\w*|again|spin)\b/;
+
 // Ansichten, die man "oeffnet" oder "zeigt" - kein Auskunftswunsch. Gemessen:
 // "oeffne den verlauf" und "zeig mir meinen rueckblick" wurden zur Auskunft
 // "Du hast noch nichts angeschaut".
@@ -249,7 +286,8 @@ const BELEG = {
   fassung: /deutsch|englisch|japanisch|german|english|japanese|untertitel|subtitle|\bsubs?\b|\bdub|omu|original|synchro|tonspur|sprache|language|fassung|version/,
   untertitel: /untertitel|subtitle|\but\b|\bsubs?\b|caption/,
   tempo: /tempo|geschwindigkeit|schneller|langsamer|speed|faster|slower|fach\b|eineinhalb|doppelt|halbe|normal/,
-  hoster: /hoster|quelle|stream|server|anbieter|source|host|voe|vidmoly|dood|filemoon|streamtape|vidoza|byse|wechsel|switch|andere/
+  hoster: /hoster|quelle|stream|server|anbieter|source|host|voe|vidmoly|dood|filemoon|streamtape|vidoza|byse|wechsel|switch|andere/,
+  nochmal_drehen: /nochmal|noch mal|reroll|re roll|neu|andere|anderes|dreh|wurfel|wuerfel|again|other|spin|weiter/
 };
 // Dasselbe je Wiedergabe-Aktion: "mach den Ton wieder an" ist kein
 // Abspielen (gemessen mit echter Stimme: das Modell haengte es an).
@@ -267,6 +305,7 @@ function planBelegen(schritte, satz) {
   return schritte.filter((schritt) => {
     if (BELEG[schritt.tool] && !BELEG[schritt.tool].test(flach)) return false;
     if (schritt.tool === "wiedergabe" && BELEG_WIEDERGABE[schritt.aktion] && !BELEG_WIEDERGABE[schritt.aktion].test(flach)) return false;
+    if (schritt.tool === "navigieren" && BELEG_ANSICHT[schritt.ziel] && !BELEG_ANSICHT[schritt.ziel].test(flach)) return false;
     if (TITELSCHRITT(schritt)) {
       if (titelSchon) return false;
       titelSchon = true;
@@ -366,6 +405,8 @@ const MARKER = {
 };
 function spracheErkennen(satz, vorgabe = "de") {
   const flach = befehle.flach(satz);
+  // Ein, zwei Woerter ("oef." -> "of") sagen nichts ueber die Sprache.
+  if (flach.split(" ").filter(Boolean).length <= 2 && !/\b(?:please|next|skip|play|pause|stop|mute|louder|quieter|thanks|hello|hi)\b/.test(flach)) return vorgabe;
   let beste = vorgabe;
   let punkte = (flach.match(MARKER[vorgabe] || /$^/g) || []).length;
   for (const [sprache, muster] of Object.entries(MARKER)) {
@@ -478,6 +519,8 @@ const TEXTE = {
     empfehlungen: "{kopf}: {liste}. Sag „Nummer 1“ bis „Nummer {n}“",
     aehnlichKopf: "Ähnlich wie {titel}",
     empfehlungKopf: "Vorschläge für dich",
+    automat: "Der Automat sagt: {liste}. Sag „Nummer 1“ bis „Nummer {n}“ – oder „nochmal“",
+    automatLeer: "Der Automat hat gerade nichts für dich – schau erst ein paar Folgen",
     diagnoseOk: "Ich sehe kein Problem: {details}",
     diagnose: "{befunde}",
     watchlistAn: "{titel} steht auf der Watchlist",
@@ -535,6 +578,8 @@ const TEXTE = {
     empfehlungen: "{kopf}: {liste}. Say “number 1” to “number {n}”",
     aehnlichKopf: "Similar to {titel}",
     empfehlungKopf: "Suggestions for you",
+    automat: "The machine says: {liste}. Say “number 1” to “number {n}” – or “again”",
+    automatLeer: "No suggestions right now – watch a few episodes first",
     diagnoseOk: "I don't see a problem: {details}",
     diagnose: "{befunde}",
     watchlistAn: "{titel} is on your watchlist",
@@ -733,6 +778,7 @@ const SYSTEM = [
   "- Player zu, schließen, beenden, aus = player_schliessen (nicht vollbild).",
   "- YouTube, Aniworld, S.to, Filmo, Google und alles unter \"Anbieter\" im Kontext sind Webseiten: anbieter (nie oeffnen, suchen oder navigieren). \"YouTube Startseite\" = anbieter startseite true. \"such auf YouTube nach X\" = anbieter suche X.",
   "- Was kommt neu, neue Folgen diese Woche = navigieren kalender.",
+  "- Schlag was vor, was soll ich schauen, Empfehlung, Vorschläge, Slotmaschine, Automat = empfehlungen (art nur wenn genannt). Danach: nochmal, reroll, was anderes, dreh nochmal = nochmal_drehen; Nummer/der zweite = auswahl.",
   "- \"Startseite\" ohne Anbieter = navigieren start (ELFIX). öffne/zeig Verlauf, Rückblick, Kalender, Watchlist, Mediathek = navigieren (keine Auskunft).",
   "- Verhörte Anbieter: jutjub, you tube, u tube = YouTube; es to, s punkt to = S.to; ani world, ani welt = Aniworld; gugel = Google.",
   "- frage nur bei echter Mehrdeutigkeit setzen (dann schritte []), sonst frage \"\".",
@@ -865,6 +911,7 @@ function erstellen(wege) {
     fassungSetzen = async () => ({ ok: false, grund: "nur-spieler" }),
     verlauf = () => [],
     empfehlungen = async () => [],
+    automat = null,
     diagnose = async () => ({ befunde: [], details: [] }),
     watchlistSetzen = async () => ({ ok: false }),
     navigieren = () => {},
@@ -1116,6 +1163,12 @@ function erstellen(wege) {
       }
       case "empfehlungen":
         return empfehlungenAusfuehren(schritt, s);
+      case "nochmal_drehen": {
+        if (typeof automat !== "function") return ergebnis(false, "kannNicht", s);
+        // Ohne vorherigen Automaten: dann eben die erste Runde.
+        const wunsch = automatWunsch && jetzt() - automatWunsch.zeit < GESPRAECH_MS ? automatWunsch : { aehnlichWie: "", art: "" };
+        return automatAusfuehren({ aehnlichWie: wunsch.aehnlichWie || "", art: wunsch.art || "" }, s);
+      }
       case "diagnose": {
         const roh = await diagnose().catch(() => null);
         const stand = roh && Array.isArray(roh.befunde) ? roh : diagnoseBewerten(roh || { art: lage.art }, s);
@@ -1124,7 +1177,10 @@ function erstellen(wege) {
       }
       case "navigieren":
         navigieren(schritt.ziel);
-        return ergebnis(true, "", s);
+        // Eine Bestaetigung, sonst wurde aus dem leeren Text "Das habe ich
+        // nicht verstanden" (gemeldet 15.12.2026: "oeffnet Watchlist, sagt
+        // aber danach das habe ich nicht verstanden").
+        return ergebnis(true, "navigiert", s, { ziel: (ANSICHT_NAME[s] || ANSICHT_NAME.de)[schritt.ziel] || schritt.ziel });
       case "anbieter": {
         const liste = anbieterListe() || [];
         const ziel = anbieterFinden(schritt.name, liste)?.anbieter
@@ -1259,7 +1315,23 @@ function erstellen(wege) {
     return ergebnis(true, "bildMax", s, { verfahren: up.verfahren || "?", aufloesung: aufloesung || "?" });
   }
 
+  // Der Vorschlags-Automat: drei Vorschlaege auf Walzen; "nochmal" dreht mit
+  // denselben Wuenschen neu.
+  let automatWunsch = null;
+  async function automatAusfuehren(wunsch, s) {
+    let ergebnisAutomat = null;
+    try { ergebnisAutomat = await automat(wunsch); } catch { ergebnisAutomat = null; }
+    const liste2 = (ergebnisAutomat?.walzen || []).filter((e) => e && e.titel && e.url && e.providerId);
+    automatWunsch = { ...wunsch, zeit: jetzt() };
+    if (!liste2.length) return ergebnis(true, "automatLeer", s, {}, { auskunft: true });
+    kiKandidaten = { liste: liste2, zeit: jetzt() };
+    return ergebnis(true, "automat", s, { liste: liste2.map((e, i) => `${i + 1} ${e.titel}`).join(", "), n: liste2.length }, { auskunft: true });
+  }
+
   async function empfehlungenAusfuehren(schritt, s) {
+    if (typeof automat === "function") {
+      return automatAusfuehren({ aehnlichWie: schritt.aehnlich_wie || "", art: schritt.art && schritt.art !== "egal" ? schritt.art : "" }, s);
+    }
     let liste2 = [];
     try {
       liste2 = await empfehlungen({ aehnlichWie: schritt.aehnlich_wie || "", art: schritt.art && schritt.art !== "egal" ? schritt.art : "" });
@@ -1368,9 +1440,18 @@ function erstellen(wege) {
     sammler = [];
     let frage = false;
     try {
+      let geoeffnet = false;
       for (const schritt of geordnet) {
         let r;
         const vorher = sammler.length;
+        // "oeffne Bleach und mach Vollbild": der zweite Schritt braucht den
+        // Player, der gerade erst startet (gemessen: "Gerade laeuft nichts").
+        if (geoeffnet && BRAUCHT_PLAYER.has(schritt.tool) && kontext.lage.art !== "spieler") {
+          for (let i = 0; i < 24 && kontext.lage.art !== "spieler"; i += 1) {
+            await new Promise((fertig) => setTimeout(fertig, 500));
+            kontext.lage = await lageLesen();
+          }
+        }
         try {
           r = await werkzeugAusfuehren(schritt, s, kontext);
         } catch (fehler) {
@@ -1383,6 +1464,7 @@ function erstellen(wege) {
         if (["folge", "oeffnen", "weiterschauen", "auswahl", "fassung", "hoster"].includes(schritt.tool)) {
           kontext.lage = await lageLesen();
         }
+        if (["oeffnen", "weiterschauen", "auswahl"].includes(schritt.tool) || (schritt.tool === "folge" && schritt.titel)) geoeffnet = true;
       }
     } finally {
       const gesammelt = sammler;
@@ -1534,8 +1616,17 @@ function erstellen(wege) {
 
       // Anbieter und Ansichten kennen die festen Regeln nicht ("oeffne
       // youtube" waere dort eine Titelsuche) - ohne KI gehen sie so.
-      const ohneKi = !regelnOffen && !kiFrage && (START_VERB.test(befehle.flach(satz)) || ANSICHT_VERB.test(befehle.flach(satz))
+      let ohneKi = !regelnOffen && !kiFrage && (START_VERB.test(befehle.flach(satz)) || ANSICHT_VERB.test(befehle.flach(satz))
         || anbieterFinden(satz, anbieterListe())) ? planAnbieterUndAnsicht([], satz) : [];
+      // Vorschlags-Automat ohne KI: "schlag mir was vor", danach "nochmal".
+      if (!ohneKi.length && !regelnOffen && typeof automat === "function") {
+        const flach = befehle.flach(satz);
+        if (automatWunsch && jetzt() - automatWunsch.zeit < GESPRAECH_MS && NOCHMAL.test(flach)) ohneKi = [{ tool: "nochmal_drehen" }];
+        else if (VORSCHLAG.test(flach)) {
+          const art = /\banime/.test(flach) ? "anime" : /\bserie/.test(flach) ? "serie" : /\bfilm/.test(flach) ? "film" : "egal";
+          ohneKi = [{ tool: "empfehlungen", art }];
+        }
+      }
       const ohneKiAusfuehren = async (weg) => {
         const r = await planAusfuehren({ schritte: ohneKi, antwort: "", frage: "", sprache: spracheErkennen(satz, s) }, satz, quelle);
         zustand("bereit");

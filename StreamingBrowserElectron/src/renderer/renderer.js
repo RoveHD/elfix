@@ -3253,6 +3253,9 @@ function assistentPhaseZeigen(phase, text = "") {
   pille.querySelector("span").textContent = anzeige;
   pille.hidden = false;
   if (phase === "antworten") assistentPhaseUhr = setTimeout(() => { pille.hidden = true; }, 6000);
+  // Kommt nach "Ich hoere" nichts mehr (kein Befehl, Erkennung verworfen),
+  // darf die Anzeige nicht stehen bleiben.
+  else assistentPhaseUhr = setTimeout(() => { pille.hidden = true; }, phase === "zuhoeren" ? 12000 : 30000);
 }
 
 async function assistentNavigieren(ziel) {
@@ -3748,7 +3751,10 @@ function sprachsucheEreignis(ereignis) {
       break;
     case "nichts":
       assistentPhaseZeigen("bereit");
-      showToast("Nichts verstanden");
+      // Still: ein Fehlalarm aus dem Filmton wurde zurueckgenommen - das
+      // Weckwort hoert weiter zu.
+      if (ereignis.still) sprachKnopfZeigen("wartet");
+      else showToast("Nichts verstanden");
       break;
     // Wo der Assistent gerade steht: Zuhoeren, Verstehen, Verarbeiten,
     // Ausfuehren, Antworten.
@@ -3760,6 +3766,9 @@ function sprachsucheEreignis(ereignis) {
       break;
     case "anbieter":
       assistentAnbieter(ereignis).catch(() => {});
+      break;
+    case "automat":
+      automatOeffnenMit(ereignis.ergebnis).catch(() => {});
       break;
     case "fehler":
       showToast(`Sprachsuche: ${ereignis.text || "nicht verfügbar"}`);
@@ -3774,6 +3783,7 @@ function sprachsucheEreignis(ereignis) {
 // Folge wie in der Folgenliste), ein Suchtreffer wie seine Trefferkarte.
 async function sprachZielOeffnen(ziel) {
   sprachAuswahlSchliessen();
+  if (automatModal?.open) automatModal.close();
   if (!ziel || typeof ziel !== "object") return;
   if (ziel.art === "favorit") {
     const favorite = favorites.find((eintrag) => eintrag.id === ziel.id || eintrag.oeffnenId === ziel.id)
@@ -3803,6 +3813,126 @@ async function sprachZielOeffnen(ziel) {
 // Knoepfe: "Nummer 2" sagen oder klicken, beides geht.
 function sprachAuswahlSchliessen() {
   document.querySelector("#sprachAuswahl")?.remove();
+}
+
+// --- Vorschlags-Automat ----------------------------------------------------------
+// Drei Walzen, die nacheinander auf je einem Vorschlag stehen bleiben. Die
+// Vorschlaege zieht der Hauptprozess (src/vorschlagsautomat.js); hier wird nur
+// gedreht und gezeigt. Gleicher Weg fuer Knopf und "Hey ELFIX".
+const automatModal = document.querySelector("#automatModal");
+let automatArt = "";
+let automatDreht = false;
+
+function automatAnimationAus() {
+  return (settings.appearance?.animationMode || (settings.appearance?.animations === false ? "off" : "full")) === "off"
+    || window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches === true;
+}
+
+function automatKarte(eintrag, nummer = 0) {
+  const karte = document.createElement(nummer ? "button" : "div");
+  karte.className = "automat-karte";
+  if (eintrag?.bild) karte.style.backgroundImage = `url("${String(eintrag.bild).replace(/["\\\n]/g, "")}")`;
+  if (nummer) {
+    karte.type = "button";
+    karte.classList.add("is-ziel");
+    const zahl = document.createElement("span");
+    zahl.className = "automat-nummer";
+    zahl.textContent = String(nummer);
+    karte.append(zahl);
+    karte.title = eintrag.grund ? `${eintrag.titel} – ${eintrag.grund}` : eintrag.titel;
+    karte.addEventListener("click", () => automatWaehlen(eintrag));
+  }
+  const titel = document.createElement("strong");
+  titel.textContent = String(eintrag?.titel || "");
+  karte.append(titel);
+  if (nummer && eintrag.grund) {
+    const grund = document.createElement("small");
+    grund.textContent = eintrag.grund;
+    karte.append(grund);
+  }
+  if (nummer && eintrag.anbieter) {
+    const anbieter = document.createElement("small");
+    anbieter.className = "automat-anbieter";
+    anbieter.textContent = eintrag.anbieter;
+    karte.append(anbieter);
+  }
+  return karte;
+}
+
+async function automatWaehlen(eintrag) {
+  if (!eintrag?.url || !eintrag.providerId) return;
+  automatModal?.close();
+  await openDiscoverItem({ title: eintrag.titel, url: eintrag.url, providerId: eintrag.providerId });
+}
+
+function automatZeigen(ergebnis) {
+  const walzen = document.querySelector("#automatWalzen");
+  if (!walzen || !ergebnis) return;
+  automatArt = ergebnis.art || "";
+  for (const knopf of document.querySelectorAll(".automat-art")) knopf.classList.toggle("is-active", knopf.dataset.art === automatArt);
+  const titel = document.querySelector("#automatTitel");
+  if (titel) titel.textContent = ergebnis.aehnlichWie ? `Ähnlich wie ${ergebnis.aehnlichWie}` : "Was schauen wir?";
+  if (ergebnis.leer) {
+    const leer = document.createElement("p");
+    leer.className = "automat-leer";
+    leer.textContent = "Gerade keine Vorschläge – schau erst ein paar Folgen, dann weiß der Automat mehr.";
+    walzen.replaceChildren(leer);
+    return;
+  }
+  // Die Zielbilder laden, waehrend die Walzen drehen - sonst landet eine
+  // Walze auf einer leeren Karte und das Bild erscheint erst danach.
+  for (const eintrag of ergebnis.walzen) if (eintrag?.bild) { const vorab = new Image(); vorab.src = eintrag.bild; }
+  const ohneAnimation = automatAnimationAus();
+  const hoehe = parseFloat(getComputedStyle(walzen).getPropertyValue("--walze-hoehe")) || 300;
+  const fertig = [];
+  walzen.replaceChildren(...ergebnis.walzen.map((eintrag, i) => {
+    const walze = document.createElement("div");
+    walze.className = "automat-walze";
+    const band = document.createElement("div");
+    band.className = "automat-band";
+    const fuellung = ohneAnimation ? [] : (ergebnis.fuellung?.[i] || []);
+    band.append(...fuellung.map((f) => automatKarte(f)), automatKarte(eintrag, i + 1));
+    walze.append(band);
+    if (fuellung.length) {
+      band.style.transform = "translateY(0)";
+      const dauer = (900 + i * 450) * (Number(getComputedStyle(document.documentElement).getPropertyValue("--animation-speed")) || 1);
+      fertig.push(new Promise((ok) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          band.style.transition = `transform ${dauer}ms cubic-bezier(0.15, 0.85, 0.25, 1.04)`;
+          band.style.transform = `translateY(-${fuellung.length * hoehe}px)`;
+        }));
+        band.addEventListener("transitionend", () => { walze.classList.add("is-gelandet"); ok(); }, { once: true });
+        setTimeout(ok, dauer + 400);
+      }));
+    }
+    return walze;
+  }));
+  automatDreht = true;
+  Promise.all(fertig).then(() => { automatDreht = false; });
+}
+
+async function automatOeffnenMit(ergebnis) {
+  if (!automatModal) return;
+  if (currentRoute?.startsWith("provider:")) await showHome();
+  if (settingsModal.open) { settingsModal.close(); await einstellungenZu; }
+  if (!automatModal.open) automatModal.showModal();
+  automatZeigen(ergebnis);
+}
+
+async function automatDrehenKnopf({ art = automatArt, neu = false } = {}) {
+  if (automatDreht) return;
+  automatDreht = true;
+  const ergebnis = await api.automatDrehen?.({ art, neu }).catch(() => null);
+  automatDreht = false;
+  if (ergebnis) await automatOeffnenMit(ergebnis);
+}
+
+document.querySelector("#automatOeffnen")?.addEventListener("click", () => { automatDrehenKnopf({ art: "" }).catch(() => {}); });
+document.querySelector("#automatDrehen")?.addEventListener("click", () => { automatDrehenKnopf().catch(() => {}); });
+document.querySelector("#automatClose")?.addEventListener("click", () => automatModal?.close());
+automatModal?.addEventListener("click", (ereignis) => { if (ereignis.target === automatModal) automatModal.close(); });
+for (const knopf of document.querySelectorAll(".automat-art")) {
+  knopf.addEventListener("click", () => { automatDrehenKnopf({ art: knopf.dataset.art || "", neu: true }).catch(() => {}); });
 }
 
 async function sprachAuswahlZeigen(ereignis) {

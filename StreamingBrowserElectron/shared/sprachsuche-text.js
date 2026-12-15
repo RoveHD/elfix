@@ -63,12 +63,19 @@
   const L_FIX_ANREDE = new RegExp(`(?:^|\\s)${ANREDE}\\s+(?:\\S{1,4}\\s+)?l\\s*fix(?=\\s|$)`, "u");
   const HOCH = /(?:^|\s)(?:\S+\s+){0,3}(?:elf|l|el)\s*(?:fix|vix|fiks|fisch)(?=\s|$)|(?:^|\s)(?:hey|he|hi|ey|herr|hallo|okay|ok|hier|die)\s+(?:\S{1,4}\s+)?fix(?=\s|$)/u;
 
+  // Mitten im Satz: so schreibt Vosk "Hey Elfix" mit einer echten Stimme am
+  // haeufigsten (15 von 24, Corsair-Headset, 15.12.2026). Laeuft ein Film,
+  // haengt Vosk dessen Dialog davor ("... und dann hell fix mach leiser") -
+  // nur am Satzanfang gesucht, blieb "Hey ELFIX" dann stumm. "elf fix" bleibt
+  // vorn ("um elf fix fertig").
+  const HELL_FIX = /(?:^|\s)(?:hell|helf|hel)\s*fix(?:e|es)?(?=\s|$)/u;
+
   function weckTreffer(satz, empfindlichkeit = "normal") {
     if (empfindlichkeit === "niedrig") {
       return MIT_ANREDE.exec(satz) || AM_ANFANG.exec(satz) || L_FIX_ANREDE.exec(satz) || EIN_FIX.exec(satz) || ILL_FIX.exec(satz) || FUELL_FIX.exec(satz);
     }
     const normalTreffer = MIT_ANREDE.exec(satz) || AM_ANFANG.exec(satz) || L_FIX.exec(satz) || NUR_FIX.exec(satz)
-      || EIN_FIX.exec(satz) || ILL_FIX.exec(satz) || FUELL_FIX.exec(satz);
+      || EIN_FIX.exec(satz) || ILL_FIX.exec(satz) || FUELL_FIX.exec(satz) || HELL_FIX.exec(satz);
     if (normalTreffer || empfindlichkeit !== "hoch") return normalTreffer;
     return HOCH.exec(satz);
   }
@@ -84,7 +91,9 @@
     // roh: das Gesagte nach dem Weckwort, unbereinigt - daraus liest der
     // Sprachassistent Befehle ("spiel weiter" ist kein Titel "weiter").
     const roh = satz.slice(treffer.index + treffer[0].length).trim();
-    return { erkannt: true, rest: bereinigen(roh), roh };
+    // Ab welchem Wort das Weckwort steht (fuer den Tonausschnitt).
+    const davor = satz.slice(0, treffer.index).trim();
+    return { erkannt: true, rest: bereinigen(roh), roh, wort: davor ? davor.split(" ").length : 0 };
   }
 
   // Was vor dem Titel steht, wenn man mit einer App spricht.
@@ -122,7 +131,9 @@
     const name = /^(?:el[fvp]h?\w*|helf\w*|alf\w*|\w*f[il][ixk]+s?\w*|\w*ph[ie][xk]\w*|\w*fiks?|felix)[,.!?:;']*$/i;
     let bis = -1;
     for (let i = 0; i < Math.min(4, worte.length); i += 1) {
-      if (name.test(worte[i].replace(/'s$/i, ""))) bis = i;
+      const wort = worte[i].replace(/'s$/i, "");
+      // istWeckName kennt auch "Elfex", "Elfek" (gemessen 15.12.2026).
+      if (name.test(wort) || istWeckName(wort)) bis = i;
     }
     if (bis < 0) return satz;
     return worte.slice(bis + 1).join(" ").replace(/^[\s,.!?:;-]+/, "").trim();
@@ -139,8 +150,90 @@
 
   /** Koennte das ein verhoertes "Hey Elfix" sein? (Vosk-Text, normalisiert) */
   function weckwortBeinahe(text) {
+    return weckwortBeinaheStelle(text) >= 0;
+  }
+
+  // Mitten im Satz nur, wenn danach etwas nach "fix" klingt ("hell sechs",
+  // "elf hoechst", "w x"): sonst waere jedes "hey" im Filmdialog ein Fall
+  // fuer die genaue Erkennung.
+  const NACH_FIX = /^(?:fix\w*|f\w*x\w*|\w*fix|sechs|x|ex|höchst|hoechst|füchse|fuechse|fixer|ficks|vix)$/u;
+
+  // Klang statt Schreibweise (Koelner Phonetik, wie shared/titelklang.js -
+  // dort in der Oberflaeche, hier im Erkennungsfenster, deshalb eine eigene
+  // kleine Fassung). Mit Filmdialog davor schrieb Vosk "Hey Elfix" als "elf
+  // willst", "hill willst", "levels", "elvis" (gemessen 15.12.2026); die
+  // genaue Erkennung hoerte in denselben Stellen "Hey Elfix", "Hellfix",
+  // "Herr Ilfix". Alles, was so klingt, darf sie pruefen.
+  function koelner(wort) {
+    const s = String(wort || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z]/g, "");
+    let code = "";
+    for (let i = 0; i < s.length; i += 1) {
+      const c = s[i];
+      const vor = s[i - 1] || "";
+      const nach = s[i + 1] || "";
+      let z = "";
+      if ("aeijouy".includes(c)) z = "0";
+      else if (c === "h") z = "";
+      else if (c === "b") z = "1";
+      else if (c === "p") z = nach === "h" ? "3" : "1";
+      else if (c === "d" || c === "t") z = nach && "csz".includes(nach) ? "8" : "2";
+      else if ("fvw".includes(c)) z = "3";
+      else if ("gkq".includes(c)) z = "4";
+      else if (c === "c") z = (i === 0 ? "ahkloqrux" : "ahkoqux").includes(nach) && nach && !(i > 0 && "sz".includes(vor)) ? "4" : "8";
+      else if (c === "x") z = vor && "ckq".includes(vor) ? "8" : "48";
+      else if (c === "l") z = "5";
+      else if (c === "m" || c === "n") z = "6";
+      else if (c === "r") z = "7";
+      else if (c === "s" || c === "z") z = "8";
+      code += z;
+    }
+    let ohne = "";
+    for (const z of code) if (z !== ohne[ohne.length - 1]) ohne += z;
+    return ohne ? ohne[0] + ohne.slice(1).replace(/0/g, "") : "";
+  }
+  function abstand(a, b) {
+    const zeile = Array.from({ length: b.length + 1 }, (_, j) => j);
+    for (let i = 1; i <= a.length; i += 1) {
+      let links = i;
+      let diagonal = i - 1;
+      for (let j = 1; j <= b.length; j += 1) {
+        const oben = zeile[j];
+        const neu = Math.min(oben + 1, links + 1, diagonal + (a[i - 1] === b[j - 1] ? 0 : 1));
+        diagonal = oben;
+        zeile[j] = neu;
+        links = neu;
+      }
+    }
+    return zeile[b.length];
+  }
+  const KLANG_ZIEL = ["05348", "5348"];
+  function klingtWieName(gruppe) {
+    if (!/[fvw]|ph/.test(gruppe)) return false;
+    const code = koelner(gruppe.replace(/ /g, ""));
+    if (code.length < 4 || code.length > 7) return false;
+    return KLANG_ZIEL.some((ziel) => abstand(code, ziel) <= (code.length >= 5 ? 2 : 1));
+  }
+
+  /**
+   * Wo ein verhoertes "Hey Elfix" beginnen koennte: Wortnummer oder -1.
+   * Vorn wie bisher (kurzer Satz, Anfangswort); weiter hinten nur ein
+   * Anfangswort, auf das binnen zwei Woertern etwas wie "fix" folgt.
+   */
+  function weckwortBeinaheStelle(text) {
     const satz = normal(text);
-    return Boolean(satz) && satz.split(" ").length <= 12 && BEINAHE.test(satz);
+    if (!satz) return -1;
+    const worte = satz.split(" ");
+    if (worte.length <= 12 && BEINAHE.test(satz)) return 0;
+    for (let i = 1; i < worte.length - 1; i += 1) {
+      if (!BEINAHE.test(worte[i])) continue;
+      if (worte.slice(i + 1, i + 3).some((wort) => NACH_FIX.test(wort))) return i;
+    }
+    // Klang: ein oder zwei Woerter, die wie "Elfix" klingen. Begonnen wird
+    // ein Wort davor (dort stand meist das "Hey").
+    for (let i = 0; i < worte.length; i += 1) {
+      if (klingtWieName(worte[i]) || (i + 1 < worte.length && klingtWieName(`${worte[i]} ${worte[i + 1]}`))) return Math.max(0, i - 1);
+    }
+    return -1;
   }
 
   /** Ist dieses Wort der Name, so wie die genaue Erkennung ihn schreibt? */
@@ -156,5 +249,5 @@
     return String(text || "").split(/[\s,.!?;:]+/).filter(Boolean).slice(0, 3).some(istWeckName);
   }
 
-  return { weckwort, bereinigen, normal, weckwortAbtrennen, weckwortBeinahe, weckwortGenau, istWeckName };
+  return { weckwort, bereinigen, normal, weckwortAbtrennen, weckwortBeinahe, weckwortBeinaheStelle, weckwortGenau, istWeckName, koelner };
 }));

@@ -7064,6 +7064,82 @@ input[type="color"] {
   .review-bar { grid-template-columns: minmax(70px, 110px) 1fr auto; }
 }
 
+/* --- Vorschlags-Automat: drei Walzen, nacheinander anhaltend ------------------ */
+.automat-modal {
+  width: min(980px, calc(100vw - 32px));
+  margin: auto;
+  padding: 0;
+  border: 0;
+  color: var(--text);
+  background: transparent;
+  overflow: visible;
+}
+.automat-modal::backdrop { background: rgba(4, 7, 12, 0.74); backdrop-filter: blur(6px); }
+.automat-shell {
+  position: relative;
+  display: grid;
+  gap: 14px;
+  padding: 22px;
+  border-radius: calc(var(--radius) + 4px);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background:
+    radial-gradient(circle at 12% -20%, rgba(var(--accent-rgb), 0.28), transparent 22rem),
+    linear-gradient(160deg, color-mix(in srgb, var(--bg-settings), var(--text) 6%), var(--bg-settings));
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.58);
+  animation: confirm-pop-in calc(170ms * var(--animation-speed)) ease both;
+}
+.automat-shell .eyebrow { margin: 0; }
+.automat-shell h2 { margin: 0; font-size: 23px; font-weight: 900; letter-spacing: -0.01em; }
+.automat-arten { display: flex; gap: 8px; flex-wrap: wrap; }
+.automat-art {
+  padding: 6px 14px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05); color: var(--text); font-weight: 700; font-size: 13px;
+}
+.automat-art.is-active { background: rgba(var(--accent-rgb), 0.85); border-color: transparent; }
+.automat-walzen {
+  --walze-hoehe: 300px;
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px;
+  padding: 14px; border-radius: var(--radius);
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.45), rgba(0, 0, 0, 0.25));
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06), inset 0 12px 30px rgba(0, 0, 0, 0.5);
+}
+.automat-walze {
+  position: relative; height: var(--walze-hoehe); overflow: hidden; border-radius: calc(var(--radius) - 2px);
+  background: color-mix(in srgb, var(--bg-settings), black 45%);
+}
+.automat-walze::before, .automat-walze::after {
+  content: ""; position: absolute; left: 0; right: 0; height: 26px; z-index: 2; pointer-events: none;
+}
+.automat-walze::before { top: 0; background: linear-gradient(180deg, rgba(0, 0, 0, 0.7), transparent); }
+.automat-walze::after { bottom: 0; background: linear-gradient(0deg, rgba(0, 0, 0, 0.7), transparent); }
+.automat-band { display: flex; flex-direction: column; will-change: transform; }
+.automat-karte {
+  position: relative; flex: 0 0 var(--walze-hoehe); height: var(--walze-hoehe);
+  display: flex; flex-direction: column; justify-content: flex-end; gap: 4px; padding: 14px;
+  border: 0; text-align: left; color: #fff; cursor: pointer;
+  background: color-mix(in srgb, var(--bg-settings), black 25%) center / cover no-repeat;
+}
+.automat-karte::before {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0) 30%, rgba(0, 0, 0, 0.88));
+}
+.automat-karte > * { position: relative; }
+.automat-karte strong { font-size: 17px; font-weight: 900; line-height: 1.15; }
+.automat-karte small { color: rgba(255, 255, 255, 0.78); font-size: 12px; line-height: 1.3; }
+.automat-karte .automat-anbieter { color: rgba(255, 255, 255, 0.55); }
+.automat-nummer {
+  position: absolute; top: 10px; left: 10px; width: 30px; height: 30px; border-radius: 50%;
+  display: grid; place-items: center; font-weight: 900; background: rgba(var(--accent-rgb), 0.92);
+}
+.automat-karte.is-ziel:hover, .automat-karte.is-ziel:focus-visible { outline: 3px solid rgba(var(--accent-rgb), 0.9); outline-offset: -3px; }
+.automat-walze.is-gelandet { animation: automat-landen calc(260ms * var(--animation-speed)) ease-out; }
+@keyframes automat-landen { 0% { transform: translateY(0); } 40% { transform: translateY(6px); } 100% { transform: translateY(0); } }
+.automat-hinweis { margin: 0; color: var(--muted); font-size: 13px; }
+.automat-fuss { display: flex; justify-content: center; }
+.automat-hebel { min-width: 220px; font-size: 16px; }
+.automat-leer { grid-column: 1 / -1; text-align: center; color: var(--muted); padding: 40px 0; }
+@media (max-width: 760px) { .automat-walzen { grid-template-columns: 1fr; --walze-hoehe: 180px; } }
+
 /* --- ELFIX Wrapped -------------------------------------------------------- */
 /* Eine eigene Buehne, keine Seite: Vollbild, eine Aussage je Bild, grosse
    Typografie. Die Farben kommen aus dem Theme - der Rueckblick soll nach ELFIX
@@ -9750,3 +9826,4 @@ button:focus-visible,
   gap: 8px;
   align-self: flex-start;
 }
+

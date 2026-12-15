@@ -171,6 +171,7 @@
             <section class="home-row recommended-row is-hidden" id="personalHomeRow">
               <div class="row-head">
                 <div class="row-title">Empfohlen für dich</div>
+                <button class="text-action" id="automatOeffnen" title="Drei Vorschläge auf einmal – und nochmal drehen">🎰 Vorschlags-Automat</button>
                 <button class="text-action" id="refreshPersonal">Neu berechnen</button>
               </div>
               <div class="favorite-rail recommendation-rail personal-rail" id="homePersonal"></div>
@@ -1700,6 +1701,25 @@
        nicht fuer die Statistik, gehoert in keine Watchparty und soll den
        Verlauf nicht anfassen. Der Rahmen wird beim Schliessen ausgeraeumt,
        damit der Ton wirklich aufhoert. -->
+  <dialog class="automat-modal" id="automatModal" aria-label="Vorschlags-Automat">
+    <div class="automat-shell">
+      <p class="eyebrow">Vorschlags-Automat</p>
+      <h2 id="automatTitel">Was schauen wir?</h2>
+      <div class="automat-arten" role="group" aria-label="Was soll es sein?">
+        <button type="button" class="automat-art is-active" data-art="">Für dich</button>
+        <button type="button" class="automat-art" data-art="anime">Anime</button>
+        <button type="button" class="automat-art" data-art="serie">Serien</button>
+        <button type="button" class="automat-art" data-art="film">Filme</button>
+      </div>
+      <div class="automat-walzen" id="automatWalzen"></div>
+      <p class="automat-hinweis" id="automatHinweis">Klick einen Vorschlag an – oder sag „Hey ELFIX, Nummer 2“ bzw. „nochmal“.</p>
+      <div class="automat-fuss">
+        <button type="button" class="primary-action automat-hebel" id="automatDrehen">🎰 Nochmal drehen</button>
+      </div>
+      <button type="button" class="modal-close" id="automatClose" title="Schließen" aria-label="Schließen">×</button>
+    </div>
+  </dialog>
+
   <dialog class="trailer-modal" id="trailerModal" aria-label="Trailer">
     <div class="trailer-shell">
       <p class="eyebrow" id="trailerEyebrow">Trailer</p>

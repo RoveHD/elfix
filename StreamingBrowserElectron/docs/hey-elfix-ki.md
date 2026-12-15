@@ -123,3 +123,30 @@ Gemessen mit dem echten Modell (Qwen 3.5 4B) über die ganze Kette `verarbeiten(
 - Thorsten spricht nur Deutsch; andere Sprachen und jeder Fehler gehen an die
   Windows-Stimme. `de_DE-kerstin-medium` läuft mit diesem Piper nicht („aɪ" is not a
   single codepoint).
+
+## Weckwort bei laufendem Film, Vorschlags-Automat (15.12.2026, nach 2.1.25)
+
+Gemeldet: „reagiert so selten“, „hängt bei ‚Ich höre …‘“. Nachgestellt mit den echten
+Headset-Aufnahmen (29) und je einem gesprochenen Filmsatz ohne Pause davor:
+
+| | vorher | nachher |
+|---|---|---|
+| Weckwort erkannt (Film + Stimme) | 2/29 | 18/29 (9 direkt, 9 über die Zweitprüfung) |
+| Fehlauslösung (nur Film, 14 Sätze) | 0/14 | 0/14 |
+| ohne Film | 24/24 | 24/24 |
+
+- „hell fix“ (die häufigste Form mit echter Stimme) zählt auch mitten im Satz; Vosk hängt
+  Filmdialog davor. „elf fix“ bleibt vorn („um elf fix fertig“).
+- Zweitprüfung auch mitten im Satz und über den Klang (Kölner Phonetik, Abstand ≤ 2 zu
+  „elfix“): „elf willst“, „levels“, „elvis“. Der Ton wird ab dem Weckwort ausgeschnitten.
+- Kein Endergebnis ohne Sprechpause: steht das Weckwort im Teilergebnis, wird nach 1,2 s
+  ohne Änderung (spätestens 8 s) `retrieveFinalResult()` gerufen – auch für den Befehl.
+- „Ich höre …“ erst beim bestätigten Weckwort; ein Verdacht senkt nur den Film ab und lädt
+  vor. Fällt das Weckwort im Endergebnis weg, wird still zurückgenommen (Anzeige, Absenkung).
+- Die genaue Erkennung bleibt geladen, solange das Weckwort zuhört (Neustart 7–8 s), und
+  wird 30 s nach dem Start vorgeladen. Abgelehnte Zweitprüfungen stehen im Protokoll.
+- Vollbild: die Anzeige liegt in einem durchsichtigen Fenster über Player/Anbieterseite.
+- Vorschlags-Automat (`src/vorschlagsautomat.js`): drei Walzen aus persönlichen
+  Empfehlungen und „Das schauen andere“ der zuletzt geschauten Titel; „nochmal“ ohne
+  Wiederholung. Echtes Modell: 8/8 Vorschlagssätze, Gespräch (vorschlagen, nochmal,
+  Nummer 2) 7/7.

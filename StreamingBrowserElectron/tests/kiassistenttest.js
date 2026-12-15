@@ -16,7 +16,7 @@ const ANBIETER = [{ id: "a1", name: "Aniworld", url: "https://aniworld.to/" }, {
   { id: "a4", name: "Youtube", url: "https://Youtube.com" }, { id: "a5", name: "Google", url: "https://Google.com" }];
 
 function buehne({ laeuft = null, lage = null, watchlist = [], treffer = {}, plaene = [], kiAn = true, verlauf = [], llmFehler = null,
-  empfehlungen = [], diagnose = { befunde: [], details: [] }, bibliothek = [] } = {}) {
+  empfehlungen = [], diagnose = { befunde: [], details: [] }, bibliothek = [], automatWeg = undefined } = {}) {
   const log = { gesteuert: [], geoeffnet: [], gesucht: [], gezeigt: [], antworten: [], llm: [], spieler: [], fassung: [],
     watchlist: [], zustand: [], navigiert: [], einstellung: [], upscaling: [], vorlieben: [] };
   let uhr = Date.parse("2026-12-15T20:00:00Z");
@@ -50,6 +50,7 @@ function buehne({ laeuft = null, lage = null, watchlist = [], treffer = {}, plae
     watchlistSetzen: async (w) => { log.watchlist.push(w); return { ok: true, titel: w.titel }; },
     navigieren: (ziel) => log.navigiert.push(ziel),
     anbieter: () => ANBIETER,
+    automat: automatWeg,
     anbieterOeffnen: async (z) => { (log.anbieter = log.anbieter || []).push(z); return { ok: true }; },
     einstellungSetzen: async (name, an) => { log.einstellung.push({ name, an }); return { ok: true, name }; },
     upscalingEinstellen: async (w) => { log.upscaling.push(w); return { ok: true, verfahren: w.verfahren }; },
@@ -348,6 +349,37 @@ const plan = (schritte, antwort = "", mehr = {}) => ({ sprache: "de", schritte, 
   pruefe("Plaudern ueber YouTube oeffnet nichts", !wasIst.log.anbieter && letzte(wasIst.log.antworten)?.art === "gespraech");
   pruefe("Englische Titel machen keinen englischen Satz", ki.spracheErkennen("worum geht es in one piece", "de") === "de"
     && ki.spracheErkennen("lohnt sich attack on titan", "de") === "de" && ki.spracheErkennen("tell me a joke", "de") === "en");
+
+  // --- Navigation: Bestaetigung und Beleg (gemeldet 15.12.2026) ------------------------------
+  const nav = buehne({ plaene: [plan([{ tool: "navigieren", ziel: "watchlist" }])] });
+  await sag(nav, "geh mal auf watchlist");
+  pruefe("Navigation bestaetigt statt 'nicht verstanden'", nav.log.navigiert[0] === "watchlist"
+    && /Watchlist/.test(letzte(nav.log.antworten)?.text || "") && !/nicht verstanden/.test(letzte(nav.log.antworten)?.text || ""),
+  JSON.stringify(letzte(nav.log.antworten)));
+  const unsinn = buehne({ plaene: [plan([{ tool: "navigieren", ziel: "start" }])] });
+  await sag(unsinn, "öf");
+  pruefe("Ohne Beleg im Satz keine Ansicht (\"öf\" ist nicht die Startseite)", !unsinn.log.navigiert.length);
+  pruefe("Zwei-Wort-Fetzen bleiben in der eingestellten Sprache", /verstanden/.test(letzte(unsinn.log.antworten)?.text || ""), JSON.stringify(letzte(unsinn.log.antworten)));
+
+  // --- Vorschlags-Automat ---------------------------------------------------------------------
+  const gedreht = [];
+  const automatWeg = async (wunsch) => {
+    gedreht.push(wunsch);
+    const runde = gedreht.length;
+    return { walzen: [1, 2, 3].map((n) => ({ titel: `Titel ${runde}.${n}`, url: `https://aniworld.to/anime/stream/t${runde}${n}`, providerId: "a1" })) };
+  };
+  const auto = buehne({ automatWeg, plaene: [plan([{ tool: "empfehlungen", art: "anime" }]), plan([{ tool: "nochmal_drehen" }]), plan([{ tool: "auswahl", nummer: 2 }])] });
+  await sag(auto, "schlag mir einen anime vor");
+  pruefe("Vorschlaege drehen den Automaten mit der Art", gedreht[0]?.art === "anime" && /Titel 1\.1/.test(letzte(auto.log.antworten)?.text || ""), JSON.stringify(letzte(auto.log.antworten)));
+  await sag(auto, "nochmal");
+  pruefe("'nochmal' dreht mit denselben Wuenschen neu", gedreht.length === 2 && gedreht[1].art === "anime");
+  await sag(auto, "nummer zwei");
+  pruefe("'Nummer zwei' oeffnet den zweiten der neuen Runde", auto.log.geoeffnet.at(-1)?.titel === "Titel 2.2", JSON.stringify(auto.log.geoeffnet));
+  const autoOhneKi = buehne({ automatWeg, kiAn: false });
+  gedreht.length = 0;
+  await sag(autoOhneKi, "schlag mir was vor");
+  await sag(autoOhneKi, "nochmal");
+  pruefe("Ohne KI: vorschlagen und nochmal", gedreht.length === 2);
 
   const ok = pruefungen.filter(Boolean).length;
   console.log(`\n${ok}/${pruefungen.length} bestanden`);

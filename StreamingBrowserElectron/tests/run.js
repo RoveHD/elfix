@@ -104,7 +104,7 @@ OHNE_RELAY.push("sprachsuchetexttest");
 OHNE_RELAY.push("sprachsucheseitetest");
 OHNE_RELAY.push("sprachbefehletest");
 OHNE_RELAY.push("sprachassistenttest");
-OHNE_RELAY.push("kiassistenttest", "kilaufzeittest", "titelklangtest", "kistimmetest");
+OHNE_RELAY.push("kiassistenttest", "kilaufzeittest", "titelklangtest", "kistimmetest", "vorschlagsautomattest");
 OHNE_RELAY.push("fremdtiteltest");
 OHNE_RELAY.push("vorschlagtest");
 OHNE_RELAY.push("raumdublettentest");

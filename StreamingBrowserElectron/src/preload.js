@@ -37,6 +37,7 @@ contextBridge.exposeInMainWorld("streamingBrowser", {
   loadCalendar: (refresh = false) => ipcRenderer.invoke("calendar:load", refresh),
   getRecommendations: (options = {}) => ipcRenderer.invoke("discover:recommendations", options),
   getPersonalRecommendations: (options = {}) => ipcRenderer.invoke("discover:personal", options),
+  automatDrehen: (wunsch = {}) => ipcRenderer.invoke("automat:drehen", wunsch),
   onPersonalUpdated: (callback) => ipcRenderer.on("discover:personal-updated", () => callback()),
   getPersonalPage: (options = {}) => ipcRenderer.invoke("discover:personal-page", options),
   getRoomQueue: (room, mode) => ipcRenderer.invoke("watchparty:queue", room, mode),

@@ -56,6 +56,8 @@ function erstellen({ BrowserWindow, session, ipcMain, modell: modellQuelle, meld
     if (typeof ereignis.zustand === "string") sauber.zustand = ereignis.zustand;
     if (typeof ereignis.quelle === "string") sauber.quelle = ereignis.quelle;
     if (typeof ereignis.unterbrochen === "boolean") sauber.unterbrochen = ereignis.unterbrochen;
+    if (ereignis.still === true) sauber.still = true;
+    if (ereignis.vorlaeufig === true) sauber.vorlaeufig = true;
     // Die Aufnahme eines Befehls (genaue Erkennung): nur Base64, hoechstens
     // ~12 s bei 16 kHz.
     if (typeof ereignis.audio === "string" && ereignis.audio.length <= 600000 && /^[A-Za-z0-9+/=]+$/.test(ereignis.audio)) {

@@ -771,6 +771,16 @@ function startlastBeginnen() {
   // eingeschaltet ist. Das Modell ist dann schon da; geladen wurde es beim
   // Einschalten.
   if (settings.sprachsuche?.weckwort === true) sprachsucheHolen().starten("weckwort").catch(() => {});
+  asrVorladenPlanen();
+}
+
+// Die genaue Erkennung 30 s nach dem Start vorladen (7-8 s auf der zweiten
+// Karte), damit das erste "Hey ELFIX" nicht darauf wartet. Nur wenn das
+// Weckwort zuhoert - sonst laedt sie wie bisher erst beim ersten Befehl.
+function asrVorladenPlanen() {
+  setTimeout(() => {
+    if (settings.sprachsuche?.weckwort === true && asrBereit()) kiAsrHolen().vorwaermen();
+  }, 30000).unref?.();
 }
 
 app.on("before-quit", () => {
@@ -865,6 +875,8 @@ function createMainWindow() {
     setTimeout(ablageHinweiseZeigen, 1500).unref?.();
   });
   mainWindow.on("resize", () => applyBrowserBounds());
+  // Aus dem Vollbild: die Anzeige gehoert wieder der Oberflaeche.
+  mainWindow.on("leave-full-screen", () => { if (assistentOverlay && !assistentOverlay.isDestroyed()) assistentOverlay.hide(); });
   mainWindow.on("minimize", () => {
     spielerBeimMinimieren().catch(() => {});
   });
@@ -8243,6 +8255,59 @@ function sprachsucheHolen() {
 
 function sprachsucheAnOberflaeche(ereignis) {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("sprachsuche:ereignis", ereignis);
+  if (ereignis?.typ === "phase") assistentOverlayZeigen(ereignis.phase, ereignis.phase === "antworten" ? ereignis.text : ASSISTENT_PHASEN[ereignis.phase]);
+  else if (ereignis?.typ === "antwort") assistentOverlayZeigen("antworten", ereignis.text);
+}
+
+// "Hey ELFIX" im Vollbild: Player und Anbieterseite liegen dann ueber der
+// Oberflaeche und verdecken deren Anzeige (gemeldet 15.12.2026). Ein kleines,
+// durchsichtiges Fenster ganz oben zeigt sie - nur im Vollbild, ohne Fokus,
+// Klicks gehen hindurch.
+let assistentOverlay = null;
+let assistentOverlayUhr = null;
+const OVERLAY_SEITE = "data:text/html;charset=utf-8," + encodeURIComponent(`<!doctype html><html><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<style>html,body{margin:0;background:transparent;overflow:hidden;font:600 15px/1.2 "Segoe UI",system-ui,sans-serif}
+#p{position:absolute;left:50%;top:6px;transform:translateX(-50%);display:flex;align-items:center;gap:10px;max-width:calc(100vw - 24px);
+padding:10px 18px;border-radius:999px;background:rgba(10,14,22,.9);color:#fff;border:1px solid rgba(255,255,255,.14);
+box-shadow:0 10px 30px rgba(0,0,0,.45);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#p i{width:10px;height:10px;border-radius:50%;background:#e5484d;flex:none;animation:a 1.1s ease-in-out infinite}
+#p[data-phase=antworten] i{background:#3d92ff;animation:none}#p span{overflow:hidden;text-overflow:ellipsis}
+@keyframes a{50%{opacity:.35}}</style></head><body><div id="p"><i></i><span></span></div>
+<script>function setze(phase,text){const p=document.getElementById("p");p.dataset.phase=phase;p.querySelector("span").textContent=text;}</script></body></html>`);
+
+function assistentImVollbild() {
+  return Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && mainWindow.isFullScreen());
+}
+
+function assistentOverlayZeigen(phase, text) {
+  clearTimeout(assistentOverlayUhr);
+  const anzeige = String(text || "").slice(0, 160);
+  if (phase === "bereit" || !anzeige || !assistentImVollbild()) {
+    if (assistentOverlay && !assistentOverlay.isDestroyed()) assistentOverlay.hide();
+    return;
+  }
+  if (!assistentOverlay || assistentOverlay.isDestroyed()) {
+    assistentOverlay = new BrowserWindow({
+      width: 560, height: 64, show: false, frame: false, transparent: true, resizable: false, movable: false,
+      focusable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false, title: "ELFIX · Hey ELFIX",
+      webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: true }
+    });
+    assistentOverlay.setAlwaysOnTop(true, "screen-saver");
+    assistentOverlay.setIgnoreMouseEvents(true);
+    assistentOverlay.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    assistentOverlay.webContents.on("will-navigate", (ereignis) => ereignis.preventDefault());
+    assistentOverlay.loadURL(OVERLAY_SEITE).catch(() => {});
+  }
+  const { screen } = require("electron");
+  const bereich = screen.getDisplayMatching(mainWindow.getBounds()).bounds;
+  assistentOverlay.setBounds({ x: Math.round(bereich.x + (bereich.width - 560) / 2), y: bereich.y + 18, width: 560, height: 64 });
+  const setzen = () => assistentOverlay?.webContents.executeJavaScript(`setze(${JSON.stringify(phase)}, ${JSON.stringify(anzeige)})`, true).catch(() => {});
+  if (assistentOverlay.webContents.isLoading()) assistentOverlay.webContents.once("did-finish-load", setzen); else setzen();
+  if (!assistentOverlay.isVisible()) assistentOverlay.showInactive();
+  assistentOverlayUhr = setTimeout(() => { if (assistentOverlay && !assistentOverlay.isDestroyed()) assistentOverlay.hide(); },
+    phase === "antworten" ? 6000 : phase === "zuhoeren" ? 12000 : 30000);
+  assistentOverlayUhr.unref?.();
 }
 
 function sprachsucheMelden(ereignis) {
@@ -8253,6 +8318,9 @@ function sprachsucheMelden(ereignis) {
     if (asrBereit()) kiAsrHolen().vorwaermen();
     if (natuerlicheStimmeAktiv()) kiStimmeHolen().vorwaermen({ tempo: settings.assistent?.tempo || 1.1 });
     assistentDuckSetzen(true);
+    // Ein Verdacht aus dem Teilergebnis zeigt nichts an - erst das bestaetigte
+    // Weckwort sagt "Ich hoere".
+    if (ereignis.vorlaeufig) return;
     sprachsucheAnOberflaeche({ typ: "phase", phase: "zuhoeren", text: "" });
   }
   if (ereignis.typ === "gesprochen") {
@@ -8260,7 +8328,10 @@ function sprachsucheMelden(ereignis) {
     assistentDuckSetzen(false);
     return;
   }
-  if (ereignis.typ === "nichts") assistentDuckSetzen(false);
+  if (ereignis.typ === "nichts") {
+    assistentDuckSetzen(false);
+    sprachsucheAnOberflaeche({ typ: "phase", phase: "bereit", text: "" });
+  }
   if (ereignis.typ === "weckpruefung") {
     weckwortZweitpruefen(ereignis).catch(() => {});
     return;
@@ -8276,6 +8347,13 @@ function sprachsucheMelden(ereignis) {
   }
   if (ereignis.typ === "anfrage") {
     befehlGenauErkennen(ereignis).then((genau) => {
+      // Nur "Hey Elfix", kein Befehl: weiter auf den Befehl hoeren.
+      if (genau.nurWeckwort) {
+        console.log(`[ELFIX ERKENNUNG] nur das Weckwort ("${ereignis.roh || ""}") - warte auf den Befehl`);
+        sprachsuche?.geweckt();
+        sprachsucheAnOberflaeche({ typ: "phase", phase: "zuhoeren", text: "" });
+        return undefined;
+      }
       const { audio: _aufnahme, ...ohneAufnahme } = genau;
       // Die Oberflaeche zeigt das Gesagte; was daraus wird, entscheidet der Assistent.
       sprachsucheAnOberflaeche({ typ: "gesagt", text: ohneAufnahme.roh || ohneAufnahme.text || "" });
@@ -8314,8 +8392,8 @@ function sprachsucheWeckwortAnwenden(vorher, alteSprache = sprachsucheSprache())
     return;
   }
   if (jetzt === vorher) return;
-  if (jetzt) sprachsucheHolen().starten("weckwort").catch(() => {});
-  else sprachsuche?.stoppen();
+  if (jetzt) { sprachsucheHolen().starten("weckwort").catch(() => {}); asrVorladenPlanen(); }
+  else { sprachsuche?.stoppen(); kiAsr?.beenden("Weckwort aus").catch(() => {}); }
 }
 
 // --- Sprachassistent: die Wege in die App ----------------------------------
@@ -8370,7 +8448,11 @@ function kiAsrHolen() {
     kiAsr = ki.erstellen({
       verzeichnis: path.join(app.getPath("userData"), "ki"),
       abrufen: (url, optionen) => (/^http:\/\/127\.0\.0\.1:/.test(String(url)) ? fetch(url, optionen) : net.fetch(url, optionen)),
-      einstellungen: () => ({ geraet: settings.assistent?.geraet, haltenMinuten: settings.assistent?.haltenMinuten, meidenGpu: hochrechnerKarten() }),
+      // Solange "Hey ELFIX" zuhoert, bleibt die genaue Erkennung geladen: ihr
+      // Neustart dauert 7-8 s (Protokoll 15.12.2026), und so lange kam nach
+      // einem beinahe gehoerten Weckwort keine Antwort.
+      einstellungen: () => ({ geraet: settings.assistent?.geraet, meidenGpu: hochrechnerKarten(),
+        haltenMinuten: settings.sprachsuche?.weckwort === true ? 0 : settings.assistent?.haltenMinuten }),
       festesModell: () => asrModellAktiv(),
       melden: (stand) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("assistent:asr-stand", stand); },
       protokoll: (text) => console.log(`[ELFIX ERKENNUNG] ${text}`)
@@ -8404,6 +8486,7 @@ app.once("will-quit", () => {
   kiLaufzeit?.beenden("ELFIX beendet").catch(() => {});
   kiAsr?.beenden("ELFIX beendet").catch(() => {});
   kiStimme?.beenden("ELFIX beendet");
+  if (assistentOverlay && !assistentOverlay.isDestroyed()) assistentOverlay.destroy();
 });
 
 // Das gewuenschte Erkennungsmodell - oder, solange es noch nicht geladen ist,
@@ -8465,8 +8548,16 @@ async function weckwortZweitpruefen(ereignis) {
   let text = "";
   try {
     ({ text } = await kiAsrHolen().transkribieren(Buffer.from(ereignis.audio, "base64"), { frist: 3000, kontext }));
-  } catch { return; }
-  if (!textModul.weckwortGenau(text)) return;
+  } catch (fehler) {
+    console.log(`[ELFIX ERKENNUNG] Zweitpruefung gescheitert (${fehler?.message || fehler}): Vosk "${ereignis.roh || ""}"`);
+    return;
+  }
+  if (!textModul.weckwortGenau(text)) {
+    // Mitschreiben, was abgelehnt wurde: nur so ist ein ueberhoertes "Hey
+    // ELFIX" spaeter von Filmdialog zu unterscheiden.
+    console.log(`[ELFIX ERKENNUNG] Zweitpruefung abgelehnt: Vosk "${String(ereignis.roh || "").slice(0, 80)}" -> "${String(text).slice(0, 80)}"`);
+    return;
+  }
   const rest = textModul.weckwortAbtrennen(text);
   console.log(`[ELFIX ERKENNUNG] Zweitpruefung: Vosk "${ereignis.roh || ""}" -> "${text}"`);
   sprachsucheMelden({ typ: "weckwort" });
@@ -8489,8 +8580,13 @@ async function befehlGenauErkennen(ereignis) {
     const bibliothek = bibliothekTitel();
     const kontext = `Das ist ein Sprachbefehl an eine Video-App. Vorkommen koennen diese Titel: ${bibliothek.slice(0, 25).join("; ")}.`;
     const { text, ms } = await kiAsrHolen().transkribieren(Buffer.from(ereignis.audio, "base64"), { frist: 3000, kontext });
-    const satz = ereignis.mitWeckwort ? textModul.weckwortAbtrennen(text) : text;
-    if (!satz) return ereignis;
+    // Das Weckwort vorn immer abtrennen - auch wenn Vosk es nicht gehoert hat
+    // ("Herr Elfex." als ganzer Befehl, 15.12.2026).
+    const satz = ereignis.mitWeckwort || textModul.weckwortGenau(text) ? textModul.weckwortAbtrennen(text) : text;
+    if (!satz.replace(/[\s.,!?]/g, "")) {
+      if (text && textModul.weckwortGenau(text)) return { ...ereignis, nurWeckwort: true };
+      return ereignis;
+    }
     const vosk = ereignis.roh || ereignis.text || "";
     const wahl = require("./ki-assistent").erkennungWaehlen({ vosk, genau: satz, sprache: sprachsucheSprache(), bibliothek });
     console.log(`[ELFIX ERKENNUNG] ${ms} ms: Vosk "${vosk}" | genau "${satz}" -> ${wahl.quelle} (${wahl.grund})`);
@@ -8550,6 +8646,7 @@ function sprachassistentHolen() {
       fassungSetzen: assistentFassungSetzen,
       verlauf: assistentVerlauf,
       empfehlungen: assistentEmpfehlungen,
+      automat: (wunsch) => automatDrehen(wunsch),
       diagnose: assistentDiagnose,
       watchlistSetzen: assistentWatchlist,
       navigieren: (ziel) => sprachsucheAnOberflaeche({ typ: "navigieren", ziel }),
@@ -8731,6 +8828,51 @@ function assistentTitelFinden(titel, nurPrivat = false) {
     .map((eintrag) => ({ eintrag, punkte: befehle.titelPunkte(titel, cleanBaseMediaTitle(eintrag.title || "", eintrag.url) || eintrag.title || "") }))
     .sort((a, b) => b.punkte - a.punkte)[0];
 }
+
+// Der Vorschlags-Automat (src/vorschlagsautomat.js): Knopf auf der Startseite
+// und "Hey ELFIX, schlag mir was vor" / "nochmal".
+let vorschlagsautomat = null;
+function automatHolen() {
+  if (!vorschlagsautomat) {
+    vorschlagsautomat = require("./vorschlagsautomat").erstellen({
+      persoenlich: (art) => lauf.persoenlich(40, false, art || "", false),
+      aehnlich: async (titel) => {
+        const eigen = assistentTitelFinden(titel);
+        let url = "";
+        let provider = null;
+        if (eigen && eigen.punkte >= 0.86) {
+          url = eigen.eintrag.url;
+          provider = enabledProviders().find((eintrag) => eintrag.id === eigen.eintrag.providerId);
+        } else {
+          const befehle = require("../shared/sprachbefehle");
+          const gruppen = await sprachassistentSuchen(titel);
+          const quelle = gruppen.find((eintrag) => befehle.titelPunkte(titel, eintrag.titel) >= 0.7)?.quellen?.[0];
+          if (quelle) { url = quelle.url; provider = enabledProviders().find((eintrag) => eintrag.id === quelle.providerId); }
+        }
+        if (!url || !provider) return [];
+        const verwandt = await lauf.aehnlicheTitel(url, provider).catch(() => []);
+        return verwandt.map((eintrag) => ({ ...eintrag, providerId: eintrag.providerId || provider.id, providerName: eintrag.providerName || provider.name }));
+      },
+      zuletzt: () => assistentVerlauf().filter((eintrag) => eintrag.titel).map((eintrag) => eintrag.titel),
+      bekannt: (titel) => {
+        const treffer = assistentTitelFinden(titel);
+        return Boolean(treffer && treffer.punkte >= 0.92);
+      }
+    });
+  }
+  return vorschlagsautomat;
+}
+
+async function automatDrehen(wunsch = {}) {
+  const ergebnis = await automatHolen().drehen(wunsch);
+  sprachsucheAnOberflaeche({ typ: "automat", ergebnis });
+  return ergebnis;
+}
+
+ipcMain.handle("automat:drehen", async (_event, wunsch = {}) => {
+  const art = ["anime", "serie", "film"].includes(wunsch?.art) ? wunsch.art : "";
+  return automatHolen().drehen({ art, neu: wunsch?.neu === true });
+});
 
 async function assistentEmpfehlungen({ aehnlichWie = "", art = "" } = {}) {
   const befehle = require("../shared/sprachbefehle");
