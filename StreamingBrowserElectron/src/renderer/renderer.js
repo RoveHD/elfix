@@ -85,6 +85,8 @@ let updateState = {};
 let activeProviderId = null;
 let currentRoute = "start";
 let routeBeforeSettings = null;
+// Laeuft, solange die Einstellungen sich schliessen (Ruecksprung inklusive).
+let einstellungenZu = Promise.resolve();
 let selectedProviderIndex = -1;
 let draggedProviderIndex = -1;
 let blockedRequests = [];
@@ -1194,9 +1196,7 @@ function bindEvents() {
     // Zwischenansicht herauskommt.
     const zurueck = routeBeforeSettings;
     routeBeforeSettings = null;
-    api.setSettingsOpen(false).then(() => {
-      zeigeAnsicht(zurueck);
-    });
+    einstellungenZu = api.setSettingsOpen(false).then(() => zeigeAnsicht(zurueck)).catch(() => {});
   });
   document.querySelector("#newProviderButton").addEventListener("click", clearProviderForm);
   document.querySelector("#providerAddButton")?.addEventListener("click", () => { anbieterHinzufuegen().catch(() => {}); });
@@ -3281,6 +3281,27 @@ async function assistentNavigieren(ziel) {
   if (ziel === "suche") omnibox.focus();
 }
 
+// "Oeffne YouTube", "YouTube-Startseite", "such auf YouTube nach ...": derselbe
+// Weg wie die Kachel (anbieterOeffnen) bzw. die Suche des Anbieters.
+async function assistentAnbieter({ id, startseite, suche } = {}) {
+  const provider = providers.find((item) => item.id === id && item.enabled !== false);
+  if (!provider) return;
+  if (settingsModal.open) {
+    settingsModal.close();
+    await einstellungenZu;
+  }
+  const text = String(suche || "").trim();
+  if (!text) {
+    await anbieterOeffnen(provider, startseite === true);
+    return;
+  }
+  hideContentViews();
+  const state = await api.openProviderSearch(provider.id, text);
+  activeProviderId = state?.activeProviderId || provider.id;
+  setCurrentRoute(`provider:${activeProviderId}`);
+  renderProviders();
+}
+
 function assistentFelderFuellen() {
   const a = settings.assistent || {};
   const setzen = (id, eigenschaft, wert) => { const feld = assistentFeld(id); if (feld) feld[eigenschaft] = wert; };
@@ -3421,15 +3442,48 @@ async function assistentGeraeteLaden() {
   assistentAuswahlSetzen("assistentGeraet", gewaehlt);
 }
 
+// Die natuerliche Stimme: Stand der Dateien (Piper + Thorsten).
+let assistentStimmeBereit = false;
+let assistentProbeKontext = null;
+function assistentStimmeStandZeigen(stand) {
+  if (!stand) return;
+  assistentStimmeBereit = stand.bereit === true;
+  const mb = (bytes) => Math.round((Number(bytes) || 0) / 1048576);
+  let text;
+  if (stand.download) {
+    text = `Wird geladen (${stand.download.teil === "laufzeit" ? "Piper" : "Stimme"}) … ${mb(stand.download.geladen)} von ${mb(stand.download.gesamt)} MB`;
+  } else if (!stand.bereit) text = `Nicht geladen · ${stand.downloadMb} MB Download · läuft offline auf dem Prozessor`;
+  else text = settings.assistent?.stimme?.startsWith("piper:") ? "Bereit und gewählt" : "Bereit · oben als Stimme wählen";
+  if (stand.fehler) text += ` · Fehler: ${stand.fehler}`;
+  const status = assistentFeld("assistentStimmeStatus");
+  if (status) status.textContent = text;
+  const laden = assistentFeld("assistentStimmeLaden");
+  const abbrechen = assistentFeld("assistentStimmeAbbrechen");
+  const loeschen = assistentFeld("assistentStimmeLoeschen");
+  const balken = assistentFeld("assistentStimmeFortschritt");
+  if (laden) laden.hidden = Boolean(stand.download) || stand.bereit;
+  if (abbrechen) abbrechen.hidden = !stand.download;
+  if (loeschen) loeschen.hidden = Boolean(stand.download) || !(stand.laufzeit || stand.stimme);
+  if (balken) {
+    balken.hidden = !stand.download;
+    balken.value = stand.download?.gesamt ? stand.download.geladen / stand.download.gesamt : 0;
+  }
+  assistentStimmenLaden();
+}
+
 function assistentStimmenLaden() {
   const feld = assistentFeld("assistentStimme");
-  if (!feld || !window.speechSynthesis) return;
-  const stimmen = window.speechSynthesis.getVoices().filter((stimme) => stimme.localService !== false);
+  if (!feld) return;
+  const stimmen = (window.speechSynthesis?.getVoices() || []).filter((stimme) => stimme.localService !== false);
   feld.textContent = "";
   const standard = document.createElement("option");
   standard.value = "";
   standard.textContent = "Passend zur Sprache";
   feld.appendChild(standard);
+  const natuerlich = document.createElement("option");
+  natuerlich.value = "piper:thorsten-high";
+  natuerlich.textContent = assistentStimmeBereit ? "Thorsten · natürlich (Piper)" : "Thorsten · natürlich (erst herunterladen)";
+  feld.appendChild(natuerlich);
   for (const stimme of stimmen) {
     const option = document.createElement("option");
     option.value = stimme.voiceURI;
@@ -3537,8 +3591,23 @@ function assistentEinrichten() {
     assistentGedaechtnisZeigen().catch(() => {});
     showToast("Gedächtnis zurückgesetzt");
   });
-  assistentFeld("assistentStimmeTesten")?.addEventListener("click", () => {
+  assistentFeld("assistentStimmeTesten")?.addEventListener("click", async () => {
     const a = assistentFelderLesen();
+    if (String(a.stimme || "").startsWith("piper:") && assistentStimmeBereit) {
+      const wav = await api.assistentStimmeProbe?.(a.tempo || 1.1).catch(() => null);
+      if (wav?.byteLength > 44) {
+        assistentProbeKontext = assistentProbeKontext || new AudioContext();
+        const ton = await assistentProbeKontext.decodeAudioData(wav.buffer.slice(wav.byteOffset, wav.byteOffset + wav.byteLength)).catch(() => null);
+        if (ton) {
+          const quelle = assistentProbeKontext.createBufferSource();
+          quelle.buffer = ton;
+          quelle.connect(assistentProbeKontext.destination);
+          quelle.start();
+          return;
+        }
+      }
+      showToast("Die natürliche Stimme hat nicht geantwortet – Windows-Stimme");
+    }
     const rede = new SpeechSynthesisUtterance("Hallo, ich bin ELFIX. Was möchtest du schauen?");
     const stimme = window.speechSynthesis.getVoices().find((v) => v.voiceURI === a.stimme)
       || window.speechSynthesis.getVoices().find((v) => v.localService !== false && /^de/i.test(v.lang));
@@ -3575,6 +3644,13 @@ function assistentEinrichten() {
     if (!window.confirm("Die genaue Erkennung löschen? Sie lässt sich jederzeit wieder laden.")) return;
     assistentAsrStandZeigen(await api.assistentAsrLoeschen?.().catch(() => null));
   });
+  api.onAssistentStimmeStand?.(assistentStimmeStandZeigen);
+  assistentFeld("assistentStimmeLaden")?.addEventListener("click", async () => assistentStimmeStandZeigen(await api.assistentStimmeLaden?.().catch(() => null)));
+  assistentFeld("assistentStimmeAbbrechen")?.addEventListener("click", async () => assistentStimmeStandZeigen(await api.assistentStimmeAbbrechen?.().catch(() => null)));
+  assistentFeld("assistentStimmeLoeschen")?.addEventListener("click", async () => {
+    if (!window.confirm("Die natürliche Stimme löschen? Danach spricht wieder eine Windows-Stimme.")) return;
+    assistentStimmeStandZeigen(await api.assistentStimmeLoeschen?.().catch(() => null));
+  });
   window.speechSynthesis?.addEventListener?.("voiceschanged", assistentStimmenLaden);
   document.querySelector('.tab[data-tab="assistent"]')?.addEventListener("click", assistentSeiteGeoeffnet);
   for (const knopf of document.querySelectorAll('[data-jump-tab="assistent"]')) knopf.addEventListener("click", assistentSeiteGeoeffnet);
@@ -3583,6 +3659,7 @@ function assistentEinrichten() {
 function assistentSeiteGeoeffnet() {
   api.assistentStand?.().then(assistentStandZeigen).catch(() => {});
   api.assistentAsrStand?.().then(assistentAsrStandZeigen).catch(() => {});
+  api.assistentStimmeStand?.().then(assistentStimmeStandZeigen).catch(() => {});
   assistentGeraeteLaden().catch(() => {});
   assistentStimmenLaden();
   assistentMikrofoneLaden().catch(() => {});
@@ -3660,7 +3737,7 @@ function sprachsucheEreignis(ereignis) {
     case "gesagt":
       break;
     case "antwort":
-      if (ereignis.text) showToast(String(ereignis.text), ["frage", "hilfe", "auskunft", "hinweis"].includes(ereignis.art) ? 7000 : 2600);
+      if (ereignis.text) showToast(String(ereignis.text), ["frage", "hilfe", "auskunft", "hinweis", "gespraech"].includes(ereignis.art) ? 7000 : 2600);
       assistentPhaseZeigen("antworten", ereignis.text);
       break;
     case "oeffnen":
@@ -3680,6 +3757,9 @@ function sprachsucheEreignis(ereignis) {
       break;
     case "navigieren":
       assistentNavigieren(ereignis.ziel).catch(() => {});
+      break;
+    case "anbieter":
+      assistentAnbieter(ereignis).catch(() => {});
       break;
     case "fehler":
       showToast(`Sprachsuche: ${ereignis.text || "nicht verfügbar"}`);

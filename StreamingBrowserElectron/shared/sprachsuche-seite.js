@@ -80,9 +80,52 @@
     melden({ typ: "gesprochen", unterbrochen });
   }
 
+  // Die natuerliche Stimme (Piper) kommt als fertige WAV aus dem Hauptprozess
+  // und laeuft ueber WebAudio - die Seite erlaubt keine Medienquellen (CSP),
+  // WebAudio braucht keine. Dieselbe Echo-Sperre wie bei der Windows-Stimme.
+  let tonKontext = null;
+  let wiedergabe = null;
+  function wiedergabeStoppen() {
+    const laufend = wiedergabe;
+    wiedergabe = null;
+    if (laufend) { try { laufend.quelle.stop(); } catch { /* schon zu Ende */ } }
+  }
+
+  function sprechenTon(auftrag, satz) {
+    const bytes = auftrag.audio instanceof Uint8Array ? auftrag.audio : new Uint8Array(auftrag.audio);
+    const puffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+    tonKontext = tonKontext || new AudioContext();
+    tonKontext.resume?.().catch(() => {});
+    zuletztGesprochen = satz;
+    spricht = true;
+    const ende = () => {
+      const war = spricht;
+      sprechenBeenden(false);
+      if (war && auftrag.danachZuhoeren) setTimeout(() => { if (!spricht) starten("einmal", true); }, NACHHALL_MS);
+    };
+    tonKontext.decodeAudioData(puffer).then((ton) => {
+      if (!spricht || zuletztGesprochen !== satz) return;
+      const quelle = tonKontext.createBufferSource();
+      quelle.buffer = ton;
+      quelle.connect(tonKontext.destination);
+      const eintrag = { quelle };
+      quelle.onended = () => { if (wiedergabe === eintrag) { wiedergabe = null; ende(); } };
+      wiedergabe = eintrag;
+      quelle.start();
+      // Bleibt onended aus (Ausgabegeraet weg), gibt die Uhr frei.
+      setTimeout(() => { if (wiedergabe === eintrag) { wiedergabeStoppen(); ende(); } }, ton.duration * 1000 + 2000);
+    }).catch(() => {
+      // Nicht abspielbar: die Windows-Stimme sagt es.
+      spricht = false;
+      sprechen({ ...auftrag, audio: null });
+    });
+  }
+
   function sprechen(auftrag) {
     const synth = window.speechSynthesis;
     const satz = String(auftrag?.text || "").trim().slice(0, 400);
+    wiedergabeStoppen();
+    if (satz && auftrag?.audio && auftrag.audio.byteLength > 44) { synth?.cancel(); sprechenTon(auftrag, satz); return; }
     if (!synth || !satz) { melden({ typ: "gesprochen" }); return; }
     synth.cancel();
     const rede = new SpeechSynthesisUtterance(satz);
@@ -106,6 +149,7 @@
 
   function unterbrechen() {
     if (!spricht) return;
+    wiedergabeStoppen();
     window.speechSynthesis?.cancel();
     sprechenBeenden(true);
   }

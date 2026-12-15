@@ -317,11 +317,16 @@ function geraetWaehlen(wahl, geraete, bedarfMb, meiden = []) {
   // Bilder/s, KI geladen ohne Anfragen 79,5, KI auf derselben Karte unter
   // Dauerfeuer 37,4, auf der anderen Karte 78,2. Der freie Speicher allein
   // entscheidet falsch, sobald beim Start der KI gerade nicht hochgerechnet wird.
-  const andere = geraete.filter((eintrag) => !meiden.includes(eintrag.name) && passt(eintrag))
-    .sort((a, b) => b.freiMb - a.freiMb);
+  // Eine Karte unter Last (ein Spiel) nur, wenn keine ruhige reicht.
+  // Gemessen am 15.12.2026: mit VALORANT auf der RTX 4070 (81 %) brauchte der
+  // Start dort 47 s, die ersten Befehle liefen ins Zeitlimit.
+  const belastet = (eintrag) => (Number(eintrag.auslastung) >= 50 ? 1 : 0);
+  const reihe = (a, b) => belastet(a) - belastet(b) || b.freiMb - a.freiMb;
+  const andere = geraete.filter((eintrag) => !meiden.includes(eintrag.name) && passt(eintrag)).sort(reihe);
   if (andere.length && meiden.length) return { geraet: andere[0].id, gpu: andere[0], grund: "auto-andere-karte" };
+  const passende = geraete.filter(passt).sort(reihe);
+  if (passende.length) return { geraet: passende[0].id, gpu: passende[0], grund: belastet(passende[0]) ? "auto" : passende[0] === [...geraete].sort((a, b) => b.freiMb - a.freiMb)[0] ? "auto" : "auto-ruhige-karte" };
   const beste = [...geraete].sort((a, b) => b.freiMb - a.freiMb)[0];
-  if (beste && passt(beste)) return { geraet: beste.id, gpu: beste, grund: "auto" };
   return { geraet: "cpu", gpu: null, grund: "vram-knapp", knapp: beste };
 }
 
@@ -680,7 +685,7 @@ function erstellen({ verzeichnis, abrufen, einstellungen = () => ({}), melden = 
    * macht daraus eine Grammatik, das Modell kann gar nichts anderes erzeugen.
    * Liefert { daten, text, ms, tokens }.
    */
-  function fragen(nachrichten, { schema = null, maxTokens = 220, frist = 20000, temperatur = 0 } = {}) {
+  function fragen(nachrichten, { schema = null, maxTokens = 320, frist = 20000, temperatur = 0 } = {}) {
     const auftrag = warteschlange.then(async () => {
       const laufend = await starten();
       const beginn = jetzt();

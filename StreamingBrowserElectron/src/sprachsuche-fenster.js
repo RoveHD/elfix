@@ -185,7 +185,10 @@ function erstellen({ BrowserWindow, session, ipcMain, modell: modellQuelle, meld
       if (!fenster || fenster.isDestroyed()) return false;
       senden({ typ: "sprechen", text: String(text || "").slice(0, 400), stimme: String(optionen.stimme || "").slice(0, 200),
         tempo: Number(optionen.tempo) || 1.1, sprache: /^[a-z]{2}$/.test(optionen.sprache || "") ? optionen.sprache : "de",
-        danachZuhoeren: optionen.danachZuhoeren === true });
+        danachZuhoeren: optionen.danachZuhoeren === true,
+        // Fertige WAV der natuerlichen Stimme (hoechstens 8 MB, sonst die
+        // Windows-Stimme).
+        audio: optionen.audio instanceof Uint8Array && optionen.audio.byteLength <= 8 * 1048576 ? optionen.audio : null });
       return true;
     },
     schweigen() { senden({ typ: "schweigen" }); },

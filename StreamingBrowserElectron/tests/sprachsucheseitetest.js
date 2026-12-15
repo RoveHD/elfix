@@ -42,7 +42,15 @@ function buehne({ mikrofon = true, modellFehler = false, genau = false } = {}) {
     btoa: (binaer) => Buffer.from(binaer, "binary").toString("base64"),
     Vosk: { Model: Modell },
     AudioContext: class { constructor() { this.sampleRate = 48000; this.destination = {}; }
-      createMediaStreamSource() { return knoten(); } createScriptProcessor() { return knoten(); } close() { return Promise.resolve(); } },
+      createMediaStreamSource() { return knoten(); } createScriptProcessor() { return knoten(); } close() { return Promise.resolve(); }
+      resume() { return Promise.resolve(); }
+      // Die natuerliche Stimme: "dekodiert" jede WAV zu 1,5 s Ton.
+      decodeAudioData(puffer) { zustand.dekodiert = puffer.byteLength; return Promise.resolve({ duration: 1.5 }); }
+      createBufferSource() {
+        const quelle = { connect() {}, start() { zustand.tonGestartet += 1; }, stop() { zustand.tonGestoppt += 1; } };
+        zustand.tonQuelle = quelle;
+        return quelle;
+      } },
     navigator: { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [{ stop: () => { zustand.spurenGestoppt += 1; } }] }) } },
     console,
     // Sprachausgabe: merkt sich die Aeusserungen; onend ruft der Test selbst.
@@ -168,6 +176,32 @@ function buehne({ mikrofon = true, modellFehler = false, genau = false } = {}) {
   e.zustand.erkenner.sagen("spring zwei folgen weiter");
   pruefe("Spaeter ist derselbe Satz wieder ein Befehl, kein Echo",
     e.gemeldet.some((x) => x.typ === "anfrage" && x.roh === "spring zwei folgen weiter"), JSON.stringify(e.gemeldet.slice(-3)));
+  // --- Natuerliche Stimme (WAV ueber WebAudio): dieselbe Echo-Sperre ---
+  const tonStimme = buehne();
+  tonStimme.zustand.tonGestartet = 0;
+  tonStimme.zustand.tonGestoppt = 0;
+  tonStimme.zustand.befehl({ typ: "start", modus: "weckwort" });
+  await ruhen();
+  const abgebrochenVorher = tonStimme.zustand.abgebrochen;
+  tonStimme.zustand.befehl({ typ: "sprechen", text: "Öffne Bleach", sprache: "de", audio: new Uint8Array(4000) });
+  await ruhen();
+  pruefe("Eine fertige WAV wird abgespielt, nicht von Windows gesprochen",
+    tonStimme.zustand.tonGestartet === 1 && tonStimme.zustand.dekodiert === 4000 && !tonStimme.zustand.gesprochen.length);
+  tonStimme.zustand.erkenner.sagen("öffne bleach");
+  pruefe("Auch die natuerliche Stimme loest nichts aus", !tonStimme.gemeldet.some((x) => x.typ === "anfrage"));
+  tonStimme.zustand.erkenner.teil("hey elfix");
+  pruefe("Weckwort stoppt die natuerliche Stimme", tonStimme.zustand.tonGestoppt >= 1
+    && tonStimme.gemeldet.some((x) => x.typ === "gesprochen" && x.unterbrochen === true) && tonStimme.zustand.abgebrochen >= abgebrochenVorher);
+  const tonEnde = buehne();
+  tonEnde.zustand.tonGestartet = 0;
+  tonEnde.zustand.tonGestoppt = 0;
+  tonEnde.zustand.befehl({ typ: "start", modus: "weckwort" });
+  await ruhen();
+  tonEnde.zustand.befehl({ typ: "sprechen", text: "Leiser", sprache: "de", audio: new Uint8Array(3000) });
+  await ruhen();
+  tonEnde.zustand.tonQuelle.onended();
+  pruefe("Ende der WAV meldet 'gesprochen'", tonEnde.gemeldet.some((x) => x.typ === "gesprochen" && !x.unterbrochen));
+
   const st = buehne();
   st.zustand.befehl({ typ: "start", modus: "weckwort" });
   await ruhen();

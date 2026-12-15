@@ -8251,6 +8251,7 @@ function sprachsucheMelden(ereignis) {
   if (ereignis.typ === "weckwort") {
     if (kiBereit()) kiLaufzeitHolen().vorwaermen();
     if (asrBereit()) kiAsrHolen().vorwaermen();
+    if (natuerlicheStimmeAktiv()) kiStimmeHolen().vorwaermen({ tempo: settings.assistent?.tempo || 1.1 });
     assistentDuckSetzen(true);
     sprachsucheAnOberflaeche({ typ: "phase", phase: "zuhoeren", text: "" });
   }
@@ -8343,6 +8344,25 @@ function kiLaufzeitHolen() {
   return kiLaufzeit;
 }
 
+// Die natuerliche Stimme (Piper, src/ki-stimme.js). Gewaehlt ist sie, wenn
+// die Stimme in den Einstellungen "piper:<id>" heisst.
+let kiStimme = null;
+function kiStimmeHolen() {
+  if (!kiStimme) {
+    kiStimme = require("./ki-stimme").erstellen({
+      verzeichnis: path.join(app.getPath("userData"), "ki", "stimme"),
+      abrufen: (url, optionen) => net.fetch(url, optionen),
+      melden: (stand) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("assistent:stimme-stand", stand); },
+      protokoll: (text) => console.log(`[ELFIX STIMME] ${text}`)
+    });
+  }
+  return kiStimme;
+}
+const piperGewaehlt = () => /^piper:/.test(String(settings.assistent?.stimme || ""));
+function natuerlicheStimmeAktiv() {
+  return piperGewaehlt() && settings.assistent?.sprachausgabe !== false && kiStimmeHolen().bereit();
+}
+
 let kiAsr = null;
 function kiAsrHolen() {
   if (!kiAsr) {
@@ -8383,6 +8403,7 @@ function hochrechnerKarten() {
 app.once("will-quit", () => {
   kiLaufzeit?.beenden("ELFIX beendet").catch(() => {});
   kiAsr?.beenden("ELFIX beendet").catch(() => {});
+  kiStimme?.beenden("ELFIX beendet");
 });
 
 // Das gewuenschte Erkennungsmodell - oder, solange es noch nicht geladen ist,
@@ -8532,6 +8553,15 @@ function sprachassistentHolen() {
       diagnose: assistentDiagnose,
       watchlistSetzen: assistentWatchlist,
       navigieren: (ziel) => sprachsucheAnOberflaeche({ typ: "navigieren", ziel }),
+      anbieter: () => enabledProviders().map((item) => ({ id: item.id, name: item.name, url: item.startUrl })),
+      anbieterOeffnen: async ({ id, startseite, suche }) => {
+        const provider = enabledProviders().find((item) => item.id === id);
+        if (!provider) return { ok: false };
+        // Eine Suche braucht die Suchadresse des Anbieters.
+        if (suche && !String(provider.searchUrl || "").includes("{query}")) return { ok: false };
+        sprachsucheAnOberflaeche({ typ: "anbieter", id, startseite: startseite === true, suche: String(suche || "").slice(0, 100) });
+        return { ok: true };
+      },
       einstellungSetzen: assistentSchalter,
       nachFolgeAufhoeren: assistentSchluss,
       spielerSchliessen: async () => {
@@ -8602,12 +8632,26 @@ function assistentAntworten(text, info = {}) {
   if (info.art === "laeuft") return;
   if (assistent.sprachausgabe !== false && sprachsuche?.fenster && !sprachsuche.fenster.isDestroyed()) {
     assistentSprichtGerade = true;
-    sprachsuche.sprechen(String(text), {
-      stimme: assistent.stimme || "", tempo: assistent.tempo || 1.1, sprache: info.sprache || sprachsucheSprache(),
+    const sprache = info.sprache || sprachsucheSprache();
+    const optionen = {
+      stimme: piperGewaehlt() ? "" : assistent.stimme || "", tempo: assistent.tempo || 1.1, sprache,
       // Gespraechsmodus: danach ohne Weckwort weiter zuhoeren. Eine Rueckfrage
       // tut das ohnehin (nachfragen).
       danachZuhoeren: assistent.gespraechsmodus === true && info.art !== "frage"
-    });
+    };
+    // Thorsten spricht Deutsch; andere Sprachen und jeder Fehler gehen an die
+    // Windows-Stimme. Spaetere Antworten warten nicht auf fruehere: piper
+    // arbeitet die Saetze der Reihe nach ab.
+    if (natuerlicheStimmeAktiv() && sprache === "de") {
+      kiStimmeHolen().sprechen(String(text), { tempo: assistent.tempo || 1.1 })
+        .then((wav) => { sprachsuche?.sprechen(String(text), { ...optionen, audio: new Uint8Array(wav) }); })
+        .catch((fehler) => {
+          console.log(`[ELFIX STIMME] Rueckfall auf die Windows-Stimme (${fehler?.message || fehler})`);
+          sprachsuche?.sprechen(String(text), optionen);
+        });
+    } else {
+      sprachsuche.sprechen(String(text), optionen);
+    }
   } else {
     assistentDuckSetzen(false);
     if (assistent.gespraechsmodus === true && info.art !== "frage" && settings.sprachsuche?.weckwort === true) {
@@ -8914,6 +8958,29 @@ ipcMain.handle("assistent:asr-abbrechen", () => kiAsrHolen().downloadAbbrechen()
 ipcMain.handle("assistent:asr-loeschen", async () => {
   await kiAsrHolen().modellLoeschen(asrModellWunsch().id);
   return { ...kiAsrHolen().zustand(asrModellWunsch()), aktiv: asrModellAktiv().name };
+});
+ipcMain.handle("assistent:stimme-stand", () => kiStimmeHolen().zustand());
+ipcMain.handle("assistent:stimme-laden", () => {
+  kiStimmeHolen().herunterladen().then(() => {
+    // Wer noch keine Stimme gewaehlt hat, bekommt die natuerliche.
+    if (!settings.assistent?.stimme) {
+      settings.assistent = { ...settings.assistent, stimme: "piper:thorsten-high" };
+      saveSettings();
+      meldeEinstellungen();
+    }
+  }).catch(() => {});
+  return kiStimmeHolen().zustand();
+});
+ipcMain.handle("assistent:stimme-probe", async (_event, tempo) => {
+  const wav = await kiStimmeHolen().sprechen("Hallo, ich bin ELFIX. Was möchtest du schauen?", { tempo: Number(tempo) || 1.1 });
+  return new Uint8Array(wav);
+});
+ipcMain.handle("assistent:stimme-abbrechen", () => { kiStimmeHolen().abbrechen(); return kiStimmeHolen().zustand(); });
+ipcMain.handle("assistent:stimme-loeschen", async () => {
+  await kiStimmeHolen().loeschen();
+  // Ohne Dateien spricht wieder die Windows-Stimme.
+  if (piperGewaehlt()) { settings.assistent = { ...settings.assistent, stimme: "" }; saveSettings(); meldeEinstellungen(); }
+  return kiStimmeHolen().zustand();
 });
 ipcMain.handle("assistent:mikrofone", () => (sprachsuche ? sprachsuche.mikrofone() : []));
 ipcMain.handle("assistent:vergessen", () => {

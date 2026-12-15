@@ -1082,10 +1082,19 @@
           </section>
 
           <section class="settings-group">
-            <div class="settings-group-head"><h4>Antworten</h4><p>Gesprochen mit einer Windows-Stimme auf diesem Rechner.</p></div>
+            <div class="settings-group-head"><h4>Antworten</h4><p>Gesprochen auf diesem Rechner – mit der natürlichen Stimme Thorsten (Piper, offline) oder einer Windows-Stimme.</p></div>
             <div class="settings-section-grid">
               <label class="check setting-row"><input id="assistentSprachausgabe" type="checkbox"><span><strong>Antworten vorlesen</strong><small>Unterbrechen mit „Hey ELFIX“ oder „Stopp“. Was ELFIX selbst sagt, löst keinen Befehl aus.</small></span></label>
-              <label class="setting-row setting-feld"><span><strong>Stimme</strong><small>Nur Stimmen, die lokal laufen.</small></span><select id="assistentStimme"><option value="">Passend zur Sprache</option></select></label>
+              <label class="setting-row setting-feld"><span><strong>Stimme</strong><small>Nur Stimmen, die lokal laufen. Thorsten spricht Deutsch; andere Sprachen sagt eine Windows-Stimme.</small></span><select id="assistentStimme"><option value="">Passend zur Sprache</option></select></label>
+              <div class="setting-row assistent-modell">
+                <span><strong>Natürliche Stimme: Thorsten</strong><small id="assistentStimmeStatus">Nicht geladen.</small></span>
+                <div class="assistent-knoepfe">
+                  <button type="button" class="soft-action" id="assistentStimmeLaden">Herunterladen</button>
+                  <button type="button" class="soft-action" id="assistentStimmeAbbrechen" hidden>Abbrechen</button>
+                  <button type="button" class="soft-action" id="assistentStimmeLoeschen" hidden>Löschen</button>
+                </div>
+                <progress class="assistent-fortschritt" id="assistentStimmeFortschritt" max="1" value="0" hidden></progress>
+              </div>
               <label class="setting-row setting-feld"><span><strong>Sprechtempo</strong><small id="assistentTempoWert">1,1×</small></span><input id="assistentTempo" type="range" min="0.7" max="1.6" step="0.1" value="1.1"></label>
               <label class="check setting-row"><input id="assistentAbsenken" type="checkbox"><span><strong>Film leiser, solange wir reden</strong><small>Im ELFIX-Player – ab „Hey ELFIX“ bis zum Ende der Antwort.</small></span></label>
               <div class="setting-row"><span><strong>Stimme ausprobieren</strong><small>Liest einen kurzen Satz vor.</small></span><button type="button" class="soft-action" id="assistentStimmeTesten">Anhören</button></div>

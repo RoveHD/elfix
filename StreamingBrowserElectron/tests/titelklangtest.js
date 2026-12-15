@@ -49,6 +49,11 @@ for (const satz of ["öffne Frieren", "öffne Solo Leveling", "spiel Jujutsu Kai
 
 pruefe("Nachgeplapperte Titelliste wird erkannt", k.kontextEcho("Hell's Paradise, Bleach, Naruto, Black Clover, One Piece", BIBLIOTHEK));
 pruefe("Ein Satz mit einem Titel ist kein Nachplappern", !k.kontextEcho("Hey Elfix, öffne Black Clover", BIBLIOTHEK));
+{
+  const liste = [["Blitz", false], ["Bleach", true], ["Blue Lock", false]].map(([titel, angefangen]) => ({ ...k.vorbereiten(titel), angefangen }));
+  pruefe("Gleichstand: angefangenes Bleach schlaegt nie geschauten Film Blitz", k.finden("Blitz öffnen.", liste)?.titel === "Bleach");
+  pruefe("Eindeutig gesagt bleibt eindeutig", k.finden("öffne blue lock", liste)?.titel === "Blue Lock");
+}
 pruefe("Bleach klingt deutsch wie blitsch", k.deutschGesprochen("Bleach") === "blitsch" && k.koelner("blitsch") === k.koelner("Blitz"));
 
 const ok = pruefungen.filter(Boolean).length;

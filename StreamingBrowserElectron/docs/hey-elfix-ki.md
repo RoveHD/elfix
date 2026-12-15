@@ -83,3 +83,43 @@ Echtzeit braucht 24 Bilder/s. Die automatische Gerätewahl meidet deshalb die Ka
 Änderungen dafür: Zweitprüfung des Weckworts (`weckwortBeinahe`, `weckwortGenau`), Kontext als Satz mit 25 Titeln (eine Kommaliste gab die Erkennung in 9–26 % der Sätze zurück), KI zuerst für jeden Satz, robuste Grundbefehle als Rückfall, Titel aus dem Gesagten über `shared/titelklang.js` (angefangene Serien zuerst, auch Watchparty-Einträge), Schritte nur mit Beleg im Satz (`planBelegen`).
 
 Grenzen: eine Aufnahme, ein Sprecher, ohne laufenden Film. Laute Filme unter der Stimme bleiben ungelöst.
+
+## Nachtrag 15.12.2026 (nach 2.1.24): Anbieter, Ansichten, Reden
+
+Gemessen mit dem echten Modell (Qwen 3.5 4B) über die ganze Kette `verarbeiten()`
+(`scratchpad/seiten/lauf.js`, 45 Sätze):
+
+| | vorher | nachher |
+|---|---|---|
+| Anbieter (YouTube, Aniworld, S.to, Filmo, Google, Startseite, Suche, Verhörer) | 0/20 | 20/20 |
+| Ansichten (Startseite, Verlauf, Rückblick, Kalender …) | 10/13 | 13/13 |
+| Reden (Smalltalk, Wissensfragen) | – | 6/6 (auf der GPU 1–2 s) |
+
+- Neues Werkzeug `anbieter` (Name, Startseite, Suche). `anbieterFinden()` kennt die
+  gesprochenen Formen ("jutjub", "es to", "ani welt"); was der Satz über Anbieter und
+  Ansichten sagt, gilt vor der Wahl des Modells (`planAnbieterUndAnsicht`).
+- Die KI darf reden: `schritte []` mit Antwort wird vorgelesen, endet sie mit "?",
+  hört ELFIX einmal ohne Weckwort zu.
+- Echte Nutzung (Protokoll 15:23–15:29): "Bleach öffnen" kam als "Blitz" an und
+  öffnete einen nie geschauten Film "Blitz" aus der Watchlist. Bei Gleichklang
+  gewinnt jetzt der angefangene Titel (`titelklang.finden`).
+- Englische Titelwörter ("one", "on") machten deutsche Fragen zu englischen.
+- Kartenwahl "auto": eine Karte über 50 % Last (Spiel) nur, wenn keine ruhige reicht
+  (mit VALORANT auf der 4070 brauchte der KI-Start 47 s).
+- Benchmark unverändert 70/74.
+
+## Natürliche Stimme: Piper „Thorsten“ (15.12.2026)
+
+- `src/ki-stimme.js`: Piper 2023.11.14-2 (MIT, GitHub-Release, SHA-256 geprüft) und
+  `de_DE-thorsten-high` (Hugging Face LFS) – zusammen 130 MB, nur auf Knopfdruck geladen,
+  unter `userData/ki/stimme`. Läuft offline auf dem Prozessor.
+- Dauerprozess `piper.exe --json-input -d <ausgabe>`: eine JSON-Zeile je Satz, piper
+  schreibt die WAV und meldet den Pfad auf stdout. Gemessen: Laden 0,75 s, danach 0,2 s
+  („Leiser.“) bis 0,9 s (3,6 s Ton). Tempo = `--length_scale 1/tempo` (Neustart bei
+  Änderung, 0,7 s). Vorgewärmt beim Weckwort, nach 10 min Ruhe beendet.
+- Abspielen im Sprachfenster über WebAudio (die Seite erlaubt per CSP keine Medien);
+  gleiche Echo-Sperre und Unterbrechung wie bei der Windows-Stimme. Echte Seite, echte
+  WAV: 5,29 s Ton, „gesprochen“ nach 5,40 s.
+- Thorsten spricht nur Deutsch; andere Sprachen und jeder Fehler gehen an die
+  Windows-Stimme. `de_DE-kerstin-medium` läuft mit diesem Piper nicht („aɪ" is not a
+  single codepoint).

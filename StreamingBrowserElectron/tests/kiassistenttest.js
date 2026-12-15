@@ -12,6 +12,8 @@ const pruefe = (n, b, d) => { pruefungen.push(Boolean(b)); console.log(`${b ? "O
 
 const ANIWORLD = "https://aniworld.to/anime/stream";
 const BC_URL = `${ANIWORLD}/black-clover/staffel-1/episode-20`;
+const ANBIETER = [{ id: "a1", name: "Aniworld", url: "https://aniworld.to/" }, { id: "a2", name: "S.to", url: "http://186.2.175.5/" },
+  { id: "a4", name: "Youtube", url: "https://Youtube.com" }, { id: "a5", name: "Google", url: "https://Google.com" }];
 
 function buehne({ laeuft = null, lage = null, watchlist = [], treffer = {}, plaene = [], kiAn = true, verlauf = [], llmFehler = null,
   empfehlungen = [], diagnose = { befunde: [], details: [] }, bibliothek = [] } = {}) {
@@ -47,6 +49,8 @@ function buehne({ laeuft = null, lage = null, watchlist = [], treffer = {}, plae
     diagnose: async () => diagnose,
     watchlistSetzen: async (w) => { log.watchlist.push(w); return { ok: true, titel: w.titel }; },
     navigieren: (ziel) => log.navigiert.push(ziel),
+    anbieter: () => ANBIETER,
+    anbieterOeffnen: async (z) => { (log.anbieter = log.anbieter || []).push(z); return { ok: true }; },
     einstellungSetzen: async (name, an) => { log.einstellung.push({ name, an }); return { ok: true, name }; },
     upscalingEinstellen: async (w) => { log.upscaling.push(w); return { ok: true, verfahren: w.verfahren }; },
     vorlieben: () => vorliebenListe,
@@ -312,6 +316,38 @@ const plan = (schritte, antwort = "", mehr = {}) => ({ sprache: "de", schritte, 
   // --- Zustandsanzeige -----------------------------------------------------------------------
   pruefe("Zustaende: verstehen -> verarbeiten -> ausfuehren -> antworten", JSON.stringify(naechsteDeutsch.log.zustand.slice(0, 4))
     === JSON.stringify(["verstehen", "verarbeiten", "ausfuehren", "antworten"]), JSON.stringify(naechsteDeutsch.log.zustand));
+
+  // --- Anbieter, Ansichten, Reden (gemessen am 15.12.2026) -------------------------------
+  const anb = (satz) => ki.anbieterFinden(satz, ANBIETER);
+  pruefe("Anbieter: YouTube-Startseite", anb("youtube startseite öffnen")?.anbieter.id === "a4" && anb("youtube startseite öffnen").startseite);
+  pruefe("Anbieter: verhoert (Jutjub, es to, ani world)", anb("Jutjub öffnen")?.anbieter.id === "a4" && anb("mach es to auf")?.anbieter.id === "a2"
+    && anb("geh auf ani world")?.anbieter.id === "a1");
+  pruefe("Anbieter: Suche mit Begriff", anb("such auf youtube nach lofi musik")?.suche === "lofi musik");
+  pruefe("Anbieter: ein Titel ist kein Anbieter", anb("öffne bleach") === null);
+  const yt = buehne({ plaene: [plan([{ tool: "navigieren", ziel: "suche" }])] });
+  await sag(yt, "öffne youtube");
+  pruefe("KI plant die Suche, der Satz nennt YouTube -> YouTube", yt.log.anbieter?.[0]?.id === "a4" && !yt.log.navigiert.length, JSON.stringify(yt.log));
+  const ytTitel = buehne({ plaene: [plan([{ tool: "oeffnen", titel: "Jutjub" }])] });
+  await sag(ytTitel, "Jutjub öffnen");
+  pruefe("Verhoerter Anbieter wird kein Titel", ytTitel.log.anbieter?.[0]?.id === "a4" && !ytTitel.log.gesucht.length);
+  const ohneKiYt = buehne({ kiAn: false });
+  await sag(ohneKiYt, "öffne youtube startseite");
+  pruefe("Ohne KI: Anbieter direkt", ohneKiYt.log.anbieter?.[0]?.startseite === true);
+  const keinAnbieter = buehne({ plaene: [plan([{ tool: "anbieter", name: "YouTube" }])] });
+  await sag(keinAnbieter, "mach lauter");
+  pruefe("Anbieter-Schritt ohne Anbieter im Satz faellt weg", !keinAnbieter.log.anbieter);
+  const verlaufAnsicht = buehne({ plaene: [plan([{ tool: "verlauf", anzahl: 3 }])] });
+  await sag(verlaufAnsicht, "öffne den verlauf");
+  pruefe("'Oeffne den Verlauf' oeffnet die Ansicht", verlaufAnsicht.log.navigiert[0] === "verlauf");
+  pruefe("Frage nach dem Verlauf bleibt Auskunft", ki.ansichtImSatz("was ist im verlauf?") === "");
+  const reden = buehne({ plaene: [{ sprache: "de", schritte: [], antwort: "Mir geht's gut! Soll ich dir was anmachen?", frage: "" }] });
+  const redeErgebnis = await sag(reden, "hey wie gehts dir");
+  pruefe("Die KI redet: Antwort als Gespraech mit Rueckfrage", redeErgebnis.getan === "ki-gespraech" && letzte(reden.log.antworten)?.art === "frage");
+  const wasIst = buehne({ plaene: [{ sprache: "de", schritte: [], antwort: "YouTube ist eine Videoplattform.", frage: "" }] });
+  await sag(wasIst, "was ist eigentlich youtube");
+  pruefe("Plaudern ueber YouTube oeffnet nichts", !wasIst.log.anbieter && letzte(wasIst.log.antworten)?.art === "gespraech");
+  pruefe("Englische Titel machen keinen englischen Satz", ki.spracheErkennen("worum geht es in one piece", "de") === "de"
+    && ki.spracheErkennen("lohnt sich attack on titan", "de") === "de" && ki.spracheErkennen("tell me a joke", "de") === "en");
 
   const ok = pruefungen.filter(Boolean).length;
   console.log(`\n${ok}/${pruefungen.length} bestanden`);

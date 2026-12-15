@@ -23,6 +23,8 @@ const pruefe = (n, b, d) => { pruefungen.push(Boolean(b)); console.log(`${b ? "O
 
   const zwei = [{ id: "Vulkan0", name: "4070", freiMb: 6802 }, { id: "Vulkan1", name: "3050", freiMb: 7992 }];
   pruefe("Auto: die Karte mit dem meisten wirklich freien Speicher", ki.geraetWaehlen("auto", zwei, 3900).geraet === "Vulkan1");
+  pruefe("Auto: eine ruhige Karte statt der mit dem Spiel", ki.geraetWaehlen("auto", [{ id: "Vulkan0", name: "4070", freiMb: 7000, auslastung: 81 },
+    { id: "Vulkan1", name: "3050", freiMb: 6000, auslastung: 3 }], 3900).geraet === "Vulkan1");
   pruefe("Gewaehlte Karte wird genommen, wenn sie passt", ki.geraetWaehlen("Vulkan0", zwei, 3900).geraet === "Vulkan0");
   const knapp = ki.geraetWaehlen("Vulkan0", [{ id: "Vulkan0", name: "4070", freiMb: 4000 }], 3900);
   pruefe("Zu wenig Grafikspeicher: Prozessor statt dem Hochrechner Speicher zu nehmen", knapp.geraet === "cpu" && knapp.grund === "vram-knapp");

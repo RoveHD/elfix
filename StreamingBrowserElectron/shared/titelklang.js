@@ -218,6 +218,15 @@
       const haupt = flach(String(eintrag.titel).split(/[:\-–(\[]/)[0]);
       return gruppe === titelForm || gruppe === haupt;
     };
+    // Gleich klingend, aber nur einer davon angefangen: der gemeint ist, den
+    // man schaut. Gemessen am 15.12.2026 mit echter Stimme: "Bleach oeffnen"
+    // kam als "Blitz oeffnen" an, und ein nie geschauter Film "Blitz" in der
+    // Watchlist gewann woertlich gegen Bleach (S8F14).
+    const verwandt = (a, b) => flach(a.titel).startsWith(`${flach(b.titel)} `) || flach(b.titel).startsWith(`${flach(a.titel)} `);
+    if (zweiter && luecke < vorsprung && erster.angefangen !== zweiter.angefangen && !verwandt(erster, zweiter)
+      && Math.min(erster.rohPunkte, zweiter.rohPunkte) >= schwelle) {
+      return { ...(erster.angefangen ? erster : zweiter), abstand: luecke };
+    }
     if (zweiter && luecke < vorsprung && woertlich(erster) && !woertlich(zweiter)) return { ...erster, abstand: luecke };
     // Derselbe Anfang ("Naruto" / "Naruto Shippuden"): der laengere gewinnt
     // nur, wenn er auch gesagt wurde - sonst der kuerzere.

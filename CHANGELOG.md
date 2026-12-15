@@ -3,6 +3,16 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.1.25 — 15. Dezember 2026
+
+- **Natürliche Stimme.** „Hey ELFIX“ kann mit Thorsten sprechen, einer neuronalen deutschen Stimme (Piper), die offline auf dem Prozessor läuft: Einstellungen → Hey ELFIX → Antworten → Herunterladen (130 MB). Nach dem einmaligen Laden 0,2–0,9 s je Satz; die Grafikkarte bleibt frei. Unterbrechen mit „Hey ELFIX“ oder „Stopp“ geht wie gewohnt, andere Sprachen spricht weiter eine Windows-Stimme.
+- **Die KI redet.** Begrüßung, Smalltalk und Fragen wie „worum geht es in One Piece“ oder „lohnt sich Attack on Titan“ beantwortet sie in ein bis drei Sätzen. Endet die Antwort mit einer Rückfrage, hört ELFIX einmal ohne Weckwort zu.
+- **YouTube und die anderen Anbieter per Sprache.** „Öffne YouTube“, „YouTube-Startseite“, „such auf YouTube nach Lofi-Musik“, „geh auf Aniworld“, „mach S.to auf“, auch verhört („Jutjub“, „es to“). Vorher landete das in der Titelsuche (0 von 20 Sätzen richtig, jetzt 20 von 20).
+- **Ansichten.** „Öffne den Verlauf“, „zeig mir meinen Rückblick“, „was kommt diese Woche neu“ öffnen die Ansicht statt einer Auskunft.
+- **Angefangene Serien gewinnen bei gleichem Klang.** „Bleach öffnen“ kam als „Blitz“ an und öffnete einen nie geschauten Film „Blitz“ aus der Watchlist – jetzt Bleach.
+- **Deutsche Fragen mit englischem Titel** werden auf Deutsch beantwortet.
+- **KI meidet eine ausgelastete Grafikkarte** (z. B. mit einem Spiel), wenn die andere reicht – der Start dauerte dort 47 s.
+
 ## 2.1.24 — 15. Dezember 2026
 
 2.1.23 ist nie erschienen (ein Player-Test zählte das neue Intro-Video als zweiten Abspieler). 2.1.24 enthält alles von dort; das Intro-Video wird zudem erst beim Abspielen geladen.
