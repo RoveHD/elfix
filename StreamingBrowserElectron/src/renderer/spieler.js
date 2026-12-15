@@ -4494,7 +4494,9 @@ function introStarten() {
   introEbene.hidden = false;
   introBild.muted = bild.muted;
   introBild.volume = Math.max(0, Math.min(1, Number(lautstaerke.value) / 100 || bild.volume || 1));
-  try { introBild.currentTime = 0; } catch { /* noch nicht geladen */ }
+  // Die Datei kommt erst jetzt; danach wird der Decoder wieder freigegeben.
+  introBild.preload = "auto";
+  introBild.src = "assets/elfix-intro.mp4";
   introBild.play().catch(() => introEnde());
   clearTimeout(introUhr);
   // Haengt das Video (Datei fehlt, Decoder streikt), nie laenger als 9 s.
@@ -4507,7 +4509,12 @@ function introEnde() {
   clearTimeout(introUhr);
   try { introBild.pause(); } catch { /* egal */ }
   introEbene.classList.add("geht");
-  setTimeout(() => { if (!introAktiv) introEbene.hidden = true; }, 280);
+  setTimeout(() => {
+    if (introAktiv) return;
+    introEbene.hidden = true;
+    introBild.removeAttribute("src");
+    introBild.load();
+  }, 280);
   if (introHaelt) {
     introHaelt = false;
     bild.play().catch(() => {});

@@ -3,7 +3,10 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
-## 2.1.23 — 15. Dezember 2026
+## 2.1.24 — 15. Dezember 2026
+
+2.1.23 ist nie erschienen (ein Player-Test zählte das neue Intro-Video als zweiten Abspieler). 2.1.24 enthält alles von dort; das Intro-Video wird zudem erst beim Abspielen geladen.
+
 
 - **„Hey ELFIX“ versteht echte Stimmen.** Gemessen mit einer echten Stimme über ein Headset: 30 von 30 Befehlen führten genau das Gesagte aus (vorher kam teils Unsinn an, etwa eine Titelsuche nach „mutins fucking stream“). Die genaue Erkennung nutzt jetzt Qwen3-ASR 1.7B (2,5 GB, wählbar; 0.6B bleibt als leichte Wahl) und bekommt die eigenen Titel als Hilfe mit: 3 statt 24 % falsche Wörter, 111 von 116 gesprochenen Titeln richtig.
 - **Weckwort mit Zweitprüfung.** Klingt ein Satz für Vosk nur beinahe nach „Hey ELFIX“, hört die genaue Erkennung ihn sich an. Mit echter Stimme 24 von 24 statt 19 von 24, ohne Fehlalarm bei Filmsätzen.

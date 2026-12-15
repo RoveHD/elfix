@@ -81,7 +81,7 @@ app.whenReady().then(async()=>{
   await js("regler.dispatchEvent(new PointerEvent('pointermove',{clientX:regler.getBoundingClientRect().left+8})); regler.dispatchEvent(new PointerEvent('pointerleave'))");
   await pause(150);
   assert.equal(await js("vorschauKasten.hidden"),true,"Ein ausstehender Maus-Frame oeffnet die Vorschau nach Verlassen nicht erneut");
-  assert.equal(await js("document.querySelectorAll('video').length"),1,"Verlassen startet keinen verspaeteten Vorschau-Decoder");
+  assert.equal(await js("document.querySelectorAll('video:not(#elfixIntroBild)').length"),1,"Verlassen startet keinen verspaeteten Vorschau-Decoder");
   await js("regler.dispatchEvent(new PointerEvent('pointerdown')); regler.value='800'; regler.dispatchEvent(new Event('input'))");
   assert.ok(Math.abs(await js("bild.currentTime")-.3)<.05,"Ziehen bleibt bis zum Loslassen eine Vorschau");
   await js("regler.dispatchEvent(new Event('change'))");
@@ -93,6 +93,6 @@ app.whenReady().then(async()=>{
   const rot=await js("Array.from(vorschauBild.getContext('2d').getImageData(120,67,1,1).data)");
   assert.ok(rot[0]>180&&rot[2]<80,`Anfang zeigt rotes Bild: ${rot}`);
   await js("spulVorschauVerbergen()");
-  assert.equal(await js("document.querySelectorAll('video').length"),1,"Zweiter Abspieler wird nach Verlassen entfernt");
+  assert.equal(await js("document.querySelectorAll('video:not(#elfixIntroBild)').length"),1,"Zweiter Abspieler wird nach Verlassen entfernt");
   console.log("OK Echter Player: rote/blaue Videovorschau, Range, Hauptvideo unveraendert, genau ein Seek beim Loslassen und Cleanup");
 }).then(()=>ende(0),e=>ende(1,e));
