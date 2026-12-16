@@ -83,6 +83,8 @@ const WERKZEUGE = {
   was_laeuft: { text: "AUSKUNFT: was gerade laeuft (Folge, Fassung, Hoster, Upscaling)", param: {}, pflicht: [], auskunft: true },
   empfehlungen: { text: "AUSKUNFT: Vorschläge/Empfehlungen (dreht den Vorschlags-Automaten), optional aehnlich_wie einem Titel, art anime/serie/film",
     param: { aehnlich_wie: T.text(), art: T.wahl("egal", "anime", "serie", "film") }, pflicht: [], auskunft: true },
+  titel_info: { text: "AUSKUNFT: worum geht es in einem Titel, ist er gut, Genres, Bewertung - aus echten Daten (nie aus dem Kopf)",
+    param: { titel: T.text() }, pflicht: ["titel"], auskunft: true },
   nochmal_drehen: { text: "die Vorschläge neu würfeln (nochmal, reroll, andere Vorschläge), solange der Vorschlags-Automat offen ist", param: {}, pflicht: [] },
   diagnose: { text: "AUSKUNFT: warum es ruckelt, haengt oder laedt; Leistung und Fehler", param: {}, pflicht: [], auskunft: true },
   navigieren: { text: "Ansicht der App oeffnen (start = ELFIX-Startseite)", param: { ziel: T.wahl(...NAVIGATION) }, pflicht: ["ziel"] },
@@ -218,6 +220,17 @@ function anbieterFinden(satz, liste) {
   return { anbieter: bester.anbieter, startseite, suche };
 }
 
+// Will der Satz den Ton an oder aus, und ist er das schon? -> "an"/"aus"/"".
+function stummSchon(satz, lage) {
+  if (!lage || typeof lage.stumm !== "boolean") return "";
+  const flach = befehle.flach(satz);
+  const an = /\b(?:ton (?:wieder )?(?:an|ein|zuruck|zurueck)|unmute\w*|entstumm\w*|sound (?:on|an)|laut machen)\b/.test(flach);
+  const aus = /\b(?:ton (?:aus|weg|ab)|kein ton|mute|muten|stumm|sound (?:off|aus)|ruhe)\b/.test(flach) && !an;
+  if (an && !lage.stumm) return "an";
+  if (aus && lage.stumm) return "aus";
+  return "";
+}
+
 // Schritte, die einen laufenden Player brauchen.
 const BRAUCHT_PLAYER = new Set(["wiedergabe", "untertitel", "tempo", "spulen", "springen", "hoster", "bild"]);
 
@@ -249,6 +262,16 @@ const BELEG_ANSICHT = {
   einstellungen_upscaling: /einstell|setting|upscal|bild|hochrechn/,
   einstellungen_ton: /einstell|setting|ton|audio|sound/
 };
+
+const WEITER_ALLEIN = /^(?:hey |elfix |bitte )*(?:(?:spiel|mach|geh|schau)\w* )?weiter(?: bitte| jetzt| gehts| geht s)?$/;
+const KORREKTUR = /\b(?:nein|na|naa|doch|ich meinte|meinte|eigentlich|stattdessen|nicht so|falsch)\b/;
+
+// Freie Antworten, die etwas behaupten, was aus Daten kommen muss.
+const TITEL_FRAGE = /\b(?:worum geht|um was geht|was ist|wer ist|lohnt sich|ist \S+(?: \S+){0,4} gut|kennst du|erzahl\w* .*(?:uber|ueber|von)|handlung|what is|what s|tell me about|is \S+(?: \S+){0,4} (?:good|worth))\b/;
+const BESCHREIBUNG = /\b(?:ist ein|ist eine|handelt von|geht es um|es geht um|folgt dem|folgt der|is a|is an|is about|follows)\b/;
+const EMPFEHLUNG_ANTWORT = /\b(?:ich empfehle|empfehle dir|meine empfehlung|wie war\w* es mit|probier\w* (?:mal|doch)|schau dir .* an|konnte dir gefallen|koennte dir gefallen|i recommend|how about|you might like)\b/;
+// "Starten", "abspielen", "los" ohne weiteres Wort.
+const STARTEN_ALLEIN = /^(?:hey |elfix |bitte )*(?:start\w*|abspielen|play|los|leg los|spiel\w*(?: ab)?)(?: bitte| mal| jetzt)?$/;
 
 // Vorschlags-Automat ohne KI.
 const VORSCHLAG = /\b(?:schlag\w* .*vor|vorschl\w*|empfiehl\w*|empfehl\w*|was soll ich (?:heute |jetzt )?schauen|slot ?maschine|slotmachine|automat\w*|suggest\w*|recommend\w*)\b/;
@@ -306,6 +329,10 @@ function planBelegen(schritte, satz) {
     if (BELEG[schritt.tool] && !BELEG[schritt.tool].test(flach)) return false;
     if (schritt.tool === "wiedergabe" && BELEG_WIEDERGABE[schritt.aktion] && !BELEG_WIEDERGABE[schritt.aktion].test(flach)) return false;
     if (schritt.tool === "navigieren" && BELEG_ANSICHT[schritt.ziel] && !BELEG_ANSICHT[schritt.ziel].test(flach)) return false;
+    // "Starten." wurde "naechste Folge" (15.12.2026): ein relativer Wechsel
+    // nur, wenn der Satz von Folgen, weiter oder zurueck spricht.
+    if (schritt.tool === "folge" && schritt.relativ !== undefined && !schritt.titel && schritt.staffel === undefined && schritt.folge === undefined
+      && !/nachst|naechst|next|weiter|vorherig|vorig|zuruck|zurueck|folge|episode|skip|ubersp|uebersp|nochmal|davor|danach|previous|back|forward|volge/.test(flach)) return false;
     if (TITELSCHRITT(schritt)) {
       if (titelSchon) return false;
       titelSchon = true;
@@ -397,8 +424,8 @@ const NEIN = /^(?:nein|na|naa|nö|noe|nicht|lieber nicht|abbrechen|stopp|halt|no
 // ueber kleine Woerter, die in Titeln selten sind. Bei Gleichstand gilt die
 // eingestellte Sprache.
 const MARKER = {
-  de: /\b(?:der|die|das|den|dem|und|aber|ist|ich|mir|mich|was|warum|wie|nicht|bitte|mach|spiel|folge|nachste|naechste|auf|mit|zu|von|ein|eine|noch|doch|lieber|des|i|is|ned|a bissl|oida|es|geht|gehts|worum|wer|wo|wann|sich|lohnt|gibt|kann|kannst|du|dir|dich|mein|meine|hab|habe|bin|sind|gut|danke|erzahl|einen|einem|im|am|um|fur|uber|eigentlich|offne|oeffne|zeig|schau|geh|gemma|heast|wos|hob|gschaut)\b/g,
-  en: /\b(?:the|and|but|is|it|i|me|my|what|why|how|not|please|play|episode|next|on|with|to|of|a|an|some|something|like|find|turn|skip|show|did|last|you|your|about|worth|tell|joke|thanks|thank)\b/g,
+  de: /\b(?:der|die|das|den|dem|und|aber|ist|ich|mir|mich|was|warum|wie|nicht|bitte|mach|spiel|folge|nachste|naechste|auf|mit|zu|von|ein|eine|noch|doch|lieber|des|i|is|ned|a bissl|oida|es|geht|gehts|worum|wer|wo|wann|sich|lohnt|gibt|kann|kannst|du|dir|dich|mein|meine|hab|habe|bin|sind|gut|danke|erzahl|einen|einem|im|am|um|fur|uber|eigentlich|offne|oeffne|zeig|schau|geh|gemma|heast|wos|hob|gschaut|an|aus|wieder|ton|lauter|leiser)\b/g,
+  en: /\b(?:the|and|but|is|it|i|me|my|what|why|how|not|please|play|episode|next|on|with|to|of|a|some|something|like|find|turn|skip|show|did|last|you|your|about|worth|tell|joke|thanks|thank)\b/g,
   fr: /\b(?:le|la|les|et|mais|est|je|moi|quoi|pourquoi|comment|pas|joue|episode|suivant|avec|sur)\b/g,
   es: /\b(?:el|los|las|y|pero|es|yo|que|por que|como|no|por favor|reproduce|episodio|siguiente|con)\b/g,
   it: /\b(?:il|lo|gli|e|ma|io|cosa|perche|come|non|per favore|riproduci|episodio|prossimo|con)\b/g
@@ -530,6 +557,11 @@ const TEXTE = {
     abgebrochen: "Ok, nichts geändert",
     navigiert: "Öffne {ziel}",
     anbieterOffen: "Öffne {name}",
+    tonSchonAn: "Der Ton ist schon an",
+    tonSchonAus: "Der Ton ist schon aus",
+    titelInfo: "{titel}: {text}",
+    titelUnbekannt: "Zu „{titel}“ finde ich nichts – bei deinen Anbietern gibt es den Titel nicht",
+    titelOhneDaten: "„{titel}“ gibt es bei {anbieter}, aber ich habe keine Beschreibung dazu",
     anbieterSuche: "Suche auf {name} nach {suche}",
     anbieterFehlt: "{name} ist in ELFIX nicht als Anbieter eingerichtet",
     einstellung: "{name}: {zustand}",
@@ -589,6 +621,11 @@ const TEXTE = {
     abgebrochen: "Ok, nothing changed",
     navigiert: "Opening {ziel}",
     anbieterOffen: "Opening {name}",
+    tonSchonAn: "The sound is already on",
+    tonSchonAus: "The sound is already off",
+    titelInfo: "{titel}: {text}",
+    titelUnbekannt: "I can't find “{titel}” – your providers don't have it",
+    titelOhneDaten: "{anbieter} has “{titel}”, but I have no description",
     anbieterSuche: "Searching {name} for {suche}",
     anbieterFehlt: "{name} isn't set up as a provider in ELFIX",
     einstellung: "{name}: {zustand}",
@@ -778,6 +815,10 @@ const SYSTEM = [
   "- Player zu, schließen, beenden, aus = player_schliessen (nicht vollbild).",
   "- YouTube, Aniworld, S.to, Filmo, Google und alles unter \"Anbieter\" im Kontext sind Webseiten: anbieter (nie oeffnen, suchen oder navigieren). \"YouTube Startseite\" = anbieter startseite true. \"such auf YouTube nach X\" = anbieter suche X.",
   "- Was kommt neu, neue Folgen diese Woche = navigieren kalender.",
+  "- Fragen zu einem bestimmten Titel (worum geht es, was ist X, lohnt sich X, ist X gut) = titel_info. Beschreibe NIE Titel aus dem Kopf und nenne nie Titel, die nicht im Kontext stehen oder von einem Werkzeug kommen.",
+  "- Ist eine Anbieterseite offen (z. B. YouTube) und wird ein Video oder Begriff genannt, ist das eine Suche dort: anbieter mit diesem Namen und suche.",
+  "- Starten/abspielen ohne 'nächste' = wiedergabe abspielen (oder weiterschauen mit dem Fokus-Titel), nie folge relativ.",
+  "- Sag nur 'kann ich nicht', wenn es wirklich kein passendes Werkzeug gibt.",
   "- Schlag was vor, was soll ich schauen, Empfehlung, Vorschläge, Slotmaschine, Automat = empfehlungen (art nur wenn genannt). Danach: nochmal, reroll, was anderes, dreh nochmal = nochmal_drehen; Nummer/der zweite = auswahl.",
   "- \"Startseite\" ohne Anbieter = navigieren start (ELFIX). öffne/zeig Verlauf, Rückblick, Kalender, Watchlist, Mediathek = navigieren (keine Auskunft).",
   "- Verhörte Anbieter: jutjub, you tube, u tube = YouTube; es to, s punkt to = S.to; ani world, ani welt = Aniworld; gugel = Google.",
@@ -804,6 +845,7 @@ const SYSTEM = [
   "Satz: öffne den verlauf -> {\"sprache\":\"de\",\"schritte\":[{\"tool\":\"navigieren\",\"ziel\":\"verlauf\"}],\"antwort\":\"\",\"frage\":\"\"}",
   "Satz: hey wie gehts dir -> {\"sprache\":\"de\",\"schritte\":[],\"antwort\":\"Mir geht's gut, danke! Soll ich dir was anmachen?\",\"frage\":\"\"}",
   "Satz: worum geht es in death note -> {\"sprache\":\"de\",\"schritte\":[],\"antwort\":\"Ein Schüler findet ein Notizbuch, mit dem er jeden töten kann, dessen Namen er hineinschreibt – und ein genialer Detektiv jagt ihn.\",\"frage\":\"\"}",
+  "Satz: worum geht es in frieren -> {\"sprache\":\"de\",\"schritte\":[{\"tool\":\"titel_info\",\"titel\":\"Frieren\"}],\"antwort\":\"\",\"frage\":\"\"}",
   "Satz: geh bitte buch mir einen flug -> {\"sprache\":\"de\",\"schritte\":[],\"antwort\":\"Das kann ELFIX nicht.\",\"frage\":\"\"}"
 ].join("\n");
 
@@ -917,6 +959,9 @@ function erstellen(wege) {
     navigieren = () => {},
     anbieter: anbieterListe = () => [],
     anbieterOeffnen = async () => ({ ok: false }),
+    anbieterAktuell = () => null,
+    titelInfo = async () => null,
+
     einstellungSetzen = async () => ({ ok: false }),
     nachFolgeAufhoeren = async () => ({ ok: false }),
     spielerSchliessen = async () => ({ ok: false }),
@@ -1059,8 +1104,12 @@ function erstellen(wege) {
     if (schritt.aehnlich_wie) schritt = { ...schritt, aehnlich_wie: titelAufloesen(schritt.aehnlich_wie, kontext.satz) };
     const lage = kontext.lage;
     switch (schritt.tool) {
-      case "wiedergabe":
+      case "wiedergabe": {
+        // "stumm" schaltet um - "Ton an" bei hoerbarem Ton darf nicht stumm machen.
+        const schon = schritt.aktion === "stumm" ? stummSchon(kontext.satz, lage) : "";
+        if (schon) return ergebnis(true, schon === "an" ? "tonSchonAn" : "tonSchonAus", s);
         return { ok: true, klassisch: await regeln.ausfuehren({ absicht: schritt.aktion, sprache: s }) };
+      }
       case "lautstaerke":
         if (schritt.aktion !== "setzen") return { ok: true, klassisch: await regeln.ausfuehren({ absicht: schritt.aktion, sprache: s }) };
         if (lage.art !== "spieler") return ergebnis(false, lage.art ? "nurSpieler" : "nichtsLaeuft", s);
@@ -1174,6 +1223,18 @@ function erstellen(wege) {
         const stand = roh && Array.isArray(roh.befunde) ? roh : diagnoseBewerten(roh || { art: lage.art }, s);
         if (!stand.befunde?.length) return ergebnis(true, "diagnoseOk", s, { details: (stand.details || []).join(", ") || "–" }, { auskunft: true });
         return ergebnis(true, "diagnose", s, { befunde: stand.befunde.join(" ") }, { auskunft: true });
+      }
+      case "titel_info": {
+        // Aus echten Daten (Anbieter + AniList/TMDB), nie aus dem Modell:
+        // gemessen 15.12.2026 erfand es "Bengus der Fisch ... ein lustiges
+        // Anime mit einem Fisch-Helden" und blieb auf Nachfrage dabei.
+        const gesucht = titelAufloesen(schritt.titel, kontext.satz) || schritt.titel;
+        let info = null;
+        try { info = await titelInfo(gesucht); } catch { info = null; }
+        if (!info?.gefunden) return ergebnis(true, "titelUnbekannt", s, { titel: gesucht }, { auskunft: true });
+        fokus = { titel: info.titel };
+        if (!info.text) return ergebnis(true, "titelOhneDaten", s, { titel: info.titel, anbieter: info.anbieter || "" }, { auskunft: true });
+        return ergebnis(true, "titelInfo", s, { titel: info.titel, text: info.text }, { auskunft: true });
       }
       case "navigieren":
         navigieren(schritt.ziel);
@@ -1353,7 +1414,25 @@ function erstellen(wege) {
    *  - "oeffne den Verlauf" oeffnet die Ansicht statt eine Auskunft zu geben.
    */
   function planAnbieterUndAnsicht(schritte, satz) {
-    const genannt = anbieterFinden(satz, anbieterListe());
+    let genannt = anbieterFinden(satz, anbieterListe());
+    // Ist eine Anbieterseite offen, gilt sie als genannt, wenn der Schritt
+    // sie meint (gemessen: "Oeffne <Videotitel> Video" auf YouTube verlor den
+    // Anbieter und wurde eine Titelsuche).
+    const aktuell = genannt ? null : anbieterAktuell();
+    if (aktuell) {
+      const flachSatz = befehle.flach(satz);
+      const imSatz = (text) => {
+        const worte = befehle.flach(text).split(" ").filter((w) => w.length > 2);
+        return worte.length > 0 && worte.filter((w) => flachSatz.includes(w)).length / worte.length >= 0.6;
+      };
+      const schritt = schritte.find((x) => x.tool === "anbieter" && (anbieterFlach(x.name) === anbieterFlach(aktuell.name) || anbieterFinden(x.name, [aktuell])));
+      const titelSchritt = schritte.find((x) => x.tool === "oeffnen" || x.tool === "suchen");
+      if (schritt && (!schritt.suche || imSatz(schritt.suche))) {
+        genannt = { anbieter: aktuell, startseite: schritt.startseite === true && /start|home|haupt/.test(flachSatz), suche: schritt.suche || "" };
+      } else if (titelSchritt && /\bvideo|\bclip/.test(flachSatz) && imSatz(titelSchritt.titel || titelSchritt.text || "")) {
+        genannt = { anbieter: aktuell, startseite: false, suche: titelSchritt.titel || titelSchritt.text };
+      }
+    }
     const titel = titelklang.finden(satz, bibliothek().eintraege);
     // Ein Titel der eigenen Ablage, der nicht selbst der Anbieter ist
     // ("oeffne Bleach auf Aniworld"), bleibt ein Oeffnen.
@@ -1389,11 +1468,59 @@ function erstellen(wege) {
     return liste;
   }
 
+  /**
+   * Zwei Faelle, in denen das Modell beim Folgenwechsel daneben lag (E2E,
+   * 16.12.2026):
+   *  - "weiter" (pausiert) wurde "naechste Folge" - ein blosses "weiter" ist
+   *    Fortsetzen.
+   *  - "nein, ich meinte nur eine Folge weiter" nach "zwei Folgen weiter"
+   *    sprang noch einmal: eine Korrektur verrechnet den vorigen Sprung.
+   */
+  function folgeKorrigieren(schritte, satz) {
+    const flach = befehle.flach(satz);
+    if (WEITER_ALLEIN.test(flach)) {
+      return schritte.map((x) => (x.tool === "folge" && x.relativ !== undefined && !x.titel ? { tool: "wiedergabe", aktion: "abspielen" } : x));
+    }
+    if (!KORREKTUR.test(flach)) return schritte;
+    const vorher = gespraech.length && jetzt() - zuletztZug < GESPRAECH_MS ? gespraech[gespraech.length - 1] : null;
+    const alt = vorher?.schritte?.find((x) => x.tool === "folge" && typeof x.relativ === "number" && !x.titel);
+    if (!alt) return schritte;
+    return schritte.map((x) => (x.tool === "folge" && typeof x.relativ === "number" && !x.titel
+      ? { ...x, relativ: x.relativ - alt.relativ } : x)).filter((x) => !(x.tool === "folge" && x.relativ === 0));
+  }
+
+  /**
+   * Eine freie Antwort des Modells (schritte []) pruefen: beschreibt sie
+   * einen Titel oder schlaegt sie welche vor, kommt das stattdessen aus den
+   * echten Werkzeugen. -> Ersatzschritt oder null.
+   */
+  function antwortPruefen(antwort, satz) {
+    const a = befehle.flach(antwort);
+    const flach = befehle.flach(satz);
+    if (anbieterFinden(satz, anbieterListe())) return null;
+    if (EMPFEHLUNG_ANTWORT.test(a) || (VORSCHLAG.test(flach) && !TITEL_FRAGE.test(flach))) return { tool: "empfehlungen", art: "egal" };
+    const titel = titelAusFrage(satz);
+    if (titel && (TITEL_FRAGE.test(flach) || BESCHREIBUNG.test(a))) return { tool: "titel_info", titel };
+    return null;
+  }
+
+  function titelAusFrage(satz) {
+    const eigen = titelklang.finden(satz, bibliothek().eintraege);
+    if (eigen) return eigen.titel;
+    const rest = String(satz || "").replace(/[?!.]+$/g, "")
+      .replace(/^(?:hey\s+)?(?:elfix[,\s]+)?(?:sag\s+mal[,\s]+|weißt\s+du[,\s]+|weisst\s+du[,\s]+)?(?:worum\s+geht(?:'?s|\s+es)\s+(?:in|bei)|um\s+was\s+geht(?:'?s|\s+es)\s+(?:in|bei)|was\s+ist(?:\s+eigentlich)?|wer\s+ist|lohnt\s+sich|ist|kennst\s+du|erzähl\s+(?:mir\s+)?(?:was\s+)?(?:über|von)|erzaehl\s+(?:mir\s+)?(?:was\s+)?(?:ueber|von)|what\s+is|what's|tell\s+me\s+about|is)\s+/i, "")
+      .replace(/\s+(?:gut|eigentlich|so|denn|überhaupt|ueberhaupt|good|worth\s+it|any\s+good)$/i, "").trim();
+    if (!rest || rest === satz.trim() || rest.split(/\s+/).length > 7) return "";
+    if (/^(?:ein|eine|einen|der|die|das|es|du|ich|mein|dein|the|a|an|it|you)\b/i.test(rest)) return "";
+    return rest;
+  }
+
   /** Einen geprueften Plan ausfuehren und eine einzige Antwort geben. */
   async function planAusfuehren(planRoh, satz, quelle) {
     // Erst aussortieren, was der Satz nicht hergibt - dann sieht die Rettung
     // unten, ob ueberhaupt etwas Brauchbares uebrig ist.
     let plan = { ...planRoh, schritte: planAnbieterUndAnsicht(planBelegen(planRoh.schritte, satz), satz) };
+    plan = { ...plan, schritte: folgeKorrigieren(plan.schritte, satz) };
     const s = spracheErkennen(satz, sprache());
     // Eine Bestaetigung des Modells in der falschen Sprache wird nicht
     // gesagt - dann sprechen die Ergebnisse der Schritte fuer sich.
@@ -1412,6 +1539,17 @@ function erstellen(wege) {
     if (!plan.schritte.length && !plan.frage && START_VERB.test(befehle.flach(satz))) {
       const titelImSatz = titelklang.finden(satz, bibliothek().eintraege);
       if (titelImSatz) plan = { ...plan, schritte: [{ tool: "oeffnen", titel: titelImSatz.titel }], antwort: "" };
+    }
+    // Freie Antworten ueber Titel oder mit Vorschlaegen kommen aus dem Modell
+    // und koennen erfunden sein - dann statt der Antwort das echte Werkzeug.
+    if (!plan.schritte.length && plan.antwort) {
+      const ersatz = antwortPruefen(plan.antwort, satz);
+      if (ersatz) { protokoll(`Freie Antwort ersetzt durch ${ersatz.tool}: "${plan.antwort.slice(0, 80)}"`); plan = { ...plan, schritte: [ersatz], antwort: "" }; }
+    }
+    // "Starten" ohne laufende Wiedergabe: der zuletzt geoeffnete Titel.
+    if (!plan.schritte.length && STARTEN_ALLEIN.test(befehle.flach(satz)) && fokus?.titel) {
+      const lageJetzt = await lageLesen();
+      if (!lageJetzt.art) plan = { ...plan, schritte: [{ tool: "weiterschauen", titel: fokus.titel }], antwort: "" };
     }
     if (!plan.schritte.length) {
       const satzAntwort = plan.antwort || text("nichtVerstanden", s);
@@ -1654,9 +1792,26 @@ function erstellen(wege) {
       }
       // Plant die KI nichts, ist aber ein Grundbefehl klar erkennbar ("mute
       // den fucking stream"), wird er trotzdem ausgefuehrt.
-      if (!planAnbieterUndAnsicht(planBelegen(ergebnisKi.plan.schritte, satz), satz).length && !ergebnisKi.plan.frage && grund) {
-        protokoll(`KI ohne Plan fuer "${satz}" - Grundbefehl ${grund.absicht}`);
-        return grundAusfuehren("ki-rueckfall");
+      // Mit KI zaehlt eine offene Rueckfrage der Regeln nicht: ob ein Satz
+      // eine Auswahl ist, entscheidet die KI selbst. Gemessen (E2E, 16.12.2026):
+      // "Ton wieder an" blieb ohne Ersatz, weil eine alte Rueckfrage offen war.
+      const grundKi = grund || (!kiFrage ? grundbefehl(satz, { titelImSatz }) : null);
+      if (!planAnbieterUndAnsicht(planBelegen(ergebnisKi.plan.schritte, satz), satz).length && !ergebnisKi.plan.frage && grundKi) {
+        protokoll(`KI ohne Plan fuer "${satz}" - Grundbefehl ${grundKi.absicht}`);
+        if (grundKi.absicht === "stumm") {
+          const schon = stummSchon(satz, await lageLesen());
+          if (schon) {
+            const t = text(schon === "an" ? "tonSchonAn" : "tonSchonAus", spracheErkennen(satz, s));
+            antworten(t, { art: "ok", sprache: spracheErkennen(satz, s), quelle });
+            zustand("bereit");
+            return { getan: "stumm-schon", weg: "ki-rueckfall" };
+          }
+        }
+        let r;
+        for (let stufe = 0; stufe < grundKi.stufen; stufe += 1) r = await regeln.ausfuehren({ absicht: grundKi.absicht, sprache: spracheErkennen(satz, s) });
+        zugMerken(satz, [{ tool: `grund:${grundKi.absicht}` }], "");
+        zustand("bereit");
+        return { ...r, weg: "ki-rueckfall" };
       }
       // Lauter/leiser: sagt der Satz eindeutig "zu laut", aber die KI plant
       // "lauter", gilt der Satz (gemessen: "des is z laut" -> lauter).

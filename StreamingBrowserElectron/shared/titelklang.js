@@ -198,7 +198,11 @@
     }
     bewertet.sort((a, b) => b.punkte - a.punkte || flach(b.gruppe).length - flach(a.gruppe).length);
     let [erster, zweiter] = bewertet;
-    if (!erster || erster.punkte < schwelle) return null;
+    // Der Bonus fuer Angefangenes entscheidet zwischen aehnlichen Titeln, macht
+    // aber keinen zu schwachen Treffer zum Treffer: "ton wieder an" klang mit
+    // Bonus wie "Game of Thrones" (roh 0,68) und sperrte den Grundbefehl
+    // (E2E, 16.12.2026).
+    if (!erster || erster.punkte < schwelle || erster.rohPunkte < schwelle - 0.03) return null;
     // Gleicher Anfang: "naruto schipperten" ist Naruto Shippuden, nicht
     // Naruto - der laengere Titel gewinnt, wenn er passt und mehr vom
     // Gesagten abdeckt.

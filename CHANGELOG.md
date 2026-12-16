@@ -3,6 +3,13 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.1.27 — 16. Dezember 2026
+
+- **Hey ELFIX erfindet keine Titel mehr.** Fragen wie „worum geht es in Frieren“ oder „lohnt sich Attack on Titan“ beantwortet ELFIX aus echten Daten (AniList/TMDB) – gibt es einen Titel bei deinen Anbietern nicht, sagt es das ehrlich. Freie Beschreibungen und Empfehlungen des Sprachmodells werden nicht mehr vorgelesen, sondern durch die echten Werkzeuge ersetzt (vorher: „Bengus der Fisch ist ein lustiges Anime mit einem Fisch-Helden“).
+- **Geprüft an der echten App.** Ein neuer Prüfstand startet ELFIX mit echter KI und echter Folge und kontrolliert nach jedem Befehl, was wirklich passiert ist: 60 von 60 Fällen (Navigation, Anbieter, Vorschlags-Automat, Watchlist, Auskünfte, Player, kombinierte Befehle, Korrekturen) – die Vorversion schaffte 50. Antwortzeit im Median 0,85 s, ohne spürbare Ruckler.
+- **YouTube:** Ein Videotitel bei offenem YouTube wird dort gesucht statt in der Titelsuche; „Stopp“ auf einer YouTube-Videoseite funktioniert.
+- **Behoben:** „Ton wieder an“ ging nicht (eine alte Rückfrage blockierte, und der Satz klang für die Titelerkennung wie „Game of Thrones“); „Ton an“ schaltete bei hörbarem Ton stumm; „weiter“ und „Starten“ sprangen zur nächsten Folge; „nein, ich meinte nur eine Folge weiter“ sprang noch einmal; „Frieren“ wurde nicht gefunden; kurze Antworten kamen manchmal auf Englisch.
+
 ## 2.1.26 — 15. Dezember 2026
 
 - **Vorschlags-Automat.** „Hey ELFIX, schlag mir was vor“ (oder der Knopf „🎰 Vorschlags-Automat“ auf der Startseite): drei Walzen drehen sich und bleiben auf je einem Vorschlag stehen – mit Bild, Grund („Ähnlich wie Solo Leveling“) und Anbieter. „Nochmal“ dreht neu, ohne Wiederholungen; „Nummer 2“ oder ein Klick öffnet den Titel. Für dich, Anime, Serien oder Filme.

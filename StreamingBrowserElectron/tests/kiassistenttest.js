@@ -361,6 +361,40 @@ const plan = (schritte, antwort = "", mehr = {}) => ({ sprache: "de", schritte, 
   pruefe("Ohne Beleg im Satz keine Ansicht (\"öf\" ist nicht die Startseite)", !unsinn.log.navigiert.length);
   pruefe("Zwei-Wort-Fetzen bleiben in der eingestellten Sprache", /verstanden/.test(letzte(unsinn.log.antworten)?.text || ""), JSON.stringify(letzte(unsinn.log.antworten)));
 
+  // --- Zuverlaessigkeit (E2E-Funde 16.12.2026) ----------------------------------------------
+  const BC = "https://aniworld.to/anime/stream/black-clover/staffel-5/episode-5";
+  const tonAn = buehne({ laeuft: { art: "spieler", url: BC }, lage: { titel: "Black Clover", laeuft: true, stumm: false },
+    plaene: [plan([{ tool: "wiedergabe", aktion: "stumm" }])] });
+  await sag(tonAn, "ton an");
+  pruefe("'Ton an' bei hoerbarem Ton schaltet nicht stumm", !tonAn.log.gesteuert.length && /schon an/.test(letzte(tonAn.log.antworten)?.text || ""),
+    JSON.stringify(tonAn.log.gesteuert));
+  const tonWieder = buehne({ laeuft: { art: "spieler", url: BC }, lage: { titel: "Black Clover", laeuft: true, stumm: true },
+    plaene: [plan([{ tool: "wiedergabe", aktion: "abspielen" }])] });
+  await sag(tonWieder, "ton wieder an");
+  pruefe("'Ton wieder an' als 'abspielen' geplant: Grundbefehl schaltet den Ton", tonWieder.log.gesteuert.some((g) => g.befehl === "stumm")
+    && !/verstanden|didn/.test(letzte(tonWieder.log.antworten)?.text || ""), JSON.stringify(tonWieder.log));
+  const weiterPause = buehne({ laeuft: { art: "spieler", url: BC }, lage: { titel: "Black Clover", laeuft: false }, plaene: [plan([{ tool: "folge", relativ: 1 }])] });
+  await sag(weiterPause, "weiter");
+  pruefe("Blosses 'weiter' setzt fort statt naechster Folge", weiterPause.log.gesteuert.some((g) => g.befehl === "abspielen")
+    && !weiterPause.log.gesteuert.some((g) => g.befehl === "folge" || g.befehl === "naechste"), JSON.stringify(weiterPause.log.gesteuert));
+  const korr = buehne({ laeuft: { art: "spieler", url: BC }, lage: { titel: "Black Clover", laeuft: true },
+    plaene: [plan([{ tool: "folge", relativ: 2 }]), plan([{ tool: "folge", relativ: 1 }])] });
+  await sag(korr, "spring zwei folgen weiter");
+  await sag(korr, "nein ich meinte nur eine folge weiter");
+  pruefe("Korrektur verrechnet den vorigen Sprung (2, dann 'nur eine' = eine zurueck)", korr.log.gesteuert.at(-1)?.befehl === "vorherige", JSON.stringify(korr.log.gesteuert));
+  const starten = buehne({ plaene: [plan([{ tool: "folge", relativ: 1 }])] });
+  starten.a.verarbeiten && await sag(starten, "starten");
+  pruefe("'Starten' ohne 'naechste' wechselt keine Folge", !starten.log.gesteuert.some((g) => g.befehl === "folge" || g.befehl === "naechste"));
+  const erfunden = buehne({ plaene: [{ sprache: "de", schritte: [], antwort: "Bengus der Fisch ist ein lustiges Anime mit einem Fisch-Helden.", frage: "" }] });
+  await sag(erfunden, "was ist bengus der fisch");
+  pruefe("Erfundene Titelbeschreibung wird nicht gesagt", !/lustig|Fisch-Held/.test(letzte(erfunden.log.antworten)?.text || "")
+    && /finde ich nichts/.test(letzte(erfunden.log.antworten)?.text || ""), JSON.stringify(letzte(erfunden.log.antworten)));
+  const empfohlen = buehne({ automatWeg: async () => ({ walzen: [{ titel: "Frieren", url: "https://aniworld.to/anime/stream/frieren", providerId: "a1" }] }),
+    plaene: [{ sprache: "de", schritte: [], antwort: "Ich empfehle dir Sword Art Online, das ist super.", frage: "" }] });
+  await sag(empfohlen, "was soll ich heute anschauen");
+  pruefe("Freie Empfehlung des Modells wird durch den Automaten ersetzt", /Frieren/.test(letzte(empfohlen.log.antworten)?.text || "")
+    && !/Sword Art/.test(letzte(empfohlen.log.antworten)?.text || ""), JSON.stringify(letzte(empfohlen.log.antworten)));
+
   // --- Vorschlags-Automat ---------------------------------------------------------------------
   const gedreht = [];
   const automatWeg = async (wunsch) => {

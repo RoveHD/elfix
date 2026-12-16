@@ -8651,6 +8651,8 @@ function sprachassistentHolen() {
       watchlistSetzen: assistentWatchlist,
       navigieren: (ziel) => sprachsucheAnOberflaeche({ typ: "navigieren", ziel }),
       anbieter: () => enabledProviders().map((item) => ({ id: item.id, name: item.name, url: item.startUrl })),
+      anbieterAktuell: assistentAnbieterAktuell,
+      titelInfo: assistentTitelInfo,
       anbieterOeffnen: async ({ id, startseite, suche }) => {
         const provider = enabledProviders().find((item) => item.id === id);
         if (!provider) return { ok: false };
@@ -8846,7 +8848,7 @@ function automatHolen() {
         } else {
           const befehle = require("../shared/sprachbefehle");
           const gruppen = await sprachassistentSuchen(titel);
-          const quelle = gruppen.find((eintrag) => befehle.titelPunkte(titel, eintrag.titel) >= 0.7)?.quellen?.[0];
+          const quelle = gruppen.find((eintrag) => assistentTitelPasst(titel, eintrag.titel))?.quellen?.[0];
           if (quelle) { url = quelle.url; provider = enabledProviders().find((eintrag) => eintrag.id === quelle.providerId); }
         }
         if (!url || !provider) return [];
@@ -8887,7 +8889,7 @@ async function assistentEmpfehlungen({ aehnlichWie = "", art = "" } = {}) {
       provider = enabledProviders().find((eintrag) => eintrag.id === eigen.eintrag.providerId);
     } else {
       const gruppen = await sprachassistentSuchen(aehnlichWie);
-      const gruppe = gruppen.find((eintrag) => befehle.titelPunkte(aehnlichWie, eintrag.titel) >= 0.7);
+      const gruppe = gruppen.find((eintrag) => assistentTitelPasst(aehnlichWie, eintrag.titel));
       const quelle = gruppe?.quellen?.[0];
       if (quelle) {
         url = quelle.url;
@@ -9164,9 +9166,62 @@ function sprachassistentWiedergabe() {
   if (spielerLauf && isLiveView(spielerView)) return { art: "spieler", url: spielerLauf.url || "" };
   if (isLiveView(activeView) && overlayReasons.size === 0) {
     const url = activeView.webContents.getURL();
-    if (istAbspielseite(url) || isKnownVideoHosterUrl(url)) return { art: "seite", url };
+    // Auch ein YouTube-Video ist eine Wiedergabe: "Stopp" auf einer
+    // Videoseite ergab vorher "Gerade laeuft nichts" (15.12.2026).
+    if (istAbspielseite(url) || isKnownVideoHosterUrl(url) || (youtube.istYoutubeUrl(url) && youtube.videoKennung(url))) return { art: "seite", url };
   }
   return { art: "" };
+}
+
+// Welche Anbieterseite gerade offen ist (fuer "Video ..." ohne Anbieternamen).
+function assistentAnbieterAktuell() {
+  if (spielerLauf || !isLiveView(activeView) || overlayReasons.size > 0) return null;
+  const provider = activeProvider();
+  return provider ? { id: provider.id, name: provider.name, url: provider.startUrl } : null;
+}
+
+// Passt ein Suchtreffer zum gesagten Titel? "frieren" gegen "Frieren - Nach
+// dem Ende der Reise" ergab 0,66 - der Haupttitel vor "-"/":" zaehlt deshalb mit.
+function assistentTitelPasst(gesagt, titel) {
+  const befehle = require("../shared/sprachbefehle");
+  if (befehle.titelPunkte(gesagt, titel) >= 0.7) return true;
+  const flach = (wert) => befehle.flach(wert).replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+  const haupt = flach(String(titel || "").split(/\s[-–:]\s|:\s|\s\(/)[0]);
+  const wort = flach(gesagt);
+  return Boolean(wort) && (haupt === wort || befehle.titelPunkte(gesagt, haupt) >= 0.86);
+}
+
+// Was ueber einen Titel bekannt ist - aus der eigenen Ablage oder der Suche
+// bei den Anbietern, dazu AniList/TMDB. Nichts davon kommt aus dem Modell.
+async function assistentTitelInfo(titel) {
+  const befehle = require("../shared/sprachbefehle");
+  let url = "";
+  let name = "";
+  let anbieter = "";
+  const eigen = assistentTitelFinden(titel);
+  if (eigen && eigen.punkte >= 0.86) {
+    url = eigen.eintrag.url;
+    name = cleanBaseMediaTitle(eigen.eintrag.title || "", eigen.eintrag.url) || eigen.eintrag.title || titel;
+    anbieter = enabledProviders().find((eintrag) => eintrag.id === eigen.eintrag.providerId)?.name || "";
+  } else {
+    const gruppen = await sprachassistentSuchen(titel).catch(() => []);
+    const gruppe = gruppen.find((eintrag) => assistentTitelPasst(titel, eintrag.titel));
+    const quelle = gruppe?.quellen?.[0];
+    if (!quelle) return { gefunden: false };
+    url = quelle.url;
+    name = gruppe.titel;
+    anbieter = quelle.providerName || "";
+  }
+  let daten = null;
+  try { daten = await lauf.titelMetadaten(name, url); } catch { daten = null; }
+  const beschreibung = String(daten?.beschreibung || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+  // Zwei Saetze reichen zum Vorlesen; Genres und Bewertung, wenn es sie gibt.
+  const saetze = beschreibung.match(/[^.!?]+[.!?]+/g) || (beschreibung ? [beschreibung] : []);
+  let kurz = saetze.slice(0, 2).join(" ").trim().slice(0, 320);
+  const genres = (Array.isArray(daten?.genres) ? daten.genres : []).map((g) => String(typeof g === "string" ? g : g?.name || g?.label || "")).filter(Boolean).slice(0, 3);
+  const zusatz = [genres.length ? genres.join(", ") : "", typeof daten?.bewertung === "number" && daten.bewertung > 0 ? `${daten.bewertung.toFixed(1).replace(".", ",")} von 10` : ""].filter(Boolean).join(" · ");
+  if (zusatz) kurz = kurz ? `${kurz} (${zusatz})` : zusatz;
+  return { gefunden: true, titel: name, anbieter, text: kurz };
 }
 
 // Ueber die Fernbedienungswege (fernBefehl), mit zwei Ergaenzungen: eine

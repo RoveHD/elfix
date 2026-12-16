@@ -54,6 +54,8 @@ pruefe("Ein Satz mit einem Titel ist kein Nachplappern", !k.kontextEcho("Hey Elf
   pruefe("Gleichstand: angefangenes Bleach schlaegt nie geschauten Film Blitz", k.finden("Blitz öffnen.", liste)?.titel === "Bleach");
   pruefe("Eindeutig gesagt bleibt eindeutig", k.finden("öffne blue lock", liste)?.titel === "Blue Lock");
 }
+pruefe("Angefangen-Bonus macht keinen schwachen Treffer ('ton wieder an' ist nicht Game of Thrones)",
+  k.finden("ton wieder an", [{ ...k.vorbereiten("Game of Thrones"), angefangen: true }]) === null);
 pruefe("Bleach klingt deutsch wie blitsch", k.deutschGesprochen("Bleach") === "blitsch" && k.koelner("blitsch") === k.koelner("Blitz"));
 
 const ok = pruefungen.filter(Boolean).length;
