@@ -3,7 +3,10 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
-## 2.1.27 — 16. Dezember 2026
+## 2.1.28 — 16. Dezember 2026
+
+2.1.27 ist nie erschienen: die Abhängigkeitsprüfung meldete eine neue Sicherheitslücke in semver (ReDoS, behoben in 7.8.6). 2.1.28 enthält alles von dort und hebt semver an.
+
 
 - **Hey ELFIX erfindet keine Titel mehr.** Fragen wie „worum geht es in Frieren“ oder „lohnt sich Attack on Titan“ beantwortet ELFIX aus echten Daten (AniList/TMDB) – gibt es einen Titel bei deinen Anbietern nicht, sagt es das ehrlich. Freie Beschreibungen und Empfehlungen des Sprachmodells werden nicht mehr vorgelesen, sondern durch die echten Werkzeuge ersetzt (vorher: „Bengus der Fisch ist ein lustiges Anime mit einem Fisch-Helden“).
 - **Geprüft an der echten App.** Ein neuer Prüfstand startet ELFIX mit echter KI und echter Folge und kontrolliert nach jedem Befehl, was wirklich passiert ist: 60 von 60 Fällen (Navigation, Anbieter, Vorschlags-Automat, Watchlist, Auskünfte, Player, kombinierte Befehle, Korrekturen) – die Vorversion schaffte 50. Antwortzeit im Median 0,85 s, ohne spürbare Ruckler.

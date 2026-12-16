@@ -55,6 +55,11 @@ const AUSNAHMEN = {
 // verlangen ^7.5.7, eine reparierte 7er-Fassung gibt es nicht. package.json
 // ueberschreibt tar deshalb auf 8.0.5 - die Aufrufe dort (create mit gzip,
 // extract mit strip) sind in 8 unveraendert und per require ladbar.
+// semver >= 7.0.0 < 7.8.6 (GHSA-rfgr-cjwv-66j6, ReDoS beim Lesen von
+// Versionsbereichen) steht ebenfalls nicht hier: 7.8.6 ist repariert und
+// innerhalb von ^7 verträglich - package.json hebt nur die 7er-Linie an
+// ("semver@^7.0.0"); die 5er/6er anderer Pakete sind nicht betroffen
+// (16.12.2026, liess den Release 2.1.27 scheitern).
 
 function bericht() {
   try {
