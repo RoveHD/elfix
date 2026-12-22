@@ -26,13 +26,16 @@ const befehle = require("../shared/sprachbefehle");
 const klassisch = require("./sprachassistent");
 const folgenadresse = require("../shared/folgenadresse");
 const titelklang = require("../shared/titelklang");
+const katalog = require("./ki-einstellungen");
 
 // Ein Gespraech endet nach zehn Minuten Ruhe - danach ist "die Serie" nicht
 // mehr die von vorhin.
 const GESPRAECH_MS = 10 * 60000;
 const ZUEGE = 6;
 const BESTAETIGUNG_MS = 25000;
-const MAX_SCHRITTE = 4;
+// Acht: "Starte Bleach auf Deutsch, AnimeJaNai an, Lautstaerke 30, Vollbild
+// und auf die Watchlist" sind schon sechs.
+const MAX_SCHRITTE = 8;
 
 // --- Werkzeuge -------------------------------------------------------------------
 const T = {
@@ -44,9 +47,25 @@ const T = {
 
 const NAVIGATION = ["start", "watchlist", "mediathek", "weiterschauen", "kalender", "verlauf", "rueckblick",
   "watchparty", "suche", "einstellungen", "einstellungen_assistent", "einstellungen_upscaling", "einstellungen_ton"];
-const SCHALTER = ["autoplay", "intro_automatisch", "filler_ueberspringen", "schlafmodus", "spoilerschutz",
-  "benachrichtigungen", "gespraechsmodus", "sprachausgabe", "lautstaerke_absenken", "nachtmodus", "lautstaerke_angleichen"];
 const VERFAHREN = ["auto", "animejanai", "realesrgan", "anime4k", "fsr1", "rtx"];
+
+// Aktionen der App, die Hey ELFIX ueber deren vorhandene Handler ausloest
+// (main.js: assistentAktion -> ipcMain.intern). bestaetigen: loeschend oder
+// nicht rueckgaengig zu machen - erst nach einem "ja".
+const AKTIONEN = [
+  { id: "als_gesehen_markieren", text: "Titel als fertig geschaut abhaken", titel: true },
+  { id: "nochmal_schauen", text: "Titel von vorn noch einmal schauen", titel: true },
+  { id: "aus_weiterschauen_entfernen", text: "Titel aus Weiterschauen nehmen (Fortschritt zurück auf Anfang)", titel: true, bestaetigen: true },
+  { id: "aus_mediathek_loeschen", text: "Titel aus der Mediathek löschen", titel: true, bestaetigen: true },
+  { id: "verlauf_loeschen", text: "den ganzen Wiedergabeverlauf löschen", bestaetigen: true },
+  { id: "cache_leeren", text: "Browser-Cache leeren (Anmeldungen bleiben)", bestaetigen: true },
+  { id: "filterlisten_aktualisieren", text: "Werbeblocker-Filterlisten aktualisieren" },
+  { id: "geraete_abgleichen", text: "Geräteabgleich jetzt ausführen" },
+  { id: "nach_updates_suchen", text: "nach ELFIX-Updates suchen" },
+  { id: "hilfe_oeffnen", text: "Hilfe & Support öffnen" },
+  { id: "datenordner_oeffnen", text: "den ELFIX-Datenordner öffnen" },
+  { id: "sicherung_exportieren", text: "eine Sicherung der Daten speichern" }
+];
 
 const WERKZEUGE = {
   wiedergabe: { text: "Wiedergabe: pause, abspielen, stumm (umschalten), vollbild",
@@ -85,12 +104,20 @@ const WERKZEUGE = {
     param: { aehnlich_wie: T.text(), art: T.wahl("egal", "anime", "serie", "film") }, pflicht: [], auskunft: true },
   titel_info: { text: "AUSKUNFT: worum geht es in einem Titel, ist er gut, Genres, Bewertung - aus echten Daten (nie aus dem Kopf)",
     param: { titel: T.text() }, pflicht: ["titel"], auskunft: true },
+  aktion: { text: "eine ELFIX-Aktion ausführen (titel nur bei Mediathek-Aktionen; ohne titel: was läuft/offen ist)",
+    param: { name: T.wahl(...AKTIONEN.map((a) => a.id)), titel: T.text() }, pflicht: ["name"] },
+  watchparty: { text: "Watchparty: teilen (was läuft/offen ist in einen Raum stellen = Watchparty starten), beitreten (Titel im Raum öffnen), verlassen, status (Räume, wer ist online, was läuft dort)",
+    param: { aktion: T.wahl("teilen", "beitreten", "verlassen", "status"), raum: T.text(40), titel: T.text() }, pflicht: ["aktion"] },
+  qualitaet: { text: "Bildqualität im Player: stufe wie 1080p, 720p, beste, niedrigste oder automatisch", param: { stufe: T.text(20) }, pflicht: ["stufe"] },
+  youtube_video: { text: "auf der offenen YouTube-Seite ein Video öffnen: nummer (1 = erstes der Liste) oder titel",
+    param: { nummer: T.zahl(1, 30), titel: T.text(100) }, pflicht: [] },
   nochmal_drehen: { text: "die Vorschläge neu würfeln (nochmal, reroll, andere Vorschläge), solange der Vorschlags-Automat offen ist", param: {}, pflicht: [] },
   diagnose: { text: "AUSKUNFT: warum es ruckelt, haengt oder laedt; Leistung und Fehler", param: {}, pflicht: [], auskunft: true },
   navigieren: { text: "Ansicht der App oeffnen (start = ELFIX-Startseite)", param: { ziel: T.wahl(...NAVIGATION) }, pflicht: ["ziel"] },
   anbieter: { text: "Anbieter/Webseite in ELFIX oeffnen (YouTube, Aniworld, S.to, Filmo, Google ...); startseite = dessen Startseite; suche = dort nach etwas suchen",
     param: { name: T.text(40), startseite: T.ja, suche: T.text(100) }, pflicht: ["name"] },
-  einstellung: { text: "Schalter umlegen (nachtmodus = leise Stellen lauter, laute leiser; lautstaerke_angleichen = gleiche Lautstaerke je Quelle)", param: { name: T.wahl(...SCHALTER), an: T.ja }, pflicht: ["name", "an"] },
+  einstellung: { text: "eine ELFIX-Einstellung ändern: name aus der Liste 'Einstellungen'; Schalter mit an, sonst wert (siehe Werte in Klammern)",
+    param: { name: T.wahl(...katalog.IDS), an: T.ja, wert: T.text(40) }, pflicht: ["name"] },
   nach_folge_aufhoeren: { text: "nach dieser Folge aufhoeren (keine naechste Folge starten)", param: { an: T.ja }, pflicht: ["an"] },
   player_schliessen: { text: "den Player schliessen / Wiedergabe beenden", param: {}, pflicht: [] },
   vorliebe: { text: "eine dauerhafte Vorliebe des Nutzers merken oder vergessen",
@@ -99,12 +126,17 @@ const WERKZEUGE = {
 
 function schrittSchema() {
   return {
-    anyOf: Object.entries(WERKZEUGE).map(([name, werkzeug]) => ({
+    // Einstellungen in zwei Formen: Schalter brauchen "an", alles andere einen
+    // "wert" - sonst schrieb das Modell farbschema(an=true).
+    anyOf: Object.entries(WERKZEUGE).flatMap(([name, werkzeug]) => (name === "einstellung" ? [
+      { param: { name: T.wahl(...katalog.KATALOG.filter((e) => e.typ === "schalter").map((e) => e.id)), an: T.ja }, pflicht: ["name", "an"] },
+      { param: { name: T.wahl(...katalog.KATALOG.filter((e) => e.typ !== "schalter").map((e) => e.id)), wert: T.text(40) }, pflicht: ["name", "wert"] }
+    ] : [werkzeug]).map((form) => ({
       type: "object",
-      properties: { tool: { const: name }, ...werkzeug.param },
-      required: ["tool", ...werkzeug.pflicht],
+      properties: { tool: { const: name }, ...form.param },
+      required: ["tool", ...form.pflicht],
       additionalProperties: false
-    }))
+    })))
   };
 }
 
@@ -232,7 +264,7 @@ function stummSchon(satz, lage) {
 }
 
 // Schritte, die einen laufenden Player brauchen.
-const BRAUCHT_PLAYER = new Set(["wiedergabe", "untertitel", "tempo", "spulen", "springen", "hoster", "bild"]);
+const BRAUCHT_PLAYER = new Set(["wiedergabe", "untertitel", "tempo", "spulen", "springen", "hoster", "bild", "lautstaerke", "qualitaet"]);
 
 // Wie eine Ansicht in der Bestaetigung heisst.
 const ANSICHT_NAME = {
@@ -263,6 +295,7 @@ const BELEG_ANSICHT = {
   einstellungen_ton: /einstell|setting|ton|audio|sound/
 };
 
+const FUELLLAUT = /^(?:(?:h+m+|m+h+m*|a+h+m*|o+h+|e+h+m*|aeh+m*|aha|ach|na|tja|puh|ja|jo|nein|ne|okay|ok|so)\s*)+$/;
 const WEITER_ALLEIN = /^(?:hey |elfix |bitte )*(?:(?:spiel|mach|geh|schau)\w* )?weiter(?: bitte| jetzt| gehts| geht s)?$/;
 const KORREKTUR = /\b(?:nein|na|naa|doch|ich meinte|meinte|eigentlich|stattdessen|nicht so|falsch)\b/;
 
@@ -275,6 +308,7 @@ const STARTEN_ALLEIN = /^(?:hey |elfix |bitte )*(?:start\w*|abspielen|play|los|l
 
 // Vorschlags-Automat ohne KI.
 const VORSCHLAG = /\b(?:schlag\w* .*vor|vorschl\w*|empfiehl\w*|empfehl\w*|was soll ich (?:heute |jetzt )?schauen|slot ?maschine|slotmachine|automat\w*|suggest\w*|recommend\w*)\b/;
+const MAG_NICHT = /\b(?:gefall\w* .*nicht|mag ich .*nicht|nix dabei|nichts dabei|langweilig|kenn\w* ich (?:alle|schon)|hab\w* ich schon)\b/;
 const NOCHMAL = /^(?:hey |elfix )*(?:nochmal|noch mal|noch einmal|reroll|re roll|dreh\w*(?: nochmal)?|neu|was anderes|andere|wurfel\w*|again|spin)\b/;
 
 // Ansichten, die man "oeffnet" oder "zeigt" - kein Auskunftswunsch. Gemessen:
@@ -310,7 +344,10 @@ const BELEG = {
   untertitel: /untertitel|subtitle|\but\b|\bsubs?\b|caption/,
   tempo: /tempo|geschwindigkeit|schneller|langsamer|speed|faster|slower|fach\b|eineinhalb|doppelt|halbe|normal/,
   hoster: /hoster|quelle|stream|server|anbieter|source|host|voe|vidmoly|dood|filemoon|streamtape|vidoza|byse|wechsel|switch|andere/,
-  nochmal_drehen: /nochmal|noch mal|reroll|re roll|neu|andere|anderes|dreh|wurfel|wuerfel|again|other|spin|weiter/
+  nochmal_drehen: /gefall|dabei|langweil|kenn|nochmal|noch mal|reroll|re roll|neu|andere|anderes|dreh|wurfel|wuerfel|again|other|spin|weiter/,
+  watchparty: /watch ?party|party|raum|zusammen|gemeinsam|anderen|freunde|online|room|together|friends|teil|beitret|verlass/,
+  qualitaet: /qualitat|qualitaet|aufloesung|auflosung|\d{3,4}\s*p|hd|bild|schaerfe|scharfe|quality|resolution|beste|niedrig|automatisch/,
+  youtube_video: /video|clip|nummer|erste|zweite|dritte|vierte|funfte|fuenfte|letzte|youtube|number|first|second|third/
 };
 // Dasselbe je Wiedergabe-Aktion: "mach den Ton wieder an" ist kein
 // Abspielen (gemessen mit echter Stimme: das Modell haengte es an).
@@ -325,7 +362,12 @@ const TITELSCHRITT = (schritt) => schritt.tool === "oeffnen" || (schritt.titel &
 function planBelegen(schritte, satz) {
   const flach = befehle.flach(satz);
   let titelSchon = false;
+  // Schleifen des Modells: denselben Schritt gibt es nur einmal.
+  const schon = new Set();
   return schritte.filter((schritt) => {
+    const kennung = JSON.stringify(schritt);
+    if (schon.has(kennung)) return false;
+    schon.add(kennung);
     if (BELEG[schritt.tool] && !BELEG[schritt.tool].test(flach)) return false;
     if (schritt.tool === "wiedergabe" && BELEG_WIEDERGABE[schritt.aktion] && !BELEG_WIEDERGABE[schritt.aktion].test(flach)) return false;
     if (schritt.tool === "navigieren" && BELEG_ANSICHT[schritt.ziel] && !BELEG_ANSICHT[schritt.ziel].test(flach)) return false;
@@ -338,6 +380,130 @@ function planBelegen(schritte, satz) {
       titelSchon = true;
     }
     return true;
+  });
+}
+
+/**
+ * Zahlen aus dem Satz schlagen die des Modells. Gemessen (E2E, 22.12.2026):
+ * "Lautstaerke auf 60" wurde "leiser, 30", "zurueck auf Minute drei" wurde
+ * "180 Sekunden zurueck".
+ */
+function werteAusSatz(schritte, satz) {
+  const flach = befehle.flach(satz);
+  const zahl = (text) => { const z = befehle.ersteZahl(text, "de"); return typeof z === "number" ? z : z?.wert ?? null; };
+  const laut = /\b(?:lautst\w*|ton|volume)\b[^0-9]*?\b(?:auf|to|at)\s+(.+)/.exec(flach);
+  const prozent = laut ? zahl(laut[1]) : null;
+  const minute = /\b(?:auf|zu|zur|bei|ab|to)\s+(?:die\s+)?minute\s+(.+)/.exec(flach);
+  const min = minute ? zahl(minute[1]) : null;
+  const vor = /\b(?:vor|vorwarts|weiter|forward|ahead)\b/.test(flach);
+  const zurueck = /\b(?:zuruck|ruckwarts|back|rewind)\b/.test(flach);
+  // "leise, so 15 Prozent" - die Zahl zaehlt, nicht "leiser".
+  const mitProzent = /(\S+)\s*(?:prozent|percent|%)/.exec(flach);
+  const nurProzent = mitProzent && !schritte.some((x) => x.tool === "einstellung") ? zahl(mitProzent[1]) : null;
+  // "... und dreh auf 25 Prozent": eine Prozentzahl, die kein Schritt aufnimmt,
+  // ist die Lautstaerke.
+  const nackt = /\bauf\s+(\S+)\s*(?:prozent|%)/.exec(flach);
+  const nurZahl = nackt ? zahl(nackt[1]) : null;
+  // Ein Schalter nimmt keine Prozentzahl: "mach auf 40 Prozent" wurde zu
+  // "Lautstaerke angleichen: aus" und "Film leiser beim Reden: an".
+  if (nurZahl !== null) schritte = schritte.filter((x) => !(x.tool === "einstellung" && /^lautstaerke_/.test(x.name) && x.wert === undefined));
+  if (nurZahl !== null && nurZahl <= 100 && !schritte.some((x) => x.tool === "lautstaerke" || x.tool === "einstellung")) {
+    schritte = [...schritte, { tool: "lautstaerke", aktion: "setzen", wert: nurZahl }];
+  }
+  return schritte.map((schritt) => {
+    if (schritt.tool === "einstellung") return katalog.ausSatz(schritt, satz);
+    // "zwei Minuten vor" ist vor - auch wenn das Modell "zurueck" schreibt.
+    if (schritt.tool === "spulen" && vor !== zurueck) schritt = { ...schritt, richtung: vor ? "vor" : "zurueck" };
+    if (schritt.tool === "lautstaerke" && nurProzent !== null && nurProzent <= 100) return { tool: "lautstaerke", aktion: "setzen", wert: nurProzent };
+    if (schritt.tool === "lautstaerke" && prozent !== null && prozent >= 0 && prozent <= 100) return { tool: "lautstaerke", aktion: "setzen", wert: prozent };
+    if ((schritt.tool === "spulen" || schritt.tool === "springen") && min !== null && min >= 0 && min < 600) return { tool: "springen", sekunden: min * 60 };
+    return schritt;
+  });
+}
+
+// Schritte, die etwas dauerhaft aendern: nur mit einem Wort dafuer im Satz,
+// wenn derselbe Schritt schon im Gespraech vorkam. Auf "ja mach" ohne offene
+// Frage spielte das Modell sonst den ganzen Verlauf noch einmal ab.
+const LOESCH = /losch|schmeiss|wirf|werf|hau .*raus|aus der|entfern|raus|weg|leer|delete|remove|clear|nimm/;
+const BELEG_AKTION = {
+  als_gesehen_markieren: /gesehen|fertig|geschaut|abhak|abgehak|durch|watched|finished/,
+  nochmal_schauen: /nochmal|noch mal|von vorn|erneut|wieder|again|rewatch|neu/,
+  aus_weiterschauen_entfernen: LOESCH, aus_mediathek_loeschen: LOESCH, verlauf_loeschen: LOESCH,
+  cache_leeren: /cache|zwischenspeicher/, filterlisten_aktualisieren: /filter/, geraete_abgleichen: /gerat|abgleich|gleich|sync|device/,
+  nach_updates_suchen: /update|aktuell|aktualis|version/, hilfe_oeffnen: /hilfe|support|help|problem/,
+  datenordner_oeffnen: /ordner|folder|datei/, sicherung_exportieren: /sicher|backup/
+};
+const FRAGE_VORN = /^(?:was|wer|wie|wann|wo|warum|wieso|worum|welche\w*|lohnt|kennst|what|who|why|how|when|which|is)\b/;
+// Faellt der Plan der KI ganz weg, aber der Satz nennt eindeutig eine Aktion.
+const AKTION_KLAR = [["nach_updates_suchen", /\b(?:updates?|neue\w* version)\b/], ["cache_leeren", /\bcache\b.*\b(?:leer|losch)|(?:leer|losch)\w* .*\bcache\b/],
+  ["filterlisten_aktualisieren", /\bfilterlisten?\b/], ["datenordner_oeffnen", /\bdatenordner\b/], ["sicherung_exportieren", /\b(?:sicherung|backup)\b/]];
+function aktionImSatz(satz) {
+  const flach = befehle.flach(satz);
+  if (FRAGE_VORN.test(flach)) return null;
+  const treffer = AKTION_KLAR.filter(([, muster]) => muster.test(flach));
+  return treffer.length === 1 ? { tool: "aktion", name: treffer[0][0] } : null;
+}
+/**
+ * Wuensche, die woertlich im Satz stehen, das Modell aber mit einem aehnlichen
+ * Werkzeug verwechselt. Nur der verwechselte Schritt wird ersetzt, der Rest
+ * eines kombinierten Satzes bleibt. Gemessen (E2E, 22.12.2026):
+ *   "nimm X aus weiterschauen raus"   -> von der WATCHLIST entfernt
+ *   "merk dir, dass ich ... mag"      -> Einstellung "Sprache je Serie merken"
+ *   "nach der folge ist schluss"      -> Schlafmodus
+ *   "X nochmal von vorne schauen"     -> vorherige Folge
+ */
+const WUNSCH_IM_SATZ = [
+  { muster: /\b(?:aus|von|from)\b(?: \S+)? (?:weiterschauen|weiter schauen|weitersehen|continue watching)\b/, titel: true, braucht: LOESCH,
+    schritt: (titel) => ({ tool: "aktion", name: "aus_weiterschauen_entfernen", titel }),
+    statt: (x) => x.tool === "weiterschauen" || (x.tool === "watchlist" && x.aktion === "entfernen") || (x.tool === "aktion" && /entfernen|loeschen/.test(x.name)) },
+  { muster: /\b(?:nochmal|noch mal|noch einmal|wieder|again)\b.*\b(?:von vorn\w*|von anfang|from the (?:start|beginning))\b|\b(?:von vorn\w*|von anfang)\b.*\b(?:nochmal|noch mal|noch einmal)\b/, titel: true, ausser: /\b(?:folge|episode|staffel|season)\b/,
+    schritt: (titel) => ({ tool: "aktion", name: "nochmal_schauen", titel }),
+    statt: (x, flach) => ["folge", "oeffnen", "weiterschauen", "springen", "spulen", "nochmal_drehen"].includes(x.tool) || (x.tool === "aktion" && x.name === "nochmal_schauen")
+      || (x.tool === "fassung" && !/deutsch|englisch|japanisch|german|english|japanese|untertitel|sub|dub/.test(flach)) },
+  // "die Folge nochmal von vorne" meint die laufende, nicht die vorherige.
+  { muster: /\b(?:folge|episode)\b.*\b(?:von vorn\w*|von anfang|from the (?:start|beginning))\b/, ausser: /\b(?:folge|episode|staffel) \d|\b(?:erste|naechste|nachste|vorherige|letzte)\w*\b/,
+    schritt: () => ({ tool: "springen", sekunden: 0 }),
+    statt: (x) => (x.tool === "folge" && !x.titel && x.folge === undefined) || ["springen", "spulen", "weiterschauen"].includes(x.tool) },
+  { muster: /\bnach (?:der|dieser|der jetzigen) (?:folge|episode)\b.*\b(?:schluss|aufhor\w*|stopp?\w*|ende|reicht|aus|pause)\b|\b(?:stop|quit) after this (?:one|episode)\b/,
+    schritt: () => ({ tool: "nach_folge_aufhoeren", an: true }),
+    statt: (x) => x.tool === "nach_folge_aufhoeren" || (x.tool === "einstellung" && /schlafmodus|naechste_folge|autoplay/.test(x.name)) || x.tool === "player_schliessen" || (x.tool === "wiedergabe" && x.aktion === "pause") },
+  { muster: /^(?:bitte )?(?:merk\w*(?: es)? dir|remember)\b/, ausser: /^(?:bitte )?merk\w* (?:es )?dir (?:das |die |den |bitte )?(?:nicht|nix|kein)/, allein: true, text: /^\s*(?:bitte\s+)?(?:merk\w*(?:\s+es)?\s+dir|remember)(?:\s+(?:mal|bitte))?[\s,:]*(?:dass|das|that)?\s*/i,
+    schritt: (_titel, text) => ({ tool: "vorliebe", aktion: "merken", text }) },
+  { muster: /^(?:bitte )?(?:vergiss|forget)\b.*\b(?:dass|vorliebe|gemerkt|that i)\b/, allein: true, text: /^\s*(?:bitte\s+)?(?:vergiss|forget)(?:\s+(?:mal|bitte|wieder))?[\s,:]*(?:dass|that)?\s*/i,
+    schritt: (_titel, text) => ({ tool: "vorliebe", aktion: "vergessen", text }) }
+];
+function wuenscheImSatz(schritte, satz, titelFinden = () => "") {
+  const flach = befehle.flach(satz);
+  for (const w of WUNSCH_IM_SATZ) {
+    if (!w.muster.test(flach) || (w.braucht && !w.braucht.test(flach)) || (w.ausser && w.ausser.test(flach))) continue;
+    const titel = w.titel ? titelFinden(satz) || schritte.find((x) => x.titel)?.titel || "" : "";
+    if (w.titel && !titel) continue;
+    const text = w.text ? String(satz).replace(w.text, "").replace(/[.!?\s]+$/, "").slice(0, 120) : "";
+    if (w.text && text.length < 4) continue;
+    const neu = w.schritt(titel, text);
+    // Hat das Modell dasselbe geplant, ist seine Kurzfassung die bessere.
+    if (w.allein) return [schritte.find((x) => x.tool === neu.tool && x.aktion === neu.aktion && x.text) || neu];
+    const stelle = schritte.findIndex((x) => w.statt(x, flach));
+    const rest = schritte.filter((x) => !w.statt(x, flach));
+    rest.splice(stelle < 0 ? rest.length : Math.min(stelle, rest.length), 0, neu);
+    schritte = rest;
+  }
+  return schritte;
+}
+
+function wiederholungenWeg(schritte, satz, gespraech) {
+  const flach = befehle.flach(satz);
+  const frueher = new Set(gespraech.flatMap((zug) => zug.schritte.map((x) => JSON.stringify(x))));
+  // Eine Frage aendert nichts: "lohnt sich Attack on Titan" stellte sonst den
+  // Ton um (E2E, 22.12.2026).
+  const frage = FRAGE_VORN.test(flach);
+  return schritte.filter((schritt) => {
+    if (frage && ["einstellung", "aktion", "watchlist"].includes(schritt.tool)) return false;
+    if (schritt.tool === "aktion" && BELEG_AKTION[schritt.name] && !BELEG_AKTION[schritt.name].test(flach)) return false;
+    if (!["einstellung", "watchlist", "aktion", "anbieter", "youtube_video", "watchparty", "navigieren"].includes(schritt.tool) || !frueher.has(JSON.stringify(schritt))) return true;
+    const worte = befehle.flach([schritt.name, schritt.wert, schritt.titel, schritt.suche, schritt.ziel, katalog.KATALOG.find((e) => e.id === schritt.name)?.name, schritt.tool].filter(Boolean).join(" ").replace(/_/g, " "))
+      .split(" ").filter((wort) => wort.length > 3);
+    return worte.some((wort) => flach.includes(wort.slice(0, 6)));
   });
 }
 
@@ -415,7 +581,9 @@ function kurzeSuche(satz, absicht) {
 }
 
 // Ja/Nein fuer Bestaetigungen - ohne KI.
-const JA = /^(?:ja|jo|jawohl|jep|genau|passt|mach|mach das|ok|okay|sicher|klar|freilich|eh|yes|yeah|yep|sure|do it|oui|si|sì)(?:\s|$)/;
+// Nur ein Satz, der ganz aus Zustimmung besteht. Vorher zaehlte jeder, der mit
+// "mach" begann: "mach lauter" haette eine offene Loeschfrage bejaht.
+const JA = /^(?:(?:ja|jo|jawohl|jep|genau|passt|mach|machs|das|es|bitte|mal|ruhig|doch|ok|okay|sicher|klar|freilich|eh|gerne|yes|yeah|yep|sure|do|it|please|oui|si)(?:\s+|$))+$/;
 const NEIN = /^(?:nein|na|naa|nö|noe|nicht|lieber nicht|abbrechen|stopp|halt|no|nope|cancel|non|nessuno)(?:\s|$)/;
 
 // --- Sprache des Satzes ---------------------------------------------------------------
@@ -558,6 +726,29 @@ const TEXTE = {
     navigiert: "Öffne {ziel}",
     anbieterOffen: "Öffne {name}",
     tonSchonAn: "Der Ton ist schon an",
+    einstellungWert: "{name}: das geht so nicht. Möglich ist: {erlaubt}",
+    aktionOk: "{text}",
+    aktionFehlt: "Das hat nicht geklappt: {text}",
+    aktionTitelFehlt: "„{titel}“ finde ich nicht in deiner Mediathek",
+    aktionBestaetigen: "Soll ich wirklich: {text}?",
+    wpGeteilt: "Watchparty im Raum {raum} gestartet: {titel}",
+    wpRaumWaehlen: "In welchem Raum? {raeume}",
+    wpKeinRaum: "Es ist kein Watchparty-Raum eingerichtet",
+    wpNichtsOffen: "Öffne zuerst einen Titel, dann starte ich die Watchparty",
+    wpBeigetreten: "Du bist bei „{titel}“ im Raum {raum} dabei",
+    wpKeinTitel: "Im Raum {raum} läuft gerade nichts, dem du beitreten kannst",
+    wpVerlassen: "Watchparty bei „{titel}“ verlassen",
+    wpNichtDabei: "Du bist gerade in keiner Watchparty",
+    wpStatus: "{liste}",
+    wpAus: "Die Watchparty ist ausgeschaltet",
+    qualitaetGesetzt: "Bildqualität: {stufe}",
+    qualitaetFehlt: "Diese Stufe gibt es nicht. Verfügbar: {liste}",
+    qualitaetKeine: "Diese Quelle hat nur eine Qualitätsstufe",
+    youtubeVideo: "Öffne „{titel}“",
+    youtubeKeineSeite: "Dafür muss eine YouTube-Liste offen sein – sag zum Beispiel „such auf YouTube nach …“",
+    youtubeKeinVideo: "Auf der Seite finde ich kein passendes Video",
+    einstellungFehlt: "{name} ließ sich nicht ändern",
+    einstellungRtx: "Für NVIDIA RTX Video musst du zuerst die Lizenz in den Einstellungen bestätigen",
     tonSchonAus: "Der Ton ist schon aus",
     titelInfo: "{titel}: {text}",
     titelUnbekannt: "Zu „{titel}“ finde ich nichts – bei deinen Anbietern gibt es den Titel nicht",
@@ -571,6 +762,9 @@ const TEXTE = {
     geschlossen: "Player geschlossen",
     gemerkt: "Gemerkt: {text}",
     vergessen: "Vergessen: {text}",
+    vergessenNichts: "Dazu habe ich mir nichts gemerkt",
+    sucheZeigt: "Suche nach „{text}“",
+    erledigt: "Erledigt",
     bildMax: "Schärfer geht gerade nicht – Upscaling läuft schon mit {verfahren} auf {aufloesung}p",
     bildAn: "Upscaling an – das Bild wird schärfer",
     bildHoeher: "Upscaling jetzt auf {aufloesung}p",
@@ -622,6 +816,29 @@ const TEXTE = {
     navigiert: "Opening {ziel}",
     anbieterOffen: "Opening {name}",
     tonSchonAn: "The sound is already on",
+    einstellungWert: "{name}: that doesn't work. Possible: {erlaubt}",
+    aktionOk: "{text}",
+    aktionFehlt: "That didn't work: {text}",
+    aktionTitelFehlt: "I can't find “{titel}” in your library",
+    aktionBestaetigen: "Do you really want me to: {text}?",
+    wpGeteilt: "Watch party started in room {raum}: {titel}",
+    wpRaumWaehlen: "Which room? {raeume}",
+    wpKeinRaum: "No watch party room is set up",
+    wpNichtsOffen: "Open a title first, then I'll start the watch party",
+    wpBeigetreten: "You joined “{titel}” in room {raum}",
+    wpKeinTitel: "Nothing to join in room {raum}",
+    wpVerlassen: "Left the watch party for “{titel}”",
+    wpNichtDabei: "You're not in a watch party",
+    wpStatus: "{liste}",
+    wpAus: "Watch party is turned off",
+    qualitaetGesetzt: "Quality: {stufe}",
+    qualitaetFehlt: "That quality isn't available. Available: {liste}",
+    qualitaetKeine: "This source has only one quality",
+    youtubeVideo: "Opening “{titel}”",
+    youtubeKeineSeite: "A YouTube list needs to be open – say for example “search YouTube for …”",
+    youtubeKeinVideo: "I can't find a matching video on this page",
+    einstellungFehlt: "{name} couldn't be changed",
+    einstellungRtx: "For NVIDIA RTX Video, confirm the license in the settings first",
     tonSchonAus: "The sound is already off",
     titelInfo: "{titel}: {text}",
     titelUnbekannt: "I can't find “{titel}” – your providers don't have it",
@@ -635,6 +852,9 @@ const TEXTE = {
     geschlossen: "Player closed",
     gemerkt: "Noted: {text}",
     vergessen: "Forgotten: {text}",
+    vergessenNichts: "I had nothing noted about that",
+    sucheZeigt: "Searching for “{text}”",
+    erledigt: "Done",
     bildMax: "Can't get sharper right now – upscaling already runs {verfahren} at {aufloesung}p",
     bildAn: "Upscaling on – the picture gets sharper",
     bildHoeher: "Upscaling now at {aufloesung}p",
@@ -782,7 +1002,9 @@ function hosterFinden(liste, name) {
 // --- Prompt ---------------------------------------------------------------------------
 function werkzeugZeile(name, werkzeug) {
   const parameter = Object.entries(werkzeug.param).map(([p, regel]) => {
-    const art = regel.enum ? regel.enum.join("|") : regel.type === "integer" ? "zahl" : regel.type === "boolean" ? "true|false" : "text";
+    // Lange Namenslisten stehen schon einmal weiter unten, mit Werten.
+    const art = regel.enum && regel.enum.length > 20 ? "siehe Einstellungen" : name === "aktion" && p === "name" ? "siehe Aktionen"
+      : regel.enum ? regel.enum.join("|") : regel.type === "integer" ? "zahl" : regel.type === "boolean" ? "true|false" : "text";
     return `${p}${werkzeug.pflicht.includes(p) ? "" : "?"}: ${art}`;
   }).join(", ");
   return `- ${name}(${parameter}): ${werkzeug.text}`;
@@ -795,9 +1017,9 @@ const SYSTEM = [
   ...Object.entries(WERKZEUGE).map(([name, werkzeug]) => werkzeugZeile(name, werkzeug)),
   "",
   "Regeln:",
-  "- Antworte nur mit JSON: {\"sprache\",\"schritte\",\"antwort\",\"frage\"}. Höchstens 4 Schritte, in der gesagten Reihenfolge.",
+  "- Antworte nur mit JSON: {\"sprache\",\"schritte\",\"antwort\",\"frage\"}. Höchstens 8 Schritte, in der gesagten Reihenfolge; jede Teilaufgabe ein eigener Schritt.",
   "- Nur diese Werkzeuge. Eine Aufgabe, die damit nicht geht (Flug buchen, Mail schreiben): schritte [] und antwort sagt kurz, dass ELFIX das nicht kann.",
-  "- Du kannst auch reden: Begrüßung, Smalltalk, Dank, Wissens- und Meinungsfragen (worum geht es in X, lohnt sich X, wie geht's, erzähl einen Witz) -> schritte [] und antwort = freundliche, natürliche Antwort in 1-3 kurzen Sätzen, gesprochen klingend, in der Sprache des Satzes. Bei Inhaltsfragen nur die bekannte Grundidee in 1-2 Sätzen, keine erfundenen Namen oder Details. Weißt du etwas nicht sicher, sag das ehrlich.",
+  "- Du kannst auch reden: Begrüßung, Smalltalk, Dank, allgemeine Fragen (wie geht's, erzähl einen Witz, was ist ein Isekai) -> schritte [] und antwort = freundliche, natürliche Antwort in 1-3 kurzen Sätzen, gesprochen klingend, in der Sprache des Satzes. Weißt du etwas nicht sicher, sag das ehrlich.",
   "- Die Spracherkennung verhört sich. Korrigiere Titel sinngemäß zu bekannten Titeln aus dem Kontext.",
   "- Verstehe Umgangssprache und Österreichisch: spü/spiel, a bissl = ein bisschen, gemma = gehen wir, ned = nicht, des = das, z = zu, hob = hab, leiwand = gut, oida = (Füllwort).",
   "- Bezüge (das, da, die Serie, dort, diesmal, den anderen) beziehen sich auf Fokus, Letzte Treffer und Gespräch.",
@@ -819,6 +1041,12 @@ const SYSTEM = [
   "- Ist eine Anbieterseite offen (z. B. YouTube) und wird ein Video oder Begriff genannt, ist das eine Suche dort: anbieter mit diesem Namen und suche.",
   "- Starten/abspielen ohne 'nächste' = wiedergabe abspielen (oder weiterschauen mit dem Fokus-Titel), nie folge relativ.",
   "- Sag nur 'kann ich nicht', wenn es wirklich kein passendes Werkzeug gibt.",
+  `- Einstellungen: ${katalog.beschreibung()}`,
+  "- Jede Einstellung, Design, Farbe, Schrift, Startseite, Werbeblocker, SponsorBlock, Ton-Verstärkung, Upscaling-Verfahren/Auflösung = einstellung. Nachtmodus = leise Stellen lauter; lautstaerke_angleichen = gleiche Lautstärke je Quelle.",
+  `- Aktionen: ${AKTIONEN.map((a) => `${a.id} (${a.text})`).join("; ")}.`,
+  "- Watchparty starten/teilen, beitreten, verlassen, wer ist online = watchparty. Freunde einladen gibt es in ELFIX nicht (Räume laufen über einen Code): dann watchparty status.",
+  "- Bildqualität/Auflösung des Streams (1080p, 720p, beste) = qualitaet. Upscaling-Auflösung (4K, 1440p) = einstellung upscaling_aufloesung.",
+  "- Auf YouTube: Video Nummer N, das zweite Video, das Video mit X = youtube_video.",
   "- Schlag was vor, was soll ich schauen, Empfehlung, Vorschläge, Slotmaschine, Automat = empfehlungen (art nur wenn genannt). Danach: nochmal, reroll, was anderes, dreh nochmal = nochmal_drehen; Nummer/der zweite = auswahl.",
   "- \"Startseite\" ohne Anbieter = navigieren start (ELFIX). öffne/zeig Verlauf, Rückblick, Kalender, Watchlist, Mediathek = navigieren (keine Auskunft).",
   "- Verhörte Anbieter: jutjub, you tube, u tube = YouTube; es to, s punkt to = S.to; ani world, ani welt = Aniworld; gugel = Google.",
@@ -844,8 +1072,11 @@ const SYSTEM = [
   "Satz: mach es to auf -> {\"sprache\":\"de\",\"schritte\":[{\"tool\":\"anbieter\",\"name\":\"S.to\"}],\"antwort\":\"\",\"frage\":\"\"}",
   "Satz: öffne den verlauf -> {\"sprache\":\"de\",\"schritte\":[{\"tool\":\"navigieren\",\"ziel\":\"verlauf\"}],\"antwort\":\"\",\"frage\":\"\"}",
   "Satz: hey wie gehts dir -> {\"sprache\":\"de\",\"schritte\":[],\"antwort\":\"Mir geht's gut, danke! Soll ich dir was anmachen?\",\"frage\":\"\"}",
-  "Satz: worum geht es in death note -> {\"sprache\":\"de\",\"schritte\":[],\"antwort\":\"Ein Schüler findet ein Notizbuch, mit dem er jeden töten kann, dessen Namen er hineinschreibt – und ein genialer Detektiv jagt ihn.\",\"frage\":\"\"}",
   "Satz: worum geht es in frieren -> {\"sprache\":\"de\",\"schritte\":[{\"tool\":\"titel_info\",\"titel\":\"Frieren\"}],\"antwort\":\"\",\"frage\":\"\"}",
+  "Satz: lösch die wiedergabehistorie -> {\"sprache\":\"de\",\"schritte\":[{\"tool\":\"aktion\",\"name\":\"verlauf_loeschen\"}],\"antwort\":\"\",\"frage\":\"\"}",
+  "Satz: gibts eine neue version von elfix -> {\"sprache\":\"de\",\"schritte\":[{\"tool\":\"aktion\",\"name\":\"nach_updates_suchen\"}],\"antwort\":\"\",\"frage\":\"\"}",
+  "Satz: autoplay der folgen abschalten -> {\"sprache\":\"de\",\"schritte\":[{\"tool\":\"einstellung\",\"name\":\"autoplay\",\"an\":false}],\"antwort\":\"\",\"frage\":\"\"}",
+  "Satz: synchronisier meine geräte -> {\"sprache\":\"de\",\"schritte\":[{\"tool\":\"aktion\",\"name\":\"geraete_abgleichen\"}],\"antwort\":\"\",\"frage\":\"\"}",
   "Satz: geh bitte buch mir einen flug -> {\"sprache\":\"de\",\"schritte\":[],\"antwort\":\"Das kann ELFIX nicht.\",\"frage\":\"\"}"
 ].join("\n");
 
@@ -908,7 +1139,7 @@ function kontextBauen({ satz, lage, fokus, kandidaten, verlauf, titel, vorlieben
   if (titel?.length) zeilen.push(`Bekannte Titel: ${titel.slice(0, 30).join("; ")}`);
   if (vorlieben?.length) zeilen.push(`Vorlieben: ${vorlieben.join("; ")}`);
   if (gespraech?.length) {
-    zeilen.push("Gespräch:");
+    zeilen.push("Gespräch (alles schon erledigt, nicht wiederholen):");
     for (const zug of gespraech.slice(-ZUEGE)) {
       zeilen.push(`Nutzer: ${zug.satz} -> ${zug.schritte.map(schrittKurz).join(", ") || zug.antwort || "-"}`);
     }
@@ -960,9 +1191,13 @@ function erstellen(wege) {
     anbieter: anbieterListe = () => [],
     anbieterOeffnen = async () => ({ ok: false }),
     anbieterAktuell = () => null,
+    aktion: aktionWeg = async () => ({ ok: false }),
+    watchparty: watchpartyWeg = async () => ({ ok: false, grund: "nicht-verfuegbar" }),
+    youtubeVideo = async () => ({ ok: false, grund: "keine-seite" }),
     titelInfo = async () => null,
 
     einstellungSetzen = async () => ({ ok: false }),
+    einstellungLesen = () => undefined,
     nachFolgeAufhoeren = async () => ({ ok: false }),
     spielerSchliessen = async () => ({ ok: false }),
     upscalingEinstellen = async () => ({ ok: false }),
@@ -1160,7 +1395,8 @@ function erstellen(wege) {
         return { ok: true, klassisch: r };
       }
       case "suchen":
-        return { ok: true, klassisch: await regeln.ausfuehren({ absicht: "suche", text: schritt.text, sprache: s }) };
+        await regeln.ausfuehren({ absicht: "suche", text: schritt.text, sprache: s });
+        return ergebnis(true, "sucheZeigt", s, { text: schritt.text });
       case "fassung":
         return fassungAusfuehren(schritt, s, lage);
       case "untertitel": {
@@ -1224,11 +1460,40 @@ function erstellen(wege) {
         if (!stand.befunde?.length) return ergebnis(true, "diagnoseOk", s, { details: (stand.details || []).join(", ") || "–" }, { auskunft: true });
         return ergebnis(true, "diagnose", s, { befunde: stand.befunde.join(" ") }, { auskunft: true });
       }
+      case "aktion": {
+        const def = AKTIONEN.find((a) => a.id === schritt.name);
+        if (!def) return ergebnis(false, "kannNicht", s);
+        const titel = def.titel ? titelAufloesen(schritt.titel || lage.titel || fokus?.titel || "", kontext.satz) : "";
+        if (def.titel && !titel) return ergebnis(false, "nichtVerstanden", s);
+        if (def.bestaetigen && !schritt.bestaetigt) {
+          bestaetigung = { schritt: { ...schritt, titel }, sprache: s, bis: jetzt() + BESTAETIGUNG_MS };
+          return ergebnis(true, "aktionBestaetigen", s, { text: def.text + (titel ? ` – ${titel}` : "") }, { frage: true });
+        }
+        return aktionAusfuehren(def, titel, s);
+      }
+      case "watchparty":
+        return watchpartyAusfuehren(schritt, s);
+      case "qualitaet": {
+        if (lage.art !== "spieler") return ergebnis(false, lage.art ? "nurSpieler" : "nichtsLaeuft", s);
+        const antwort = await spielerTun({ tun: "qualitaet", stufe: schritt.stufe });
+        if (antwort?.grund === "eine-stufe") return ergebnis(false, "qualitaetKeine", s);
+        if (!antwort?.ok) return ergebnis(false, "qualitaetFehlt", s, { liste: (antwort?.stufen || []).join(", ") || "–" });
+        return ergebnis(true, "qualitaetGesetzt", s, { stufe: antwort.name || schritt.stufe });
+      }
+      case "youtube_video": {
+        const antwort = await youtubeVideo({ nummer: schritt.nummer, titel: schritt.titel || "" }).catch(() => null);
+        if (antwort?.grund === "keine-seite") return ergebnis(false, "youtubeKeineSeite", s);
+        if (!antwort?.ok) return ergebnis(false, "youtubeKeinVideo", s);
+        return ergebnis(true, "youtubeVideo", s, { titel: antwort.titel || "" });
+      }
       case "titel_info": {
         // Aus echten Daten (Anbieter + AniList/TMDB), nie aus dem Modell:
         // gemessen 15.12.2026 erfand es "Bengus der Fisch ... ein lustiges
         // Anime mit einem Fisch-Helden" und blieb auf Nachfrage dabei.
-        const gesucht = titelAufloesen(schritt.titel, kontext.satz) || schritt.titel;
+        // Der gesagte Titel gilt: aus einem unbekannten machte das Modell
+        // "Drachenzaehmen leicht gemacht 2".
+        const gesagt = titelAusFrage(kontext.satz);
+        const gesucht = gesagt || titelAufloesen(schritt.titel, kontext.satz) || schritt.titel;
         let info = null;
         try { info = await titelInfo(gesucht); } catch { info = null; }
         if (!info?.gefunden) return ergebnis(true, "titelUnbekannt", s, { titel: gesucht }, { auskunft: true });
@@ -1253,9 +1518,18 @@ function erstellen(wege) {
         return ergebnis(true, suche ? "anbieterSuche" : "anbieterOffen", s, { name: ziel.name, suche });
       }
       case "einstellung": {
-        const antwort = await einstellungSetzen(schritt.name, schritt.an);
-        return antwort?.ok ? ergebnis(true, "einstellung", s, { name: antwort.name || schritt.name, zustand: text(schritt.an ? "an" : "aus", s) })
-          : ergebnis(false, "kannNicht", s);
+        // Gegen den Katalog pruefen, dann ueber den Weg der Einstellungsseite
+        // setzen; die App meldet den gespeicherten Wert zurueck.
+        const geprueft = katalog.pruefen(schritt.name, { an: schritt.an, wert: schritt.wert, satz: kontext.satz, aktuell: einstellungLesen(schritt.name) });
+        if (!geprueft.ok) {
+          return geprueft.eintrag ? ergebnis(false, "einstellungWert", s, { name: geprueft.eintrag.name, erlaubt: geprueft.erlaubt })
+            : ergebnis(false, "kannNicht", s);
+        }
+        let antwort = null;
+        try { antwort = await einstellungSetzen(schritt.name, geprueft.wert); } catch { antwort = null; }
+        if (!antwort?.ok) return ergebnis(false, antwort?.grund === "rtx-lizenz" ? "einstellungRtx" : "einstellungFehlt", s, { name: geprueft.eintrag.name });
+        return ergebnis(true, "einstellung", s, { name: geprueft.eintrag.name,
+          zustand: geprueft.eintrag.typ === "schalter" ? text(geprueft.wert ? "an" : "aus", s) : geprueft.anzeige });
       }
       case "nach_folge_aufhoeren": {
         const antwort = await nachFolgeAufhoeren(schritt.an);
@@ -1273,7 +1547,13 @@ function erstellen(wege) {
           vorliebenSetzen(bisher.slice(-20));
           return ergebnis(true, "gemerkt", s, { text: schritt.text });
         }
-        const rest = bisher.filter((eintrag) => befehle.titelPunkte(schritt.text, eintrag) < 0.6);
+        // Kaum jemand sagt es woertlich noch einmal: es zaehlt, wie viele der
+        // jetzt genannten Woerter im gemerkten Satz stehen.
+        const worte = (x) => befehle.flach(x).split(" ").filter((wort) => wort.length > 3 && !/^(?:dass|schau\w*|gern\w*|lieb\w*|immer|meine?\w*|vorliebe\w*|gemerkt)$/.test(wort));
+        const gesagt = worte(schritt.text);
+        const trifft = (eintrag) => { const e = worte(eintrag); return gesagt.length > 0 && gesagt.filter((wort) => e.some((x) => x.startsWith(wort.slice(0, 6)))).length / gesagt.length >= 0.6; };
+        const rest = bisher.filter((eintrag) => befehle.titelPunkte(schritt.text, eintrag) < 0.6 && !trifft(eintrag));
+        if (rest.length === bisher.length) return ergebnis(false, "vergessenNichts", s);
         vorliebenSetzen(rest);
         return ergebnis(true, "vergessen", s, { text: schritt.text });
       }
@@ -1414,6 +1694,11 @@ function erstellen(wege) {
    *  - "oeffne den Verlauf" oeffnet die Ansicht statt eine Auskunft zu geben.
    */
   function planAnbieterUndAnsicht(schritte, satz) {
+    // "nimm das erste" auf einer YouTube-Liste, ohne dass Treffer genannt
+    // wurden: das Video, nicht ein Eintrag einer Auswahl, die es nicht gibt.
+    if (!kiKandidaten && !regeln.letzteKandidaten?.length && /youtube/i.test(`${anbieterAktuell()?.name || ""} ${anbieterAktuell()?.url || ""}`)) {
+      schritte = schritte.map((x) => (x.tool === "auswahl" ? { tool: "youtube_video", nummer: x.nummer } : x));
+    }
     let genannt = anbieterFinden(satz, anbieterListe());
     // Ist eine Anbieterseite offen, gilt sie als genannt, wenn der Schritt
     // sie meint (gemessen: "Oeffne <Videotitel> Video" auf YouTube verlor den
@@ -1436,7 +1721,11 @@ function erstellen(wege) {
     const titel = titelklang.finden(satz, bibliothek().eintraege);
     // Ein Titel der eigenen Ablage, der nicht selbst der Anbieter ist
     // ("oeffne Bleach auf Aniworld"), bleibt ein Oeffnen.
-    const titelStatt = titel && (!genannt || anbieterFlach(titel.titel) !== anbieterFlach(genannt.anbieter.name));
+    // Steckt der Titel nur in einem laengeren Suchtext ("They Put Iron Man into
+    // Smash" bei "Iron Man" in der Mediathek), ist die Suche gemeint.
+    const woerter = (text) => befehle.flach(text).split(" ").filter(Boolean).length;
+    const nurTeil = Boolean(titel && genannt?.suche) && woerter(genannt.suche) >= woerter(titel.titel) + 2;
+    const titelStatt = titel && !nurTeil && (!genannt || anbieterFlach(titel.titel) !== anbieterFlach(genannt.anbieter.name));
     let liste = schritte.filter((schritt) => schritt.tool !== "anbieter" || genannt);
     if (genannt && !titelStatt) {
       const schritt = { tool: "anbieter", name: genannt.anbieter.name, ...(genannt.startseite ? { startseite: true } : {}),
@@ -1507,20 +1796,51 @@ function erstellen(wege) {
   function titelAusFrage(satz) {
     const eigen = titelklang.finden(satz, bibliothek().eintraege);
     if (eigen) return eigen.titel;
-    const rest = String(satz || "").replace(/[?!.]+$/g, "")
+    let rest = String(satz || "").replace(/[?!.]+$/g, "")
       .replace(/^(?:hey\s+)?(?:elfix[,\s]+)?(?:sag\s+mal[,\s]+|weißt\s+du[,\s]+|weisst\s+du[,\s]+)?(?:worum\s+geht(?:'?s|\s+es)\s+(?:in|bei)|um\s+was\s+geht(?:'?s|\s+es)\s+(?:in|bei)|was\s+ist(?:\s+eigentlich)?|wer\s+ist|lohnt\s+sich|ist|kennst\s+du|erzähl\s+(?:mir\s+)?(?:was\s+)?(?:über|von)|erzaehl\s+(?:mir\s+)?(?:was\s+)?(?:ueber|von)|what\s+is|what's|tell\s+me\s+about|is)\s+/i, "")
       .replace(/\s+(?:gut|eigentlich|so|denn|überhaupt|ueberhaupt|good|worth\s+it|any\s+good)$/i, "").trim();
+    rest = rest.replace(/^(?:den|die|das|der|the)\s+(?:anime|film|serie|series|movie|show)\s+/i, "").trim();
     if (!rest || rest === satz.trim() || rest.split(/\s+/).length > 7) return "";
     if (/^(?:ein|eine|einen|der|die|das|es|du|ich|mein|dein|the|a|an|it|you)\b/i.test(rest)) return "";
     return rest;
+  }
+
+  async function aktionAusfuehren(def, titel, s) {
+    let antwort = null;
+    try { antwort = await aktionWeg({ name: def.id, titel }); } catch (fehler) { antwort = { ok: false, text: String(fehler?.message || fehler) }; }
+    if (antwort?.grund === "titel") return ergebnis(false, "aktionTitelFehlt", s, { titel });
+    if (!antwort?.ok) return ergebnis(false, "aktionFehlt", s, { text: antwort?.text || def.text });
+    return ergebnis(true, "aktionOk", s, { text: antwort.text || def.text });
+  }
+
+  async function watchpartyAusfuehren(schritt, s) {
+    let antwort = null;
+    try { antwort = await watchpartyWeg({ aktion: schritt.aktion, raum: schritt.raum || "", titel: schritt.titel || "" }); } catch { antwort = null; }
+    const g = antwort?.grund || "";
+    if (g === "aus") return ergebnis(false, "wpAus", s);
+    if (g === "kein-raum") return ergebnis(false, "wpKeinRaum", s);
+    if (g === "raum-waehlen") return ergebnis(false, "wpRaumWaehlen", s, { raeume: (antwort.raeume || []).join(", ") }, { frage: true });
+    if (g === "nichts-offen") return ergebnis(false, "wpNichtsOffen", s);
+    if (g === "kein-titel") return ergebnis(false, "wpKeinTitel", s, { raum: antwort.raum || "" });
+    if (g === "nicht-dabei") return ergebnis(false, "wpNichtDabei", s);
+    if (!antwort?.ok) return ergebnis(false, "aktionFehlt", s, { text: antwort?.text || "Watchparty" });
+    if (schritt.aktion === "status") return ergebnis(true, "wpStatus", s, { liste: antwort.text || "" }, { auskunft: true });
+    if (schritt.aktion === "teilen") return ergebnis(true, "wpGeteilt", s, { raum: antwort.raum, titel: antwort.titel || "" });
+    if (schritt.aktion === "beitreten") { fokus = { titel: antwort.titel }; return ergebnis(true, "wpBeigetreten", s, { raum: antwort.raum, titel: antwort.titel || "" }); }
+    return ergebnis(true, "wpVerlassen", s, { titel: antwort.titel || "" });
   }
 
   /** Einen geprueften Plan ausfuehren und eine einzige Antwort geben. */
   async function planAusfuehren(planRoh, satz, quelle) {
     // Erst aussortieren, was der Satz nicht hergibt - dann sieht die Rettung
     // unten, ob ueberhaupt etwas Brauchbares uebrig ist.
-    let plan = { ...planRoh, schritte: planAnbieterUndAnsicht(planBelegen(planRoh.schritte, satz), satz) };
-    plan = { ...plan, schritte: folgeKorrigieren(plan.schritte, satz) };
+    let plan = { ...planRoh, schritte: planAnbieterUndAnsicht(planBelegen(wiederholungenWeg(planRoh.schritte, satz, gespraech), satz), satz) };
+    plan = { ...plan, schritte: folgeKorrigieren(werteAusSatz(plan.schritte, satz), satz) };
+    const gewuenscht = wuenscheImSatz(plan.schritte, satz, (x) => titelklang.finden(x, bibliothek().eintraege)?.titel || "");
+    if (JSON.stringify(gewuenscht) !== JSON.stringify(plan.schritte)) {
+      protokoll(`Aus dem Satz: ${gewuenscht.map(schrittKurz).join(", ")}`);
+      plan = { ...plan, schritte: gewuenscht, antwort: "", frage: "" };
+    }
     const s = spracheErkennen(satz, sprache());
     // Eine Bestaetigung des Modells in der falschen Sprache wird nicht
     // gesagt - dann sprechen die Ergebnisse der Schritte fuer sich.
@@ -1545,6 +1865,15 @@ function erstellen(wege) {
     if (!plan.schritte.length && plan.antwort) {
       const ersatz = antwortPruefen(plan.antwort, satz);
       if (ersatz) { protokoll(`Freie Antwort ersetzt durch ${ersatz.tool}: "${plan.antwort.slice(0, 80)}"`); plan = { ...plan, schritte: [ersatz], antwort: "" }; }
+    }
+    if (!plan.schritte.length && !plan.antwort) {
+      const titelFrage = TITEL_FRAGE.test(befehle.flach(satz)) && !anbieterFinden(satz, anbieterListe()) ? titelAusFrage(satz) : "";
+      const ersatz = titelFrage ? { tool: "titel_info", titel: titelFrage } : aktionImSatz(satz);
+      if (ersatz) plan = { ...plan, schritte: [ersatz] };
+    }
+    // Zum offenen Automaten: "gefaellt mir alles nicht" heisst neu drehen.
+    if (typeof automat === "function" && automatWunsch && jetzt() - automatWunsch.zeit < 180000 && MAG_NICHT.test(befehle.flach(satz))) {
+      plan = { ...plan, schritte: [{ tool: "nochmal_drehen" }], antwort: "" };
     }
     // "Starten" ohne laufende Wiedergabe: der zuletzt geoeffnete Titel.
     if (!plan.schritte.length && STARTEN_ALLEIN.test(befehle.flach(satz)) && fokus?.titel) {
@@ -1584,11 +1913,21 @@ function erstellen(wege) {
         const vorher = sammler.length;
         // "oeffne Bleach und mach Vollbild": der zweite Schritt braucht den
         // Player, der gerade erst startet (gemessen: "Gerade laeuft nichts").
-        if (geoeffnet && BRAUCHT_PLAYER.has(schritt.tool) && kontext.lage.art !== "spieler") {
-          for (let i = 0; i < 24 && kontext.lage.art !== "spieler"; i += 1) {
+        // Lief vorher schon etwas, meldet sich zuerst noch der alte Player -
+        // deshalb zaehlt erst die neue Folge mit bekannter Laenge.
+        // Laedt der Player noch (langsamer Hoster), gibt es keine Stelle zum
+        // Springen - das hiess faelschlich "geht nur im ELFIX-Player".
+        const laedt = kontext.lage.art === "spieler" && kontext.lage.dauer !== undefined && !(kontext.lage.dauer > 0)
+          && ["springen", "spulen", "untertitel", "qualitaet"].includes(schritt.tool);
+        if (laedt && !geoeffnet) kontext.urlVorher = "";
+        if ((geoeffnet || laedt) && BRAUCHT_PLAYER.has(schritt.tool)) {
+          const steht = (lage, i) => lage.art === "spieler" && (lage.dauer === undefined || lage.dauer > 0)
+            && (!kontext.urlVorher || lage.url !== kontext.urlVorher || i >= 6);
+          for (let i = 0; i < 30 && !steht(kontext.lage, i); i += 1) {
             await new Promise((fertig) => setTimeout(fertig, 500));
             kontext.lage = await lageLesen();
           }
+          geoeffnet = false;
         }
         try {
           r = await werkzeugAusfuehren(schritt, s, kontext);
@@ -1639,7 +1978,9 @@ function erstellen(wege) {
           teile.push(satz);
         }
       }
-      endtext = teile.join(". ") || plan.antwort || text("nichtVerstanden", s);
+      // Alles ausgefuehrt, nur ohne eigenen Text: dann nicht behaupten, es sei
+      // nichts verstanden worden.
+      endtext = teile.join(". ") || plan.antwort || text(ergebnisse.length ? "erledigt" : "nichtVerstanden", s);
     }
     zugMerken(satz, geordnet, endtext);
     zustand("antworten", { text: endtext });
@@ -1673,6 +2014,13 @@ function erstellen(wege) {
     bestaetigung = null;
     const flach = befehle.flach(satz);
     const s = offen.sprache;
+    if (JA.test(flach) && offen.schritt.tool === "aktion") {
+      const def = AKTIONEN.find((a) => a.id === offen.schritt.name);
+      const r = def ? await aktionAusfuehren(def, offen.schritt.titel || "", s) : ergebnis(false, "kannNicht", s);
+      zustand("antworten", { text: r.text });
+      antworten(r.text, { art: r.ok ? "ok" : "hinweis", sprache: s });
+      return { getan: r.ok ? "aktion" : "aktion-fehlgeschlagen" };
+    }
     if (JA.test(flach)) {
       const antwort = await watchlistSetzen({ titel: offen.schritt.titel, an: false });
       const t = antwort?.ok ? text("watchlistAus", s, { titel: antwort.titel || offen.schritt.titel })
@@ -1695,6 +2043,15 @@ function erstellen(wege) {
       const satz = String(ereignis?.roh || ereignis?.text || "").trim();
       const quelle = ereignis?.quelle || "";
       if (!satz) return { getan: "nichts" };
+      // "hm", "aeh" ohne offene Frage ist nichts, worauf man antwortet (nachts
+      // begann ELFIX nach einem "hm" zu plaudern, 17.12.2026).
+      // Dasselbe gilt fuer ein "ja mach", wenn gar nichts gefragt war.
+      const nichtsOffen = !(bestaetigung && jetzt() <= bestaetigung.bis) && !(kiFrage && jetzt() <= kiFrage.bis)
+        && !(regeln.offen && jetzt() <= regeln.offen.bis);
+      if (nichtsOffen && (FUELLLAUT.test(befehle.flach(satz)) || JA.test(befehle.flach(satz)))) {
+        zustand("bereit");
+        return { getan: "nichts" };
+      }
       alternativen = typeof ereignis?.vosk === "string" && ereignis.vosk.trim() && ereignis.vosk.trim() !== satz ? [ereignis.vosk.trim()] : [];
       gespraechAufraeumen();
       zustand("verstehen", { satz });
@@ -1796,7 +2153,7 @@ function erstellen(wege) {
       // eine Auswahl ist, entscheidet die KI selbst. Gemessen (E2E, 16.12.2026):
       // "Ton wieder an" blieb ohne Ersatz, weil eine alte Rueckfrage offen war.
       const grundKi = grund || (!kiFrage ? grundbefehl(satz, { titelImSatz }) : null);
-      if (!planAnbieterUndAnsicht(planBelegen(ergebnisKi.plan.schritte, satz), satz).length && !ergebnisKi.plan.frage && grundKi) {
+      if (!planAnbieterUndAnsicht(planBelegen(wiederholungenWeg(ergebnisKi.plan.schritte, satz, gespraech), satz), satz).length && !ergebnisKi.plan.frage && grundKi) {
         protokoll(`KI ohne Plan fuer "${satz}" - Grundbefehl ${grundKi.absicht}`);
         if (grundKi.absicht === "stumm") {
           const schon = stummSchon(satz, await lageLesen());
@@ -1822,6 +2179,11 @@ function erstellen(wege) {
           protokoll(`KI wollte ${gegenteil}, der Satz sagt ${grund.absicht}`);
           plan = { ...plan, schritte: plan.schritte.map((schritt) => (schritt.tool === "lautstaerke" && schritt.aktion === gegenteil
             ? { ...schritt, aktion: grund.absicht } : schritt)) };
+        } else if (plan.schritte.some((schritt) => schritt.tool === "wiedergabe" && schritt.aktion === "stumm")) {
+          // "zu laut" heisst leiser, nicht stumm.
+          protokoll(`KI wollte stumm, der Satz sagt ${grund.absicht}`);
+          plan = { ...plan, schritte: plan.schritte.map((schritt) => (schritt.tool === "wiedergabe" && schritt.aktion === "stumm"
+            ? { tool: "lautstaerke", aktion: grund.absicht } : schritt)) };
         }
       }
       const r = await planAusfuehren(plan, satz, quelle);
@@ -1869,6 +2231,6 @@ function erstellen(wege) {
 
 module.exports = {
   erstellen, WERKZEUGE, ANTWORT_SCHEMA, SYSTEM, schrittPruefen, planPruefen, planOrdnen, planBelegen, direktTauglich,
-  kontextBauen, kurzeSuche, spracheErkennen, diagnoseBewerten, erkennungWaehlen, grundbefehl, fassungFinden, hosterFinden, text, GESPRAECH_MS,
-  anbieterFinden, ansichtImSatz
+  kontextBauen, kurzeSuche, spracheErkennen, diagnoseBewerten, erkennungWaehlen, grundbefehl, fassungFinden, hosterFinden, text, GESPRAECH_MS, AKTIONEN,
+  anbieterFinden, ansichtImSatz, wuenscheImSatz
 };

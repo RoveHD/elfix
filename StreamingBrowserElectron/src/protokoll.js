@@ -46,9 +46,15 @@ const BEARER = /\b(Bearer\s+)[A-Za-z0-9._~+/=-]+/gi;
 // Regel wie in streamspur.adresseKuerzen.
 const PFADSTUECK = /(\/)([A-Za-z0-9_-]{40,})(?=[/?#\s"']|$)/g;
 
-/** Schluessel, Tokens und Nachweise aus einer Zeile entfernen. */
+// Was das Mikrofon hoert, ohne dass ELFIX gemeint war, gehoert niemandem.
+// 2.1.26 bis 2.1.28 schrieben den Wortlaut abgelehnter Weckwort-Pruefungen mit -
+// eine Woche lang Bruchstuecke privater Gespraeche (gefunden 22.12.2026).
+const ABGELEHNT = /(Zweitpruefung (?:abgelehnt|gescheitert[^\n]*?)): Vosk "[^\n]*/g;
+
+/** Schluessel, Tokens, Nachweise und fremde Gespraeche aus einer Zeile entfernen. */
 function schwaerzen(text) {
   return String(text ?? "")
+    .replace(ABGELEHNT, "$1: <Gespraech, nicht gespeichert>")
     .replace(PARAMETER, "$1<gekürzt>")
     .replace(JSON_FELD, "$1<gekürzt>$2")
     .replace(ZUWEISUNG, "$1<gekürzt>")
@@ -166,6 +172,24 @@ function erstellen(optionen = {}) {
     else spaeterLeeren();
   }
 
+  /** Schon geschriebene Dateien nach den heutigen Regeln schwaerzen. */
+  function altlastenSchwaerzen() {
+    let geaendert = 0;
+    for (let nummer = 0; nummer < dateien; nummer += 1) {
+      const ziel = datei(nummer);
+      try {
+        const alt = fs.readFileSync(ziel, "utf8");
+        const neu = alt.replace(ABGELEHNT, "$1: <Gespraech, nicht gespeichert>");
+        if (neu === alt) continue;
+        fs.writeFileSync(`${ziel}.neu`, neu, "utf8");
+        fs.renameSync(`${ziel}.neu`, ziel);
+        geaendert += 1;
+      } catch (_) { /* fehlt oder gesperrt: beim naechsten Start */ }
+    }
+    if (geaendert) { groesse = null; bereit = false; }
+    return geaendert;
+  }
+
   /** Alles, was noch im Speicher wartet, jetzt auf die Platte. */
   function sofort() {
     if (zeitgeber) { clearTimeout(zeitgeber); zeitgeber = null; }
@@ -182,7 +206,7 @@ function erstellen(optionen = {}) {
     return teile.join("");
   }
 
-  return { schreiben, sofort, lesen, datei: datei(0), verzeichnis };
+  return { schreiben, altlastenSchwaerzen, sofort, lesen, datei: datei(0), verzeichnis };
 }
 
 /**

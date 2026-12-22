@@ -86,7 +86,21 @@ let activeProviderId = null;
 let currentRoute = "start";
 let routeBeforeSettings = null;
 // Laeuft, solange die Einstellungen sich schliessen (Ruecksprung inklusive).
-let einstellungenZu = Promise.resolve();
+// So oft kommt noch ein "close", auf das niemand mehr reagieren soll.
+let einstellungenSelbstZu = 0;
+
+/**
+ * Die Einstellungen schliessen, ohne auf das "close"-Ereignis zu warten. Ist
+ * das Fenster verdeckt (ein Spiel davor), kommt es verspaetet oder gar nicht -
+ * die Ansicht wechselte dann nicht (E2E, 22.12.2026).
+ */
+async function einstellungenDirektSchliessen() {
+  if (!settingsModal.open) return;
+  einstellungenSelbstZu += 1;
+  routeBeforeSettings = null;
+  settingsModal.close();
+  await api.setSettingsOpen(false);
+}
 let selectedProviderIndex = -1;
 let draggedProviderIndex = -1;
 let blockedRequests = [];
@@ -1190,13 +1204,15 @@ function bindEvents() {
     if (event.target === settingsModal) closeSettings();
   });
   settingsModal.addEventListener("close", () => {
+    // Von Hey ELFIX geschlossen: das Ziel ist dort schon angesteuert.
+    if (einstellungenSelbstZu > 0) { einstellungenSelbstZu -= 1; return; }
     // Zurueck dorthin, wo man die Einstellungen geoeffnet hat - wer aus der
     // Watchparty kommt, landet wieder dort. Nur eine gemerkte Ansicht zaehlt;
     // sonst geht es zur Startseite, damit man nicht auf einer halb sichtbaren
     // Zwischenansicht herauskommt.
     const zurueck = routeBeforeSettings;
     routeBeforeSettings = null;
-    einstellungenZu = api.setSettingsOpen(false).then(() => zeigeAnsicht(zurueck)).catch(() => {});
+    api.setSettingsOpen(false).then(() => zeigeAnsicht(zurueck)).catch(() => {});
   });
   document.querySelector("#newProviderButton").addEventListener("click", clearProviderForm);
   document.querySelector("#providerAddButton")?.addEventListener("click", () => { anbieterHinzufuegen().catch(() => {}); });
@@ -1703,6 +1719,14 @@ function bindEvents() {
     if (rtxVideoLicense) rtxVideoLicense.checked = settings.playback?.rtxVideoLicense === "2024-02-23";
     if (rtxVideoQuality) rtxVideoQuality.value = String(settings.playback?.rtxVideoQuality || 2);
     videoUpscalingAuswahlZeigen();
+    // Von aussen geaendert (Hey ELFIX): Darstellung und Startseite sofort
+    // nachziehen, offene Einstellungen neu fuellen.
+    if (!settingsSavePending) {
+      applyAppearance();
+      if (settingsModal.open) renderSettings();
+      if (currentRoute === "start") renderHome();
+      if (currentRoute === "library") renderLibraryViews();
+    }
   });
   api.onVideoUpscalingStatus?.(videoUpscalingStandZeigen);
 
@@ -3269,17 +3293,9 @@ async function assistentNavigieren(ziel) {
   }
   const ansichten = { start: showHome, watchlist: showFavorites, mediathek: showLibrary, weiterschauen: showContinue,
     kalender: showCalendar, verlauf: showHistory, rueckblick: showReview, watchparty: showWatchparty };
-  // Offene Einstellungen springen beim Schliessen selbst zurueck (zeigeAnsicht,
-  // asynchron) - das Ziel wird deshalb als dieser Ruecksprung uebergeben,
-  // statt danach von ihm wieder ueberschrieben zu werden.
-  const routen = { start: "start", watchlist: "watchlist", mediathek: "library", weiterschauen: "continue",
-    kalender: "calendar", verlauf: "history", rueckblick: "review", watchparty: "watchparty" };
-  if (settingsModal.open) {
-    routeBeforeSettings = routen[ziel] || "start";
-    settingsModal.close();
-    if (ziel === "suche") omnibox.focus();
-    return;
-  }
+  const warOffen = settingsModal.open;
+  await einstellungenDirektSchliessen();
+  if (ziel === "suche" && warOffen) await showHome();
   if (ansichten[ziel]) { await ansichten[ziel](); return; }
   if (ziel === "suche") omnibox.focus();
 }
@@ -3290,8 +3306,7 @@ async function assistentAnbieter({ id, startseite, suche } = {}) {
   const provider = providers.find((item) => item.id === id && item.enabled !== false);
   if (!provider) return;
   if (settingsModal.open) {
-    settingsModal.close();
-    await einstellungenZu;
+    await einstellungenDirektSchliessen();
   }
   const text = String(suche || "").trim();
   if (!text) {
@@ -3914,7 +3929,7 @@ function automatZeigen(ergebnis) {
 async function automatOeffnenMit(ergebnis) {
   if (!automatModal) return;
   if (currentRoute?.startsWith("provider:")) await showHome();
-  if (settingsModal.open) { settingsModal.close(); await einstellungenZu; }
+  if (settingsModal.open) { await einstellungenDirektSchliessen(); await showHome(); }
   if (!automatModal.open) automatModal.showModal();
   automatZeigen(ergebnis);
 }
@@ -8081,6 +8096,27 @@ function renderMediathekSortierung(anzahl) {
     return knopf;
   }));
 }
+
+// Hey ELFIX: Einstellungen mit eigener Funktion in der Oberflaeche - dieselben
+// Wege wie die Felder der Einstellungsseite. Gibt den gespeicherten Wert zurueck.
+window.elfixEinstellungSetzen = async (pfad, wert) => {
+  if (pfad === "appearance.designPreset") {
+    if (designPreset) designPreset.value = wert;
+    if (designPresetInline) designPresetInline.value = wert;
+    await applyDesignPreset(wert);
+  } else if (pfad === "appearance.accentPreset") {
+    settings.appearance = { ...DEFAULT_APPEARANCE_SETTINGS, ...(settings.appearance || {}), accentPreset: wert,
+      accentColor: accentFromPreset(wert), designPreset: "custom" };
+    renderSettings();
+    applyAppearance();
+    await saveSettings();
+  } else if (pfad === "home.librarySort") {
+    await mediathekSortierungSetzen(wert);
+  } else {
+    return null;
+  }
+  return pfad.split(".").reduce((teil, schluessel) => (teil && typeof teil === "object" ? teil[schluessel] : undefined), settings);
+};
 
 async function mediathekSortierungSetzen(sortierung) {
   if (mediathekSortierung() === sortierung) return;

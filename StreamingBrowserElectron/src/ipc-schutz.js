@@ -25,11 +25,22 @@ function absichern(original, zielFuerKanal) {
       && ereignis.senderFrame === ziel.inhalt.mainFrame
       && istLokaleSeite(ereignis.senderFrame?.url, ziel.datei);
   }
+  // Dieselben Handler auch fuer den Hauptprozess selbst (Hey ELFIX): kein
+  // zweiter Weg, der auseinanderlaufen koennte. Intern gibt es keinen
+  // Absender - die Pruefung entfaellt, das Ereignis ist leer.
+  const handler = new Map();
   return {
-    handle(kanal, handler) {
+    intern(kanal, ...argumente) {
+      const eintrag = handler.get(kanal);
+      if (!eintrag) throw new Error(`Kein Handler fuer ${kanal}`);
+      return eintrag({ intern: true }, ...argumente);
+    },
+    hat(kanal) { return handler.has(kanal); },
+    handle(kanal, handler2) {
+      handler.set(kanal, handler2);
       original.handle(kanal, (ereignis, ...argumente) => {
         if (!erlaubt(ereignis, kanal)) throw new Error("IPC-Absender nicht erlaubt");
-        return handler(ereignis, ...argumente);
+        return handler2(ereignis, ...argumente);
       });
     },
     on(kanal, handler) {

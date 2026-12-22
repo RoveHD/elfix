@@ -129,6 +129,8 @@
     + "oeffne oeffnen offne oeffnet oeffnete starte starten starken start startet spiel spiele spielen spielt zeig zeige "
     // Artikel bleiben: "Der Herr der Ringe", und "das Not" ist Death Note.
     + "kannst du bitte mal mir mach mache schau schauen weiter weitermachen mit von "
+    // Gattungswoerter: "Anime" klang wie das Video "Aniimo".
+    + "anime animes serie serien film filme "
     + "open play show me please can you start watch continue").split(" "));
 
   // Ein Titel mit Vorbereitung: Klangschluessel einmal, nicht je Vergleich.

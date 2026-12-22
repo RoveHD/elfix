@@ -411,6 +411,14 @@ pruefe("oeffnenAdresse steigt bei fremden Adressen sofort aus",
 pruefe("oeffnenAdresse haengt am Weiterschauen-Aufruf",
   /await navigateProvider\(provider, oeffnenAdresse\(provider, favorite\)[,)]/.test(main));
 
+// Ein selbst angelegter YouTube-Anbieter suchte unter /search?q= - oft eine weisse Seite.
+{
+  const { buildSearchUrl, buildProviderSearchTemplate } = require("../shared/provider-model");
+  pruefe("YouTube sucht immer ueber search_query", ["https://youtube.com/search?q={query}", "https://www.youtube.com/results?q={query}", buildProviderSearchTemplate("https://Youtube.com")]
+    .every((searchUrl) => buildSearchUrl({ searchUrl }, "lofi musik") === "https://www.youtube.com/results?search_query=lofi%20musik"));
+  pruefe("andere Anbieter behalten ihre Suche", buildSearchUrl({ searchUrl: "https://filmo.to/search?q={query}" }, "a b") === "https://filmo.to/search?q=a%20b");
+}
+
 const gut = pruefungen.filter(Boolean).length;
 console.log(`\n${gut}/${pruefungen.length} bestanden`);
 process.exit(gut === pruefungen.length ? 0 : 1);

@@ -102,8 +102,18 @@ function normalizeSearchUrl(template, startUrl) {
   return normalized;
 }
 
+/**
+ * YouTube sucht unter /results?search_query=. Ein selbst angelegter
+ * YouTube-Anbieter bekam die allgemeine Vorlage /search?q= - YouTube leitet die
+ * um und zeigt danach oft nur eine weisse Seite (gemessen 22.12.2026).
+ */
+function youtubeSuche(vorlage) {
+  return /^https?:\/\/(?:www\.|m\.)?youtube\.com\/(?:search|results)\?q=\{query\}/i.test(vorlage)
+    ? "https://www.youtube.com/results?search_query={query}" : vorlage;
+}
+
 function buildSearchUrl(provider, query) {
-  return provider.searchUrl.replace("{query}", encodeURIComponent(String(query || "").trim()));
+  return youtubeSuche(provider.searchUrl).replace("{query}", encodeURIComponent(String(query || "").trim()));
 }
 
 function normalizeUrl(value) {
@@ -153,7 +163,7 @@ function extractHome(template) {
 function buildProviderSearchTemplate(url) {
   try {
     const parsed = new URL(normalizeUrl(url));
-    return `${parsed.origin}${usesTermSearch(parsed.hostname) ? "/suche?term={query}" : "/search?q={query}"}`;
+    return youtubeSuche(`${parsed.origin}${usesTermSearch(parsed.hostname) ? "/suche?term={query}" : "/search?q={query}"}`);
   } catch {
     return "";
   }

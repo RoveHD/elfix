@@ -292,6 +292,52 @@ function buehne({ mikrofon = true, modellFehler = false, genau = false } = {}) {
   kein.zustand.erkenner.sagen("das ist ein ganz normaler satz im film");
   pruefe("Gewoehnliche Filmsaetze loesen keine Zweitpruefung aus", !kein.gemeldet.some((x) => x.typ === "weckpruefung"));
 
+  // --- Laufendes Fenster: "Hey Elfix", das Vosk gar nicht hoert ---
+  const lf = buehne({ genau: true });
+  lf.zustand.befehl({ typ: "start", modus: "weckwort" });
+  await ruhen();
+  // 0,1 s je Block: Raumrauschen oder Stimme.
+  const ton = (sekunden, pegel) => {
+    for (let i = 0; i < Math.round(sekunden * 10); i += 1) {
+      const teil = Float32Array.from({ length: 4800 }, (_, n) => pegel * Math.sin(n / 7));
+      lf.zustand.knoten.onaudioprocess({ inputBuffer: { getChannelData: () => teil } });
+    }
+  };
+  const fensterZahl = () => lf.gemeldet.filter((x) => x.typ === "weckpruefung" && x.fenster).length;
+  ton(6, 0.0005);
+  pruefe("Stille wird nicht geprueft", fensterZahl() === 0, String(fensterZahl()));
+  ton(3, 0.2);
+  pruefe("Solange jemand spricht, geht jede Sekunde ein Fenster zur Pruefung", fensterZahl() >= 2 && fensterZahl() <= 4, String(fensterZahl()));
+  const fund = lf.gemeldet.filter((x) => x.fenster).at(-1);
+  const fundS = (Buffer.from(fund.audio, "base64").length - 44) / 32000;
+  pruefe("Ein Fenster ist hoechstens 3,2 s lang und nennt seine Stelle", fundS <= 3.21 && fundS > 1.5 && Number.isFinite(fund.ab), `${fundS} s`);
+  lf.zustand.befehl({ typ: "geweckt", ab: fund.ab });
+  pruefe("Bestaetigt: sie hoert zu", lf.typen().slice(-2).join() === "weckwort,zustand:hoert", lf.typen().slice(-2).join());
+  const vorher = fensterZahl();
+  ton(1.5, 0.2);
+  pruefe("Solange gesprochen wird, ist der Befehl nicht zu Ende", !lf.gemeldet.some((x) => x.typ === "anfrage") && fensterZahl() === vorher);
+  // Danach redet nur noch der Film, deutlich leiser als die Stimme.
+  ton(1.2, 0.04);
+  const ausFenster = lf.gemeldet.filter((x) => x.typ === "anfrage");
+  pruefe("Leiser Filmton haelt den Befehl nicht offen", ausFenster.length === 1 && ausFenster[0].ausFenster === true && ausFenster[0].audio.length > 1000);
+  lf.zustand.erkenner.sagen("hey elfix öffne bleach", [{ word: "hey", start: 7, end: 7.3 }, { word: "bleach", start: 10, end: 10.6 }]);
+  pruefe("Meldet Vosk denselben Satz spaeter, wird er kein zweiter Befehl", lf.gemeldet.filter((x) => x.typ === "anfrage").length === 1);
+  lf.zustand.erkenner.sagen("hey elfix öffne bleach nächste folge", [{ word: "hey", start: 7, end: 7.3 }, { word: "bleach", start: 10, end: 10.6 },
+    { word: "nächste", start: 12.5, end: 13 }, { word: "folge", start: 13, end: 13.4 }]);
+  pruefe("Hoert Vosk danach noch weiter, wird der alte Teil nicht wiederholt", lf.gemeldet.filter((x) => x.typ === "anfrage").length === 1);
+  lf.zustand.befehl({ typ: "geweckt", ab: fund.ab });
+  pruefe("Eine verspaetete Bestaetigung weckt nicht noch einmal", lf.typen().at(-1) === "zustand:wartet", lf.typen().at(-1));
+  lf.zustand.befehl({ typ: "geweckt", weiter: true });
+  ton(2, 0.0005);
+  pruefe("Nur \"Hey Elfix\": sie wartet auf den Befehl, ohne ihn leer abzuschicken", lf.typen().at(-1) === "zustand:hoert", lf.typen().at(-1));
+  ton(1, 0.2);
+  ton(1.2, 0.0005);
+  const danachBefehl = lf.gemeldet.filter((x) => x.typ === "anfrage").at(-1);
+  pruefe("... und schickt ihn, sobald er gesagt ist", danachBefehl.mitWeckwort === false && danachBefehl.ausFenster === true && lf.typen().at(-1) === "zustand:wartet");
+  lf.zustand.befehl({ typ: "geweckt", weiter: true });
+  ton(9.5, 0.0005);
+  pruefe("Kommt nichts mehr, meldet sie das und wartet wieder", lf.typen().slice(-2).join() === "nichts,zustand:wartet", lf.typen().slice(-2).join());
+
   // --- Fehler ---
   const m = buehne({ mikrofon: false });
   m.zustand.befehl({ typ: "start", modus: "einmal" });

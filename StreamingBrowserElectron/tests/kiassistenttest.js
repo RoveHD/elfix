@@ -118,7 +118,7 @@ const plan = (schritte, antwort = "", mehr = {}) => ({ sprache: "de", schritte, 
 
   // --- Schema und Pruefung ----------------------------------------------------------
   const schema = ki.ANTWORT_SCHEMA;
-  pruefe("Schema: jedes Werkzeug ist eine Variante", schema.properties.schritte.items.anyOf.length === Object.keys(ki.WERKZEUGE).length);
+  pruefe("Schema: jedes Werkzeug ist eine Variante", schema.properties.schritte.items.anyOf.length === Object.keys(ki.WERKZEUGE).length + 1);
   pruefe("Unbekanntes Werkzeug wird verworfen", ki.schrittPruefen({ tool: "shell", befehl: "del *" }) === null);
   pruefe("Unbekannter Parameter wird verworfen", ki.schrittPruefen({ tool: "folge", relativ: 1, pfad: "x" }) === null);
   pruefe("Zahl ausserhalb des Bereichs wird verworfen", ki.schrittPruefen({ tool: "folge", relativ: 99 }) === null);
@@ -395,6 +395,40 @@ const plan = (schritte, antwort = "", mehr = {}) => ({ sprache: "de", schritte, 
   pruefe("Freie Empfehlung des Modells wird durch den Automaten ersetzt", /Frieren/.test(letzte(empfohlen.log.antworten)?.text || "")
     && !/Sword Art/.test(letzte(empfohlen.log.antworten)?.text || ""), JSON.stringify(letzte(empfohlen.log.antworten)));
 
+  // Anweisung + groesster Kontext + Antwort muessen ins Fenster passen. Gemessen:
+  // rund 3,1 Zeichen je Token; mit 2,8 bleibt Luft.
+  const { KONTEXT } = require("../src/ki-laufzeit");
+  pruefe("Die Anweisung passt mit Reserve in das Kontextfenster", ki.SYSTEM.length / 2.8 + 1500 < KONTEXT, `${ki.SYSTEM.length} Zeichen, Fenster ${KONTEXT}`);
+  pruefe("Kein Beispiel beschreibt einen Titel aus dem Kopf", !/worum geht es in death note/.test(ki.SYSTEM));
+  const laut = buehne({ plaene: [plan([], "Hm? Soll ich dir was anmachen?")] });
+  await sag(laut, "hm");
+  pruefe("Auf 'hm' sagt ELFIX nichts und fragt die KI nicht", !laut.log.antworten.length && !laut.log.llm.length);
+
+  // --- Vollsteuerung: Sicherheit und Zahlen (E2E, 22.12.2026) ---------------------------------
+  const loeschfrage = buehne({ plaene: [plan([{ tool: "watchlist", aktion: "entfernen", titel: "Bleach" }]), plan([{ tool: "lautstaerke", aktion: "lauter" }])],
+    laeuft: { art: "spieler", url: BC }, lage: { titel: "Black Clover", laeuft: true } });
+  await sag(loeschfrage, "nimm bleach von der watchlist");
+  await sag(loeschfrage, "mach lauter");
+  pruefe("'mach lauter' bejaht keine offene Loeschfrage", !loeschfrage.log.watchlist.length, JSON.stringify(loeschfrage.log.watchlist));
+  const jaLeer = buehne({ plaene: [plan([{ tool: "aktion", name: "aus_mediathek_loeschen", titel: "Bleach" }])] });
+  await sag(jaLeer, "ja mach");
+  pruefe("'ja mach' ohne Frage tut nichts und fragt die KI nicht", !jaLeer.log.llm.length && !jaLeer.log.antworten.length);
+  const nachspiel = buehne({ plaene: [plan([{ tool: "einstellung", name: "werbeblocker", an: false }]), plan([{ tool: "einstellung", name: "werbeblocker", an: false }, { tool: "wiedergabe", aktion: "pause" }])],
+    laeuft: { art: "spieler", url: BC }, lage: { titel: "Black Clover", laeuft: true } });
+  await sag(nachspiel, "werbeblocker aus");
+  await sag(nachspiel, "stopp");
+  pruefe("Frueheres wird nicht nachgespielt", nachspiel.log.einstellung.length === 1 && nachspiel.log.gesteuert.some((g) => g.befehl === "pause"), JSON.stringify(nachspiel.log.einstellung));
+  const minute = buehne({ laeuft: { art: "spieler", url: BC }, lage: { titel: "Black Clover", laeuft: true }, plaene: [plan([{ tool: "spulen", richtung: "zurueck", sekunden: 180 }])] });
+  await sag(minute, "spring zurück auf minute drei");
+  pruefe("'zurueck auf Minute drei' ist die Stelle 3:00", minute.log.spieler.some((x) => x.tun === "stelle" && x.sekunden === 180), JSON.stringify(minute.log.spieler));
+  const formen = ki.ANTWORT_SCHEMA.properties.schritte.items.anyOf.filter((f) => f.properties.tool.const === "einstellung");
+  pruefe("Grammatik: Schalter nur mit an, Auswahlen nur mit wert", formen.length === 2 && formen[0].required.includes("an") && formen[1].required.includes("wert")
+    && !formen[1].properties.name.enum.includes("werbeblocker"));
+
+  const frageTon = buehne({ plaene: [plan([{ tool: "einstellung", name: "lautstaerke_angleichen", an: true }])] });
+  await sag(frageTon, "lohnt sich attack on titan");
+  pruefe("Eine Frage aendert keine Einstellung und wird beantwortet", !frageTon.log.einstellung.length && /Attack on Titan/i.test(letzte(frageTon.log.antworten)?.text || ""), JSON.stringify(frageTon.log.antworten));
+
   // --- Vorschlags-Automat ---------------------------------------------------------------------
   const gedreht = [];
   const automatWeg = async (wunsch) => {
@@ -414,6 +448,33 @@ const plan = (schritte, antwort = "", mehr = {}) => ({ sprache: "de", schritte, 
   await sag(autoOhneKi, "schlag mir was vor");
   await sag(autoOhneKi, "nochmal");
   pruefe("Ohne KI: vorschlagen und nochmal", gedreht.length === 2);
+
+  // --- Was woertlich im Satz steht, schlaegt das Modell (E2E, 22.12.2026) --------------
+  const { wuenscheImSatz } = require("../src/ki-assistent");
+  const wunsch = (satz, schritte, titel = "Bleach") => JSON.stringify(wuenscheImSatz(schritte, satz, () => titel));
+  pruefe("'aus Weiterschauen raus' ist nicht die Watchlist",
+    wunsch("nimm bleach aus weiterschauen raus", [{ tool: "weiterschauen", titel: "Bleach" }, { tool: "watchlist", aktion: "entfernen", titel: "Bleach" }])
+      === JSON.stringify([{ tool: "aktion", name: "aus_weiterschauen_entfernen", titel: "Bleach" }]));
+  const nurWatchlist = [{ tool: "watchlist", aktion: "entfernen", titel: "Bleach" }];
+  pruefe("'von der Watchlist' bleibt die Watchlist", wunsch("nimm bleach von der watchlist", nurWatchlist) === JSON.stringify(nurWatchlist));
+  pruefe("'nochmal von vorne' mit Titel startet neu, der Rest des Satzes bleibt",
+    wunsch("spiel bleach nochmal von vorne und mach vollbild", [{ tool: "folge", relativ: -1 }, { tool: "wiedergabe", aktion: "vollbild" }])
+      === JSON.stringify([{ tool: "aktion", name: "nochmal_schauen", titel: "Bleach" }, { tool: "wiedergabe", aktion: "vollbild" }]));
+  const vonVorn = [{ tool: "springen", sekunden: 0 }];
+  pruefe("'die Folge nochmal von vorne' bleibt in der Folge", wunsch("die folge nochmal von vorne", vonVorn) === JSON.stringify(vonVorn));
+  pruefe("... auch wenn das Modell die vorherige Folge will", wunsch("die folge nochmal von vorne", [{ tool: "folge", relativ: -1 }]) === JSON.stringify(vonVorn));
+  pruefe("'nach der Folge ist Schluss' ist nicht der Schlafmodus",
+    wunsch("nach der folge ist schluss", [{ tool: "einstellung", name: "schlafmodus", an: true }]) === JSON.stringify([{ tool: "nach_folge_aufhoeren", an: true }]));
+  const schlaf = [{ tool: "einstellung", name: "schlafmodus", an: true }];
+  pruefe("'Schlafmodus an' bleibt der Schlafmodus", wunsch("mach den schlafmodus an", schlaf) === JSON.stringify(schlaf));
+  pruefe("'Merk dir, dass ...' wird gemerkt, keine Einstellung",
+    wunsch("Merk dir, dass ich Animes auf Japanisch schaue.", [{ tool: "einstellung", name: "sprache_merken", an: true }])
+      === JSON.stringify([{ tool: "vorliebe", aktion: "merken", text: "ich Animes auf Japanisch schaue" }]));
+  const nichtMerken = [{ tool: "einstellung", name: "sprache_merken", an: false }];
+  pruefe("'Merk dir nicht mehr ...' wird nicht als Vorliebe gemerkt", wunsch("merk dir nicht mehr welche sprache ich pro serie nehm", nichtMerken) === JSON.stringify(nichtMerken));
+  const sucht = buehne({ plaene: [plan([{ tool: "suchen", text: "Naruto" }])] });
+  await sag(sucht, "such nach naruto");
+  pruefe("Eine Suche sagt, dass sie sucht - nicht 'nicht verstanden'", /Suche nach .Naruto/.test(letzte(sucht.log.antworten)?.text || ""), JSON.stringify(letzte(sucht.log.antworten)));
 
   const ok = pruefungen.filter(Boolean).length;
   console.log(`\n${ok}/${pruefungen.length} bestanden`);

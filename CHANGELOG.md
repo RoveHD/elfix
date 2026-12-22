@@ -3,6 +3,16 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.1.29 — 22. Dezember 2026
+
+- **„Hey ELFIX“ hört dich auch bei laufendem Film deutlich besser.** Solange jemand spricht, prüft die genaue Erkennung jede Sekunde die letzten Sekunden Ton, statt auf eine Sprechpause zu warten. Gemessen mit 24 echten Headset-Aufnahmen: mit Film im Hintergrund 17–19 von 24 statt 8, leise gesprochen 24 statt 22; in 2:41 Minuten Filmdialog kein Fehlalarm statt einem. Ohne passende Grafikkarte bleibt es beim bisherigen Weg.
+- **Längere Befehle werden seltener zerschnitten.** Das Ende richtet sich nach der Stimme, nicht nach dem Filmton. Nach bloßem „Hey ELFIX“ wartet ELFIX bis zu 9 Sekunden auf den Befehl.
+- **Fast alle Einstellungen per Sprache.** 89 Einstellungen und 12 Aktionen laufen über dieselben Wege wie die Knöpfe der App; danach liest ELFIX den Wert zurück, bevor es Erfolg meldet. Löschendes fragt nach. Was geht und was getestet ist, steht in `docs/hey-elfix-faehigkeiten.md`.
+- **Behoben:** „nimm X aus Weiterschauen raus“ wollte den Titel von der Watchlist nehmen; „merk dir, dass ich …“ schaltete eine Einstellung um; „nach der Folge ist Schluss“ schaltete den Schlafmodus ein; „X nochmal von vorne“ sprang zur vorherigen Folge; eine Suche antwortete „nicht verstanden“, obwohl sie lief; „zu laut“ stellte stumm statt leiser.
+- **YouTube:** Selbst angelegte YouTube-Anbieter nutzen die richtige Suchadresse, und „öffne das zweite Video“ zählt Endlos-Mixe nicht mehr mit.
+- **Datenschutz:** 2.1.26 bis 2.1.28 schrieben den Wortlaut abgelehnter Weckwort-Prüfungen ins lokale Protokoll – also auch Gesprochenes, das nicht ELFIX galt. Das passiert nicht mehr, und vorhandene Einträge werden beim Start geschwärzt. Wer in der Zwischenzeit einen Fehlerbericht weitergegeben hat, sollte ihn darauf durchsehen.
+- **Sicherheit:** plist (nur beim Bauen verwendet) auf eine reparierte Fassung angehoben.
+
 ## 2.1.28 — 16. Dezember 2026
 
 2.1.27 ist nie erschienen: die Abhängigkeitsprüfung meldete eine neue Sicherheitslücke in semver (ReDoS, behoben in 7.8.6). 2.1.28 enthält alles von dort und hebt semver an.

@@ -60,6 +60,10 @@ const AUSNAHMEN = {
 // innerhalb von ^7 verträglich - package.json hebt nur die 7er-Linie an
 // ("semver@^7.0.0"); die 5er/6er anderer Pakete sind nicht betroffen
 // (16.12.2026, liess den Release 2.1.27 scheitern).
+// plist < 5.0.1 (GHSA-rwwr-mcmf-whxp, Rekursion im Leser fuer binaere Listen)
+// ebenso: package.json hebt plist auf 5.2.2 und dessen @xmldom/xmldom auf
+// 0.9.12. Beides nutzt electron-builder nur fuer macOS-Bauten; plist 5 ist
+// ESM und per require ladbar ab Node 22.12 (22.12.2026).
 
 function bericht() {
   try {

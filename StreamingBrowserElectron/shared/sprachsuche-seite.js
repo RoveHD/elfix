@@ -235,7 +235,7 @@
   // sprach, verlor den Anfang. Gemessen am 15.12.2026 in der echten App:
   // Vosk hoerte "naechste folge", die genaue Erkennung bekam nur "... folge"
   // und schrieb "Der Folge".
-  const AUFNAHME_S = 15;
+  const AUFNAHME_S = 20;
   const VORLAUF_S = 0.35;
   const NACHLAUF_S = 0.3;
   let aufnahme = { teile: [], beginn: 0, gesamt: 0, rate: 48000 };
@@ -264,6 +264,8 @@
       aufnahme.beginn += weg;
       laenge -= weg;
     }
+    pegelMerken(block);
+    fensterMelden();
   }
 
   function ausschneiden(von, bis) {
@@ -333,8 +335,114 @@
     return btoa(binaer);
   }
 
+  // --- "Hey ELFIX" im laufenden Fenster ------------------------------------------
+  //
+  // Vosk kennt das Wort nicht und verschluckt es oft ganz; laeuft ein Film,
+  // beendet es keinen Satz, und es gab nichts zu pruefen. Gemessen am
+  // 22.12.2026 mit 24 echten Aufnahmen: 17 erkannt, mit Filmdialog dahinter 5.
+  // Deshalb geht, solange jemand spricht, jede Sekunde ein kurzes Fenster an
+  // die genaue Erkennung - unabhaengig davon, was Vosk verstanden hat.
+  const FENSTER_S = 3.2;
+  const SCHRITT_S = 1;
+  const BEFEHL_STILLE_S = 0.9;
+  // Ein Satz mit fuenf Wuenschen dauert 11 bis 14 s. Laenger als 16,5 s passt nicht
+  // durch die Laengengrenze des Hauptprozesses.
+  const BEFEHL_MAX_S = 16.5;
+  const BEFEHL_WARTEN_S = 9; // so lange nach blossem "Hey Elfix"
+  let naechstesFenster = 0;
+  let befehlBis = 0; // bis hierher ist alles schon ein Befehl gewesen
+  let fensterBis = 0; // ... und zwar einer aus dem Fenster
+  let weckAb = -1; // Probennummer, ab der das bestaetigte Weckwort liegt
+  let ohneWeckwort = false; // "Hey Elfix" war schon, ab weckAb folgt nur der Befehl
+  let stimmeLaut = 0; // so laut hat zuletzt "Hey Elfix" gerufen
+  let pegel = []; // { bis, wert } je Block, 15 s
+
+  function pegelMerken(block) {
+    let summe = 0;
+    for (let i = 0; i < block.length; i += 1) summe += block[i] * block[i];
+    pegel.push({ bis: aufnahme.gesamt, wert: Math.sqrt(summe / block.length) });
+    while (pegel.length && pegel[0].bis < aufnahme.gesamt - AUFNAHME_S * aufnahme.rate) pegel.shift();
+  }
+
+  /** Hat in den letzten `sekunden` jemand gesprochen? Gleichmaessiges Rauschen zaehlt nicht. */
+  function stimmeSeit(sekunden, mindestens = 1) {
+    if (!pegel.length) return false;
+    const werte = pegel.map((p) => p.wert).sort((a, b) => a - b);
+    const schwelle = Math.max(0.0015, werte[Math.floor(werte.length * 0.1)] * 2);
+    const ab = aufnahme.gesamt - sekunden * aufnahme.rate;
+    return pegel.filter((p) => p.bis > ab && p.wert > schwelle).length >= mindestens;
+  }
+
+  /**
+   * Ist der Befehl zu Ende? Gemessen an der Stimme, die gerade "Hey Elfix"
+   * gesagt hat: ein Film im Hintergrund ist deutlich leiser als sie und haelt
+   * den Befehl nicht offen. Eine feste Schwelle klebte mehrere Saetze aneinander.
+   */
+  const befehlGesagt = () => pegel.filter((p) => p.bis > weckAb && p.wert > stimmeLaut * 0.4).length >= 3;
+
+  function befehlZuEnde() {
+    const { rate, gesamt } = aufnahme;
+    const seitdem = pegel.filter((p) => p.bis > weckAb);
+    if (!ohneWeckwort) stimmeLaut = seitdem.map((p) => p.wert).sort((a, b) => a - b)[Math.floor(seitdem.length * 0.9)] || 0;
+    const stimme = seitdem.filter((p) => p.wert > stimmeLaut * 0.4);
+    // Nach dem blossen Weckwort erst enden, wenn etwas gesagt wurde.
+    if (ohneWeckwort && stimme.length < 3) return false;
+    // Dauert es lang, redet vielleicht nur noch ein lauter Film: dann reicht
+    // eine kuerzere Pause.
+    const stille = (gesamt - weckAb) / rate > BEFEHL_WARTEN_S ? 0.7 : BEFEHL_STILLE_S;
+    return !stimme.some((p) => p.bis > gesamt - stille * rate);
+  }
+
+  function fensterMelden() {
+    const { rate, gesamt } = aufnahme;
+    if (weckAb >= 0) {
+      const dauer = (gesamt - weckAb) / rate;
+      if (dauer > BEFEHL_MAX_S || befehlZuEnde() || (ohneWeckwort && dauer > BEFEHL_WARTEN_S && !befehlGesagt())) befehlAbFenster("");
+      return;
+    }
+    if (gesamt < naechstesFenster || modus !== "weckwort" || wartetAufAnfrage || spricht || Date.now() < nachhallBis) return;
+    naechstesFenster = gesamt + SCHRITT_S * rate;
+    const ab = Math.max(aufnahme.beginn, befehlBis, gesamt - FENSTER_S * rate);
+    if (gesamt - ab < 1.6 * rate || !stimmeSeit(FENSTER_S, 3)) return;
+    const wav = aufnahmeAlsWav({ proben: ausschneiden(ab, gesamt), rate });
+    if (wav) melden({ typ: "weckpruefung", fenster: true, ab, audio: wav });
+  }
+
+  /** Das Fenster hat "Hey Elfix" bestaetigt: ab dort bis zur Pause ist es der Befehl. */
+  function fensterGeweckt(ab, nurBefehl = false) {
+    if (ab < befehlBis || modus !== "weckwort" || wartetAufAnfrage || spricht) return;
+    weckAb = ab;
+    ohneWeckwort = nurBefehl;
+    wartetAufAnfrage = true;
+    weckGemeldet = true;
+    melden({ typ: "weckwort" });
+    melden({ typ: "zustand", zustand: "hoert" });
+    clearTimeout(frist); // hier zaehlt der Ton, nicht die Uhr
+  }
+
+  function befehlAbFenster(satz) {
+    clearTimeout(erzwingenUhr);
+    clearTimeout(frist);
+    const proben = ausschneiden(weckAb, aufnahme.gesamt);
+    const mitWeckwort = !ohneWeckwort;
+    // Nach "Hey Elfix" kam nichts mehr.
+    const nichts = ohneWeckwort && !befehlGesagt();
+    weckAb = -1;
+    ohneWeckwort = false;
+    befehlSeit = 0;
+    wartetAufAnfrage = false;
+    weckGemeldet = false;
+    befehlBis = aufnahme.gesamt;
+    fensterBis = aufnahme.gesamt;
+    if (nichts) melden({ typ: "nichts" });
+    else melden({ typ: "anfrage", text: satz, roh: satz, quelle: "weckwort", mitWeckwort, ausFenster: true,
+      audio: proben ? aufnahmeAlsWav({ proben, rate: aufnahme.rate }) : "" });
+    melden({ typ: "zustand", zustand: "wartet" });
+  }
+
   function anfrage(gesagt, quelle, mitWeckwort = false) {
     clearTimeout(frist);
+    befehlBis = aufnahme.gesamt;
     wartetAufAnfrage = false;
     weckGemeldet = false;
     const suche = text.bereinigen(gesagt);
@@ -360,8 +468,24 @@
   function ergebnis(gesagt) {
     clearTimeout(erzwingenUhr);
     befehlSeit = 0;
-    const satz = text.normal(gesagt);
+    let satz = text.normal(gesagt);
+    const satzEnde = letzteWorte?.length ? letzteWorte[letzteWorte.length - 1].end * aufnahme.rate : aufnahme.gesamt;
+    // Das Fenster hat "Hey Elfix" gefunden: wo der Befehl endet, entscheidet
+    // die Lautstaerke (fensterMelden). Vosk trennte schon an jedem Komma.
+    if (weckAb >= 0) return;
     if (!satz) return;
+    // Denselben Satz hat das Fenster schon abgeliefert.
+    if (fensterBis && satzEnde <= fensterBis + 0.3 * aufnahme.rate) return;
+    // Er ging schon als Befehl hinaus, Vosk hat danach noch weitergehoert:
+    // nur das Neue zaehlt, sonst wuerde alles ein zweites Mal ausgefuehrt.
+    if (fensterBis && letzteWorte?.[0]?.start * aufnahme.rate < fensterBis) {
+      const neu = letzteWorte.findIndex((wort) => wort.start * aufnahme.rate >= fensterBis - 0.1 * aufnahme.rate);
+      if (neu < 0) return;
+      aufnahmeAbWort(neu);
+      letzteWorte = letzteWorte.slice(neu);
+      satz = text.normal(letzteWorte.map((wort) => wort.word).join(" "));
+      if (!satz) return;
+    }
     if (eigenesEcho(satz)) return;
     if (modus === "einmal" || wartetAufAnfrage) {
       // Noch einmal "Hey Elfix" statt des Befehls: von vorn zuhoeren, nicht
@@ -386,9 +510,10 @@
       if (weckGemeldet) melden({ typ: "nichts", still: true });
       weckGemeldet = false;
       // Beinahe "Hey Elfix" ("hell sechs ...", "elf hoechst ..."): die genaue
-      // Erkennung hoert sich den Satz an und entscheidet (Hauptprozess) - ab
-      // der Stelle, an der es beginnen koennte.
-      const stelle = konfig.genau && !spricht ? (text.weckwortBeinaheStelle ? text.weckwortBeinaheStelle(satz) : (text.weckwortBeinahe(satz) ? 0 : -1)) : -1;
+      // Erkennung entscheidet, ab der Stelle, an der es beginnen koennte. Das
+      // nutzt der Hauptprozess nur ohne Grafikkarte - mit ihr laufen die
+      // Fenster (siehe fensterMelden).
+      const stelle = konfig.genau && !spricht ? text.weckwortBeinaheStelle(satz) : -1;
       if (stelle >= 0) {
         aufnahmeAbWort(stelle);
         const wav = aufnahmeAlsWav(letzteAufnahme);
@@ -398,6 +523,7 @@
     }
     aufnahmeAbWort(weck.wort || 0);
     if (weck.rest) { anfrage(weck.roh || weck.rest, "weckwort", true); return; }
+    befehlBis = aufnahme.gesamt;
     wartetAufAnfrage = true;
     melden({ typ: "weckwort" });
     weckGemeldet = true;
@@ -415,6 +541,7 @@
     }
     if (modus === "einmal" || wartetAufAnfrage) {
       melden({ typ: "teil", text: satz });
+      if (weckAb >= 0) return;
       fristSetzen();
       // Auch der Befehl nach dem Weckwort: 1,2 s ohne Aenderung, hoechstens
       // 8 s (laufender Film, keine Pause) - dann abschliessen.
@@ -480,6 +607,12 @@
     const erkenner = new geladen.KaldiRecognizer(kontext.sampleRate);
     aufnahme = { teile: [], beginn: 0, gesamt: 0, rate: kontext.sampleRate };
     letztesSatzende = 0;
+    letzteWorte = null;
+    pegel = [];
+    weckAb = -1;
+    naechstesFenster = 0;
+    befehlBis = 0;
+    fensterBis = 0;
     // Wortzeiten nur, wenn die genaue Erkennung sie braucht.
     if (konfig.genau) { try { erkenner.setWords(true); } catch { /* aeltere Fassung: ohne Zeiten */ } }
     erkenner.on("result", (nachricht) => { aufnahmeAbschliessen(nachricht.result?.result); ergebnis(nachricht.result?.text); });
@@ -499,6 +632,7 @@
     clearTimeout(frist);
     modus = "aus";
     danach = "aus";
+    weckAb = -1;
     nachfrage = false;
     wartetAufAnfrage = false;
     weckGemeldet = false;
@@ -518,6 +652,7 @@
     nachfrage = istNachfrage === true && neu === "einmal";
     danach = neu === "einmal" && (vorher === "weckwort" || danach === "weckwort") ? "weckwort" : "aus";
     modus = neu;
+    weckAb = -1;
     wartetAufAnfrage = false;
     weckGemeldet = false;
     if (!audio) melden({ typ: "zustand", zustand: "laedt" });
@@ -541,6 +676,9 @@
     else if (befehl?.typ === "stopp") { unterbrechen(); stoppen(); }
     else if (befehl?.typ === "sprechen") sprechen(befehl);
     else if (befehl?.typ === "schweigen") unterbrechen();
+    else if (befehl?.typ === "geweckt" && Number.isFinite(befehl.ab)) fensterGeweckt(befehl.ab);
+    // Es war nur "Hey Elfix": der Befehl folgt, lueckenlos ab dort.
+    else if (befehl?.typ === "geweckt" && befehl.weiter === true && fensterBis) fensterGeweckt(fensterBis, true);
     // Die Zweitpruefung hat das Weckwort bestaetigt, der Befehl kommt erst.
     else if (befehl?.typ === "geweckt" && modus === "weckwort" && !wartetAufAnfrage) {
       wartetAufAnfrage = true;

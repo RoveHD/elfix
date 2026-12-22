@@ -268,6 +268,7 @@ const DATA_DIR = path.join(app.getPath("appData"), "ELFIX");
 // der Fehlerbericht in den Einstellungen.
 const appProtokoll = protokoll.erstellen({ verzeichnis: path.join(DATA_DIR, "protokoll") });
 protokoll.konsoleMitschreiben(appProtokoll);
+appProtokoll.altlastenSchwaerzen();
 appProtokoll.schreiben("info", `ELFIX ${app.getVersion()} startet (Electron ${process.versions.electron}, `
   + `${process.platform} ${require("os").release()})`);
 // Nur mitschreiben, nicht abfangen: ein "uncaughtException"-Horcher wuerde den
@@ -8310,6 +8311,13 @@ function assistentOverlayZeigen(phase, text) {
   assistentOverlayUhr.unref?.();
 }
 
+function hauptfensterNachVorn() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  if (!mainWindow.isVisible()) mainWindow.show();
+  mainWindow.focus();
+}
+
 function sprachsucheMelden(ereignis) {
   // Das Weckwort: die KI schon hochfahren, waehrend der Satz noch gesprochen
   // wird, und den Film leiser machen, damit die Erkennung ihn nicht hoert.
@@ -8338,19 +8346,21 @@ function sprachsucheMelden(ereignis) {
   }
   // Wer "Hey Elfix" sagt, schaut vielleicht gerade nicht hin: das Fenster
   // kommt nach vorn, damit man sieht, dass zugehoert wird.
-  if (ereignis.typ === "weckwort" || (ereignis.typ === "anfrage" && ereignis.quelle === "weckwort")) {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      if (!mainWindow.isVisible()) mainWindow.show();
-      mainWindow.focus();
-    }
-  }
+  // (Ein Weckwort, das nur Vosk gehoert hat, wird erst noch geprueft.)
+  if (ereignis.typ === "weckwort" || (ereignis.typ === "anfrage" && ereignis.quelle === "weckwort" && !ereignis.mitWeckwort)) hauptfensterNachVorn();
   if (ereignis.typ === "anfrage") {
-    befehlGenauErkennen(ereignis).then((genau) => {
+    weckwortVonVoskGilt(ereignis).then((gilt) => (gilt ? befehlGenauErkennen(ereignis) : null)).then((genau) => {
+      if (!genau || genau.leer) {
+        console.log(`[ELFIX ERKENNUNG] ${genau ? "Nach dem Weckwort war nichts zu verstehen" : "Vosk hoerte das Weckwort, die genaue Erkennung nicht - verworfen"}`);
+        assistentDuckSetzen(false);
+        sprachsucheAnOberflaeche({ typ: "phase", phase: "bereit", text: "" });
+        return undefined;
+      }
+      if (ereignis.mitWeckwort) hauptfensterNachVorn();
       // Nur "Hey Elfix", kein Befehl: weiter auf den Befehl hoeren.
       if (genau.nurWeckwort) {
         console.log(`[ELFIX ERKENNUNG] nur das Weckwort ("${ereignis.roh || ""}") - warte auf den Befehl`);
-        sprachsuche?.geweckt();
+        sprachsuche?.geweckt({ weiter: ereignis.ausFenster === true });
         sprachsucheAnOberflaeche({ typ: "phase", phase: "zuhoeren", text: "" });
         return undefined;
       }
@@ -8535,32 +8545,56 @@ function bibliothekTitel({ mitStand = false } = {}) {
 }
 
 /**
- * Zweitpruefung: Vosk hoerte beinahe "Hey Elfix". Die genaue Erkennung
- * entscheidet - mit einer echten Stimme erkannte Vosk das Weckwort nur in 19
- * von 24 Saetzen, mit dieser Pruefung in 24 von 24, ohne Fehlalarm bei 28
- * Filmsaetzen (15.12.2026).
+ * "Hey ELFIX" pruefen (src/weckwort-pruefung.js). Mit Grafikkarte die
+ * laufenden Fenster; auf dem Prozessor dauert jede Pruefung Sekunden, dort nur
+ * die Saetze, die schon fuer Vosk nach dem Weckwort klingen.
  */
+let weckPruefung = null;
+let weckAbgelehnt = 0;
+function weckPruefungHolen() {
+  if (!weckPruefung) {
+    weckPruefung = require("./weckwort-pruefung").erstellen({
+      transkribieren: (wav, optionen) => kiAsrHolen().transkribieren(wav, optionen),
+      gewecktMit: weckwortBestaetigt,
+      // Nur zaehlen, nie mitschreiben, was gesagt wurde: es galt nicht ELFIX.
+      abgelehnt: (_ereignis, fehler) => {
+        if (fehler) console.log(`[ELFIX ERKENNUNG] Weckwort-Pruefung gescheitert (${fehler?.message || fehler})`);
+        weckAbgelehnt += 1;
+        if (weckAbgelehnt % 500 === 0) console.log(`[ELFIX ERKENNUNG] ${weckAbgelehnt} Pruefungen ohne Weckwort seit dem Start`);
+      }
+    });
+  }
+  return weckPruefung;
+}
+
 async function weckwortZweitpruefen(ereignis) {
   if (!ereignis.audio || !asrBereit() || settings.sprachsuche?.weckwort !== true) return;
+  if ((kiAsrHolen().zustand().geraet === "cpu") === (ereignis.fenster === true)) return;
+  await weckPruefungHolen().pruefen(ereignis);
+}
+
+/** Hat Vosk das Weckwort zu Recht gehoert? Nur mit Grafikkarte (~0,1 s). */
+async function weckwortVonVoskGilt(ereignis) {
+  if (!ereignis.mitWeckwort || ereignis.ausFenster || !ereignis.audio || !asrBereit()) return true;
+  if (!/^Vulkan|^CUDA/i.test(kiAsrHolen().zustand().geraet)) return true;
+  return weckPruefungHolen().bestaetigen(ereignis.audio);
+}
+
+async function weckwortBestaetigt(ereignis, text) {
+  // Den Befehl schneidet die Seite ab der Fundstelle aus, sobald er zu Ende ist.
+  if (ereignis.fenster) {
+    console.log("[ELFIX ERKENNUNG] Geweckt (Fenster)");
+    sprachsuche?.geweckt({ ab: ereignis.ab });
+    return;
+  }
   const textModul = require("../shared/sprachsuche-text");
-  const bibliothek = bibliothekTitel();
-  const kontext = `Das ist ein Sprachbefehl an eine Video-App. Vorkommen koennen diese Titel: ${bibliothek.slice(0, 25).join("; ")}.`;
-  let text = "";
-  try {
-    ({ text } = await kiAsrHolen().transkribieren(Buffer.from(ereignis.audio, "base64"), { frist: 3000, kontext }));
-  } catch (fehler) {
-    console.log(`[ELFIX ERKENNUNG] Zweitpruefung gescheitert (${fehler?.message || fehler}): Vosk "${ereignis.roh || ""}"`);
-    return;
-  }
-  if (!textModul.weckwortGenau(text)) {
-    // Mitschreiben, was abgelehnt wurde: nur so ist ein ueberhoertes "Hey
-    // ELFIX" spaeter von Filmdialog zu unterscheiden.
-    console.log(`[ELFIX ERKENNUNG] Zweitpruefung abgelehnt: Vosk "${String(ereignis.roh || "").slice(0, 80)}" -> "${String(text).slice(0, 80)}"`);
-    return;
-  }
-  const rest = textModul.weckwortAbtrennen(text);
-  console.log(`[ELFIX ERKENNUNG] Zweitpruefung: Vosk "${ereignis.roh || ""}" -> "${text}"`);
+  console.log(`[ELFIX ERKENNUNG] Geweckt: Vosk "${ereignis.roh || ""}" -> "${text}"`);
   sprachsucheMelden({ typ: "weckwort" });
+  // Der ganze Satz mit den eigenen Titeln als Hilfe: was steht hinter dem Weckwort?
+  let rest = textModul.weckwortAbtrennen(text);
+  const genau = await befehlGenauErkennen({ typ: "anfrage", roh: rest, text: rest, audio: ereignis.audio, mitWeckwort: true }).catch(() => null);
+  if (genau?.nurWeckwort) rest = "";
+  else if (genau?.roh) rest = genau.roh;
   if (rest && rest.replace(/[\s.,!?]/g, "")) {
     sprachsucheMelden({ typ: "anfrage", text: textModul.bereinigen(rest) || rest, roh: rest, quelle: "weckwort" });
   } else {
@@ -8572,22 +8606,25 @@ async function befehlGenauErkennen(ereignis) {
   if (!ereignis.audio || !asrBereit()) return ereignis;
   const textModul = require("../shared/sprachsuche-text");
   try {
-    // Die eigenen Titel als Kontext: gemessen 41 -> 67 von 116 Titeln
-    // woertlich richtig (15.12.2026), ohne Zeitverlust.
-    // Als Satz und nur 25 Titel (angefangene zuerst): eine blosse Komma-
-    // liste gab die Erkennung in 9 % (0.6B) bzw. 26 % (1.7B) der Saetze
-    // statt des Gesagten zurueck; so formuliert in keinem (gemessen).
+    // Die eigenen Titel als Hinweis (angefangene zuerst): gemessen 41 -> 67
+    // von 116 Titeln woertlich richtig (15.12.2026), ohne Zeitverlust.
+    const { befehlKontext, hinweisEcho } = require("./weckwort-pruefung");
     const bibliothek = bibliothekTitel();
-    const kontext = `Das ist ein Sprachbefehl an eine Video-App. Vorkommen koennen diese Titel: ${bibliothek.slice(0, 25).join("; ")}.`;
-    const { text, ms } = await kiAsrHolen().transkribieren(Buffer.from(ereignis.audio, "base64"), { frist: 3000, kontext });
+    const hoeren = (titel, kontext = befehlKontext(titel, ereignis.mitWeckwort === true)) => kiAsrHolen().transkribieren(Buffer.from(ereignis.audio, "base64"),
+      { frist: 3000, kontext });
+    let { text, ms } = await hoeren(bibliothek);
+    // Gibt sie den Hinweis statt des Gesagten zurueck: noch einmal ohne.
+    if (hinweisEcho(text) || require("../shared/titelklang").kontextEcho(text, bibliothek)) ({ text, ms } = await hoeren([], ""));
     // Das Weckwort vorn immer abtrennen - auch wenn Vosk es nicht gehoert hat
     // ("Herr Elfex." als ganzer Befehl, 15.12.2026).
     const satz = ereignis.mitWeckwort || textModul.weckwortGenau(text) ? textModul.weckwortAbtrennen(text) : text;
     if (!satz.replace(/[\s.,!?]/g, "")) {
-      if (text && textModul.weckwortGenau(text)) return { ...ereignis, nurWeckwort: true };
+      if (ereignis.ausFenster && !ereignis.mitWeckwort) return { ...ereignis, leer: true };
+      if (ereignis.ausFenster || (text && textModul.weckwortGenau(text))) return { ...ereignis, nurWeckwort: true };
       return ereignis;
     }
-    const vosk = ereignis.roh || ereignis.text || "";
+    // Aus dem Fenster: Voskens Text beginnt womoeglich mitten im Film.
+    const vosk = ereignis.ausFenster ? "" : ereignis.roh || ereignis.text || "";
     const wahl = require("./ki-assistent").erkennungWaehlen({ vosk, genau: satz, sprache: sprachsucheSprache(), bibliothek });
     console.log(`[ELFIX ERKENNUNG] ${ms} ms: Vosk "${vosk}" | genau "${satz}" -> ${wahl.quelle} (${wahl.grund})`);
     if (wahl.quelle === "vosk") return ereignis;
@@ -8652,6 +8689,9 @@ function sprachassistentHolen() {
       navigieren: (ziel) => sprachsucheAnOberflaeche({ typ: "navigieren", ziel }),
       anbieter: () => enabledProviders().map((item) => ({ id: item.id, name: item.name, url: item.startUrl })),
       anbieterAktuell: assistentAnbieterAktuell,
+      aktion: assistentAktion,
+      watchparty: assistentWatchparty,
+      youtubeVideo: assistentYoutubeVideo,
       titelInfo: assistentTitelInfo,
       anbieterOeffnen: async ({ id, startseite, suche }) => {
         const provider = enabledProviders().find((item) => item.id === id);
@@ -8662,6 +8702,11 @@ function sprachassistentHolen() {
         return { ok: true };
       },
       einstellungSetzen: assistentSchalter,
+      einstellungLesen: (id) => {
+        const katalog = require("./ki-einstellungen");
+        const eintrag = katalog.KATALOG.find((e) => e.id === id);
+        return eintrag ? katalog.lesen(settings, eintrag.pfad) : undefined;
+      },
       nachFolgeAufhoeren: assistentSchluss,
       spielerSchliessen: async () => {
         if (!spielerLauf) return { ok: false };
@@ -8954,7 +8999,10 @@ async function assistentWatchlist({ titel = "", an = true } = {}) {
   }
   if (!an) return { ok: false };
   const gruppen = await sprachassistentSuchen(titel);
-  const gruppe = gruppen.find((g) => befehle.titelPunkte(titel, g.titel) >= 0.86);
+  // Genau zuerst, sonst der Haupttitel ("frieren" -> "Frieren - Nach dem Ende
+  // der Reise"). Ein YouTube-Video gleichen Namens ist nicht die Serie.
+  const serien = gruppen.map((g) => ({ ...g, quellen: (g.quellen || []).filter((q) => !youtube.istYoutubeUrl(q.url)) })).filter((g) => g.quellen.length);
+  const gruppe = serien.find((g) => befehle.titelPunkte(titel, g.titel) >= 0.86) || serien.find((g) => assistentTitelPasst(titel, g.titel));
   const quelle = gruppe?.quellen?.[0];
   if (!quelle) return { ok: false };
   const ergebnis = await trefferAufWatchlist({ providerId: quelle.providerId, providerName: quelle.providerName, url: quelle.url, title: gruppe.titel });
@@ -8962,30 +9010,33 @@ async function assistentWatchlist({ titel = "", an = true } = {}) {
 }
 
 // Was der Assistent umlegen darf: nur diese Schalter, nichts sonst.
-const ASSISTENT_SCHALTER = {
-  autoplay: { name: "Nächste Folge automatisch", setzen: (e, an) => { e.playback.autoplayNextEpisode = an; } },
-  intro_automatisch: { name: "Intro und Abspann überspringen", setzen: (e, an) => { e.playback.skipSegments = an; } },
-  filler_ueberspringen: { name: "Filler überspringen", setzen: (e, an) => { e.playback.fillerUeberspringen = an; } },
-  schlafmodus: { name: "Schlafmodus", setzen: (e, an) => { e.playback.schlafmodus = an; } },
-  spoilerschutz: { name: "Spoiler-Schutz", setzen: (e, an) => { e.playback.spoilerProtection = { ...(e.playback.spoilerProtection || {}), enabled: an }; } },
-  benachrichtigungen: { name: "Benachrichtigungen", setzen: (e, an) => { e.notifications = { ...(e.notifications || {}), newEpisodes: an }; } },
-  gespraechsmodus: { name: "Gesprächsmodus", setzen: (e, an) => { e.assistent.gespraechsmodus = an; } },
-  sprachausgabe: { name: "Sprachausgabe", setzen: (e, an) => { e.assistent.sprachausgabe = an; } },
-  lautstaerke_absenken: { name: "Film leiser beim Sprechen", setzen: (e, an) => { e.assistent.absenken = an; } },
-  nachtmodus: { name: "Nachtmodus", setzen: (e, an) => { e.ton = { ...(e.ton || {}), nachtmodus: an }; } },
-  lautstaerke_angleichen: { name: "Lautstärke angleichen", setzen: (e, an) => { e.ton = { ...(e.ton || {}), angleichen: an }; } }
-};
-
-async function assistentSchalter(name, an) {
-  const schalter = ASSISTENT_SCHALTER[name];
-  if (!schalter || typeof an !== "boolean") return { ok: false };
-  const neu = JSON.parse(JSON.stringify(settings));
-  neu.playback = neu.playback || {};
-  neu.assistent = neu.assistent || {};
-  schalter.setzen(neu, an);
-  einstellungenAnwenden(neu);
-  meldeEinstellungen();
-  return { ok: true, name: schalter.name };
+// Eine Einstellung aus dem Katalog (src/ki-einstellungen.js) - geprueft ist
+// der Wert dort schon. Gesetzt wird ueber denselben Weg wie ein Klick in den
+// Einstellungen; Design, Akzentfarbe und Sortierung der Mediathek haben in der
+// Oberflaeche eigene Funktionen (Voreinstellung mit Farben, neu sortieren).
+// Danach zaehlt nur, was wirklich gespeichert ist.
+async function assistentSchalter(id, wert) {
+  const katalog = require("./ki-einstellungen");
+  const eintrag = katalog.KATALOG.find((e) => e.id === id);
+  if (!eintrag) return { ok: false, grund: "unbekannt" };
+  if (eintrag.pfad === "playback.videoUpscalingMethod" && wert === "rtx" && settings.playback?.rtxVideoLicense !== "2024-02-23") {
+    return { ok: false, grund: "rtx-lizenz" };
+  }
+  const inOberflaeche = ["appearance.designPreset", "appearance.accentPreset", "home.librarySort"].includes(eintrag.pfad);
+  if (inOberflaeche) {
+    if (!mainWindow || mainWindow.isDestroyed()) return { ok: false, grund: "kein-fenster" };
+    await mainWindow.webContents.executeJavaScript(
+      `window.elfixEinstellungSetzen ? window.elfixEinstellungSetzen(${JSON.stringify(eintrag.pfad)}, ${JSON.stringify(wert)}) : null`, true).catch(() => null);
+  } else {
+    const neu = katalog.setzen(JSON.parse(JSON.stringify(settings)), eintrag.pfad, wert);
+    if (eintrag.pfad.startsWith("playback.videoUpscaling")) neu.playback.videoUpscalingGewaehlt = true;
+    einstellungenAnwenden(neu);
+    meldeEinstellungen();
+  }
+  const ist = katalog.lesen(settings, eintrag.pfad);
+  const ok = ist === wert || String(ist) === String(wert);
+  if (!ok) console.log(`[ELFIX SPRACHE] Einstellung ${id}: gewuenscht ${JSON.stringify(wert)}, gespeichert ${JSON.stringify(ist)}`);
+  return { ok, name: eintrag.name, wert: ist };
 }
 
 async function assistentUpscalingEinstellen({ verfahren, aufloesung, an } = {}) {
@@ -9173,6 +9224,137 @@ function sprachassistentWiedergabe() {
   return { art: "" };
 }
 
+// --- Hey ELFIX: App-Aktionen ueber die vorhandenen Handler ---------------------
+// Dieselben Handler wie die Knoepfe der Oberflaeche (ipcMain.intern), danach
+// der neue Stand an die Oberflaeche. Ein Titel wird in der eigenen Ablage
+// gesucht. Was "geklappt" heisst, steht im Ergebnis des Handlers.
+const ASSISTENT_AKTIONEN = {
+  als_gesehen_markieren: { kanal: "favorites:mark-completed", titel: true, geklappt: (r) => r?.completed === true, text: (t) => `„${t}“ ist als fertig geschaut abgehakt` },
+  nochmal_schauen: { kanal: "library:rewatch", titel: true, geklappt: (r) => r?.started === true, text: (t) => `„${t}“ startet von vorn` },
+  aus_weiterschauen_entfernen: { kanal: "continue:hide", titel: true, geklappt: (r) => Array.isArray(r), text: (t) => `„${t}“ ist aus Weiterschauen entfernt` },
+  aus_mediathek_loeschen: { kanal: "library:remove", titel: true, geklappt: (r) => r?.removed === true, text: (t) => `„${t}“ ist aus der Mediathek gelöscht` },
+  verlauf_loeschen: { kanal: "history:clear", geklappt: (r) => r?.cleared === true, text: () => "Der Wiedergabeverlauf ist gelöscht" },
+  cache_leeren: { kanal: "data:clear-cache", geklappt: (r) => r === true, text: () => "Der Cache ist geleert, deine Anmeldungen bleiben" },
+  filterlisten_aktualisieren: { kanal: "adblock:update-filters", geklappt: (r) => r?.ok === true, text: () => "Die Filterlisten sind aktualisiert" },
+  geraete_abgleichen: { kanal: "geraete:jetzt-abgleichen", geklappt: (r) => Boolean(r), text: () => "Geräteabgleich gestartet" },
+  nach_updates_suchen: { kanal: "updates:check", geklappt: (r) => Boolean(r), text: (_t, r) => r?.message || "Suche nach Updates" },
+  hilfe_oeffnen: { kanal: "help:open-issues", geklappt: (r) => r?.ok === true, text: () => "Hilfe & Support ist im Browser offen" },
+  datenordner_oeffnen: { kanal: "data:open-folder", geklappt: (r) => r === true, text: () => "Der Datenordner ist offen" },
+  sicherung_exportieren: { kanal: "data:backup-export", geklappt: (r) => Boolean(r) && r?.ok !== false && r?.canceled !== true, text: () => "Sicherung gespeichert" }
+};
+
+async function assistentAktion({ name, titel } = {}) {
+  const def = ASSISTENT_AKTIONEN[name];
+  if (!def) return { ok: false };
+  // Der Handler antwortet auch, wenn der Dienst aus ist - dann nichts behaupten.
+  if (name === "geraete_abgleichen" && settings.geraete?.enabled !== true) return { ok: false, text: "Der Geräteabgleich ist ausgeschaltet" };
+  const argumente = [];
+  let anzeige = "";
+  if (def.titel) {
+    const treffer = assistentTitelFinden(String(titel || ""));
+    if (!treffer || treffer.punkte < 0.86) return { ok: false, grund: "titel" };
+    argumente.push(treffer.eintrag.id);
+    anzeige = cleanBaseMediaTitle(treffer.eintrag.title || "", treffer.eintrag.url) || treffer.eintrag.title || titel;
+  }
+  let ergebnis;
+  try { ergebnis = await ipcMain.intern(def.kanal, ...argumente); } catch (fehler) { return { ok: false, text: String(fehler?.message || fehler) }; }
+  // Der neue Stand (mit favorites) an die Oberflaeche - wie nach einem Klick.
+  if (def.titel || name === "verlauf_loeschen") sendActiveState();
+  const ok = def.geklappt(ergebnis);
+  console.log(`[ELFIX SPRACHE] Aktion ${name}${anzeige ? ` (${anzeige})` : ""}: ${ok ? "ausgefuehrt" : "fehlgeschlagen"}`);
+  return { ok, text: ok ? def.text(anzeige, ergebnis) : "" };
+}
+
+// Watchparty: Geschautes in einen Raum stellen, beitreten, verlassen, Status.
+async function assistentWatchparty({ aktion, raum = "", titel = "" } = {}) {
+  if (settings.watchparty?.enabled !== true) return { ok: false, grund: "aus" };
+  const raeume = watchparty.codes || [];
+  if (!raeume.length) return { ok: false, grund: "kein-raum" };
+  const raumGewaehlt = raeume.find((r) => r.toLowerCase() === String(raum).trim().toLowerCase()) || (raeume.length === 1 ? raeume[0] : "");
+  const befehle = require("../shared/sprachbefehle");
+  if (aktion === "status") {
+    const uebersicht = watchpartyRaumUebersicht();
+    const items = watchpartyItems();
+    const text = uebersicht.map((r) => {
+      const titelImRaum = items.filter((i) => i.room === r.room).map((i) => `${i.title} (${(i.members || []).length} dabei${i.joined ? ", du auch" : ""})`);
+      return `Raum ${r.room}: ${r.connected ? `${r.peers} online` : "nicht verbunden"}${titelImRaum.length ? `; ${titelImRaum.join(", ")}` : ""}`;
+    }).join(". ");
+    return { ok: true, text };
+  }
+  if (aktion === "teilen") {
+    if (!raumGewaehlt) return { ok: false, grund: "raum-waehlen", raeume };
+    const r = await watchpartyAktuellesTeilen(raumGewaehlt);
+    if (r?.reason === "Kein Titel geöffnet") return { ok: false, grund: "nichts-offen" };
+    return { ok: r?.shared === true, raum: raumGewaehlt, titel: r?.title || r?.item?.title || "", text: r?.reason || "" };
+  }
+  const items = watchpartyItems().filter((i) => !raumGewaehlt || i.room === raumGewaehlt);
+  if (aktion === "beitreten") {
+    const kandidaten = items.filter((i) => i.openable);
+    const eintrag = titel ? kandidaten.find((i) => befehle.titelPunkte(titel, i.title) >= 0.7) : kandidaten.length === 1 ? kandidaten[0] : kandidaten.find((i) => i.joined);
+    if (!eintrag) return { ok: false, grund: "kein-titel", raum: raumGewaehlt || raeume.join(", ") };
+    await openWatchpartyItem(eintrag.key, eintrag.room);
+    return { ok: true, raum: eintrag.room, titel: eintrag.title };
+  }
+  if (aktion === "verlassen") {
+    const laufend = spielerRunde?.() || null;
+    const eintrag = (titel ? items.find((i) => i.joined && befehle.titelPunkte(titel, i.title) >= 0.7) : null)
+      || (laufend ? items.find((i) => i.joined && i.room === laufend.raum) : null) || items.find((i) => i.joined);
+    if (!eintrag) return { ok: false, grund: "nicht-dabei" };
+    await ipcMain.intern("watchparty:leave", eintrag.key, eintrag.room);
+    return { ok: !watchpartyEintrag(eintrag.key, eintrag.room)?.joined, titel: eintrag.title };
+  }
+  return { ok: false };
+}
+
+// YouTube: ein Video der offenen Liste (Suche, Startseite, Kanal) oeffnen -
+// die Adresse aus der Seite lesen und dorthin navigieren, wie ein Klick.
+async function assistentYoutubeVideo({ nummer, titel = "" } = {}) {
+  const provider = activeProvider();
+  if (spielerLauf || !isLiveView(activeView) || !provider) return { ok: false, grund: "keine-seite" };
+  const url = activeView.webContents.getURL();
+  if (!youtube.istYoutubeUrl(url)) return { ok: false, grund: "keine-seite" };
+  let lesefehler = "";
+  const lesen = () => activeView.webContents.executeJavaScript(`(() => {
+    const links = [...document.querySelectorAll("ytd-video-renderer a#video-title, ytd-rich-item-renderer a#video-title-link, ytd-rich-grid-media a#video-title-link, ytd-compact-video-renderer a#video-title, ytd-grid-video-renderer a#video-title, yt-lockup-view-model a[href*='watch?v=']")]
+      .filter((a) => a.href && /[?&]v=/.test(a.href) && a.offsetParent !== null);
+    // Vorschaubild und Titel verweisen auf dasselbe Video: es zaehlt einmal,
+    // mit dem laengeren Text (am Bild steht nur die Dauer oder "Mix").
+    // Endlos-Mixe sind keine Videos der Liste.
+    const je = new Map();
+    for (const a of links) {
+      const p = new URL(a.href).searchParams;
+      const mix = p.has("start_radio") || /^RD/.test(p.get("list") || "");
+      // An einem gewoehnlichen Video steht die Mix-Kennung manchmal auch.
+      if (mix && a.closest("yt-lockup-view-model")) continue;
+      const titel = (a.getAttribute("title") || a.textContent || "").trim().replace(/\\s+/g, " ");
+      const alt = je.get(p.get("v"));
+      if (!alt) je.set(p.get("v"), { titel, href: "https://www.youtube.com/watch?v=" + encodeURIComponent(p.get("v")) });
+      else if (titel.length > alt.titel.length) alt.titel = titel;
+    }
+    return [...je.values()].filter((v) => v.titel).slice(0, 30);
+  })()`, true).catch((fehler) => { lesefehler = String(fehler?.message || fehler); return []; });
+  // Direkt nach der Suche ist die Liste oft noch nicht da: bis 8 s warten,
+  // solange die Seite selbst noch laedt, bis 16 s.
+  let liste = [];
+  for (let i = 0; i < 32; i += 1) {
+    liste = isLiveView(activeView) ? await lesen() : [];
+    if (i >= 16 && !(isLiveView(activeView) && activeView.webContents.isLoading())) break;
+    if (Array.isArray(liste) && liste.length >= (titel ? 5 : Number(nummer) || 1)) break;
+    await new Promise((fertig) => setTimeout(fertig, 500));
+  }
+  if (!Array.isArray(liste) || liste.length < (titel ? 1 : Number(nummer) || 1)) {
+    const stand = isLiveView(activeView) ? await activeView.webContents.executeJavaScript(`({ pfad: location.pathname, bereit: document.readyState, videos: document.querySelectorAll("a[href*='watch?v=']").length, sichtbar: innerWidth + "x" + innerHeight })`, true).catch(() => null) : null;
+    console.log(`[ELFIX SPRACHE] YouTube ohne Videoliste (${liste?.length || 0}): ${JSON.stringify(stand)} ${lesefehler}`);
+    return { ok: false, grund: "kein-video" };
+  }
+  const befehle = require("../shared/sprachbefehle");
+  const video = titel ? [...liste].sort((a, b) => befehle.titelPunkte(titel, b.titel) - befehle.titelPunkte(titel, a.titel))[0] : liste[(Number(nummer) || 1) - 1];
+  if (!video || (titel && befehle.titelPunkte(titel, video.titel) < 0.4)) return { ok: false, grund: "kein-video" };
+  if (!youtube.istYoutubeUrl(video.href)) return { ok: false, grund: "kein-video" };
+  await navigateProvider(provider, video.href);
+  return { ok: true, titel: video.titel };
+}
+
 // Welche Anbieterseite gerade offen ist (fuer "Video ..." ohne Anbieternamen).
 function assistentAnbieterAktuell() {
   if (spielerLauf || !isLiveView(activeView) || overlayReasons.size > 0) return null;
@@ -9205,7 +9387,8 @@ async function assistentTitelInfo(titel) {
     anbieter = enabledProviders().find((eintrag) => eintrag.id === eigen.eintrag.providerId)?.name || "";
   } else {
     const gruppen = await sprachassistentSuchen(titel).catch(() => []);
-    const gruppe = gruppen.find((eintrag) => assistentTitelPasst(titel, eintrag.titel));
+    const gruppe = gruppen.map((g) => ({ ...g, quellen: (g.quellen || []).filter((q) => !youtube.istYoutubeUrl(q.url)) }))
+      .find((eintrag) => eintrag.quellen.length && assistentTitelPasst(titel, eintrag.titel));
     const quelle = gruppe?.quellen?.[0];
     if (!quelle) return { gefunden: false };
     url = quelle.url;

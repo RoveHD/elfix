@@ -135,8 +135,11 @@
       // istWeckName kennt auch "Elfex", "Elfek" (gemessen 15.12.2026).
       if (name.test(wort) || istWeckName(wort)) bis = i;
     }
-    if (bis < 0) return satz;
-    return worte.slice(bis + 1).join(" ").replace(/^[\s,.!?:;-]+/, "").trim();
+    // "... an. Hey Elfix, spiel ...": wer es vor jedem Befehl sagt, meint
+    // trotzdem nur die Befehle.
+    const rest = (bis < 0 ? worte : worte.slice(bis + 1)).join(" ")
+      .replace(/(^|[\s,.!?])(?:hey|he|hallo|ok|okay)[\s,]+(\p{L}+)/giu, (ganz, davor, wort) => (istWeckName(wort) ? davor : ganz));
+    return rest.replace(/^[\s,.!?:;-]+/, "").replace(/\s+[,;:]\s*/g, " ").replace(/\s{2,}/g, " ").replace(/([.!?])\s*(?:hey|he)[.!?]*$/i, "$1").trim();
   }
 
   // --- Zweitpruefung des Weckworts --------------------------------------------
@@ -223,7 +226,7 @@
     const satz = normal(text);
     if (!satz) return -1;
     const worte = satz.split(" ");
-    if (worte.length <= 12 && BEINAHE.test(satz)) return 0;
+    if (worte.length >= 2 && worte.length <= 12 && BEINAHE.test(satz)) return 0;
     for (let i = 1; i < worte.length - 1; i += 1) {
       if (!BEINAHE.test(worte[i])) continue;
       if (worte.slice(i + 1, i + 3).some((wort) => NACH_FIX.test(wort))) return i;

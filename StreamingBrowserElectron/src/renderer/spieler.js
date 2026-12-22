@@ -4821,6 +4821,8 @@ function assistentLage() {
     stumm: bild.muted || bild.volume === 0,
     lautstaerke: Number(lautstaerke.value) || 0,
     tempo,
+    qualitaet: String(stufenWahl.eintraege.find((eintrag) => eintrag.wert === stufenWahl.value)?.text || ""),
+    qualitaeten: stufenWahl.eintraege.filter((eintrag) => eintrag.wert !== "-1").map((eintrag) => eintrag.text),
     fassung: String(fassungWahl.value || ""),
     fassungen: [...new Set(hosterBestand.map(fassungVon).filter(Boolean))],
     hoster: String(hosterBestand.find((eintrag) => eintrag.adresse === hosterWahl.value)?.hoster || auftrag?.hoster || ""),
@@ -4906,6 +4908,26 @@ async function assistentTun(auftragKi = {}) {
     untertitelAnwenden(nummer);
     const spur = nummer >= 0 ? untertitelSpuren[nummer] : null;
     return { ok: true, name: spur ? String(spur.name || spur.label || spur.lang || "") : "" };
+  }
+  // Bildqualitaet ueber dieselbe Auswahl wie im Menue (waehlen() loest deren
+  // Wechsel aus: hls.currentLevel, Hochrechner nachziehen).
+  if (tun === "qualitaet") {
+    const stufen = stufenWahl.eintraege.filter((eintrag) => eintrag.wert !== "-1");
+    if (stufenWahl.disabled || stufen.length < 2) return { ok: false, grund: "eine-stufe" };
+    const wunsch = String(auftragKi.stufe || "").toLowerCase();
+    const hoehe = (text) => Number((/(\d{3,4})/.exec(String(text)) || [])[1]) || 0;
+    let ziel = null;
+    if (/auto/.test(wunsch)) ziel = stufenWahl.eintraege.find((eintrag) => eintrag.wert === "-1");
+    else if (/best|hoch|max|höchst|hoechst|top/.test(wunsch)) ziel = stufen.reduce((a, b) => (hoehe(b.text) > hoehe(a.text) ? b : a));
+    else if (/niedrig|schlecht|min|wenig|klein/.test(wunsch)) ziel = stufen.reduce((a, b) => (hoehe(b.text) < hoehe(a.text) ? b : a));
+    else {
+      const h = hoehe(wunsch) || ({ "4k": 2160, "uhd": 2160, "full hd": 1080, "fullhd": 1080, "hd": 720, "sd": 480 }[wunsch.trim()] || 0);
+      ziel = stufen.find((eintrag) => hoehe(eintrag.text) === h) || null;
+    }
+    if (!ziel) return { ok: false, stufen: stufen.map((eintrag) => eintrag.text) };
+    stufenWahl.waehlen(ziel.wert);
+    schichtenZeigen();
+    return { ok: stufenWahl.value === ziel.wert, name: ziel.text };
   }
   if (tun === "tempo") {
     if (inRunde && !binHost) return { ok: false, grund: "runde" };

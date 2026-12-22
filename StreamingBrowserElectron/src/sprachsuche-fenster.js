@@ -59,11 +59,13 @@ function erstellen({ BrowserWindow, session, ipcMain, modell: modellQuelle, meld
     if (ereignis.still === true) sauber.still = true;
     if (ereignis.vorlaeufig === true) sauber.vorlaeufig = true;
     // Die Aufnahme eines Befehls (genaue Erkennung): nur Base64, hoechstens
-    // ~12 s bei 16 kHz.
-    if (typeof ereignis.audio === "string" && ereignis.audio.length <= 600000 && /^[A-Za-z0-9+/=]+$/.test(ereignis.audio)) {
+    // ~17 s bei 16 kHz.
+    if (typeof ereignis.audio === "string" && ereignis.audio.length <= 750000 && /^[A-Za-z0-9+/=]+$/.test(ereignis.audio)) {
       sauber.audio = ereignis.audio;
       sauber.mitWeckwort = ereignis.mitWeckwort === true;
     }
+    if (ereignis.fenster === true && Number.isFinite(ereignis.ab)) { sauber.fenster = true; sauber.ab = ereignis.ab; }
+    if (ereignis.ausFenster === true) sauber.ausFenster = true;
     // Ein Modell, das sich nicht laden laesst, wird verworfen - samt der
     // entpackten Kopie in der Sitzung. Der naechste Versuch laedt es neu,
     // statt fuer immer an derselben kaputten Datei zu scheitern.
@@ -194,8 +196,12 @@ function erstellen({ BrowserWindow, session, ipcMain, modell: modellQuelle, meld
       return true;
     },
     schweigen() { senden({ typ: "schweigen" }); },
-    /** Die Zweitpruefung hat "Hey Elfix" bestaetigt: jetzt auf den Befehl hoeren. */
-    geweckt() { senden({ typ: "geweckt" }); },
+    /**
+     * Die Zweitpruefung hat "Hey Elfix" bestaetigt: jetzt auf den Befehl hoeren.
+     * `ab` (aus der Pruefung eines Fensters): dort beginnt er schon.
+     * `weiter`: das Fenster enthielt nur das Weckwort, der Befehl folgt.
+     */
+    geweckt({ ab, weiter = false } = {}) { senden({ typ: "geweckt", weiter: weiter === true, ...(Number.isFinite(ab) ? { ab } : {}) }); },
     /** Die Namen der Mikrofone - nur diese Sitzung darf sie lesen (Freigabe). */
     async mikrofone() {
       if (!fenster || fenster.isDestroyed()) return [];

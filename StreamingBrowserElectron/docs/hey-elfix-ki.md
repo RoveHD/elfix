@@ -144,9 +144,70 @@ Headset-Aufnahmen (29) und je einem gesprochenen Filmsatz ohne Pause davor:
 - „Ich höre …“ erst beim bestätigten Weckwort; ein Verdacht senkt nur den Film ab und lädt
   vor. Fällt das Weckwort im Endergebnis weg, wird still zurückgenommen (Anzeige, Absenkung).
 - Die genaue Erkennung bleibt geladen, solange das Weckwort zuhört (Neustart 7–8 s), und
-  wird 30 s nach dem Start vorgeladen. Abgelehnte Zweitprüfungen stehen im Protokoll.
+  wird 30 s nach dem Start vorgeladen. Abgelehnte Zweitprüfungen standen bis 2.1.28
+  im Wortlaut im Protokoll – das war falsch, seitdem werden sie nur gezählt.
 - Vollbild: die Anzeige liegt in einem durchsichtigen Fenster über Player/Anbieterseite.
 - Vorschlags-Automat (`src/vorschlagsautomat.js`): drei Walzen aus persönlichen
   Empfehlungen und „Das schauen andere“ der zuletzt geschauten Titel; „nochmal“ ohne
   Wiederholung. Echtes Modell: 8/8 Vorschlagssätze, Gespräch (vorschlagen, nochmal,
   Nummer 2) 7/7.
+
+## Weckwort im laufenden Fenster (22.12.2026, nach 2.1.28)
+
+Vosk kennt „ELFIX“ nicht und beendet bei laufendem Film keinen Satz. Es gab dann nichts,
+was die Zweitprüfung hätte prüfen können. Jetzt schickt die Hörseite, solange jemand
+spricht, jede Sekunde die letzten 3,2 s an die genaue Erkennung (Qwen3-ASR, lokal):
+
+1. Prüfung der mittleren 2,5 s. Steht der Name nicht unter den ersten drei Wörtern: fertig.
+2. Gegenprobe mit je 0,35 s mehr Ton davor und danach. Allein schrieb das Fenster aus
+   „Herr Felix“ oder „um elf fix“ sonst 10-mal in 3,5 Minuten Dialog „Elfix“; mit
+   Gegenprobe keinmal.
+3. Der Befehl wird ab der Fundstelle ausgeschnitten und endet, wenn 0,9 s lang nichts mehr
+   zu hören ist, das an die Stimme des Rufenden heranreicht. Leiserer Filmton hält ihn
+   nicht offen. Nach 9 s genügen 0,7 s Stille, spätestens nach 16,5 s ist Schluss.
+   Nach bloßem „Hey ELFIX“ wartet die Seite bis zu 9 s auf den Befehl.
+
+Gemessen in Echtzeit über den Mikrofonweg von Chromium, 24 echte Headset-Aufnahmen:
+
+| | 2.1.28 | jetzt |
+|---|---|---|
+| Film im Hintergrund (10 dB leiser als die Stimme) | 8/24 | 17–19/24 |
+| leise gesprochen | 22/24 | 24/24 |
+| ruhig, 3 s Pause zwischen den Sätzen | 24/24 | 24/24 |
+| ruhig, 1,4 s Pause zwischen den Sätzen | 17/24 | nicht vergleichbar gemessen |
+| Windows-Stimme, 22 Sätze | nicht gemessen | 22/22 |
+| Fehlalarme in 2:41 min dichtem Filmdialog | 1 | 0 |
+
+In der echten App (eingespielter Ton, echte KI): 7 von 7 Befehlen erkannt und richtig
+ausgeführt, die Antwort rund 0,5 s nach dem erkannten Befehl.
+
+Lange Sätze (bis 14 s): 6 von 6 geweckt, 5 von 6 vollständig. Der langsamste wurde an einer
+Atempause abgeschnitten; danach stieg die nötige Stille nach 9 s von 0,5 auf 0,7 s. Diese
+letzte Änderung ist mit Unit-Tests geprüft, aber noch nicht mit Ton nachgemessen.
+
+- Der Hinweis für den Befehl nennt jetzt die App und „beginnt mit ‚Hey Elfix‘“. Ohne ihn
+  schrieb die Erkennung „Netflix“ statt „Elfix“ und einmal „Marvel's Cloak & Dagger“ statt
+  „öffne Black Clover“. Gibt sie den Hinweis selbst zurück, wird ohne Hinweis wiederholt.
+- Hört nur Vosk das Weckwort, wird es ebenfalls nachgeprüft (~0,1 s).
+- Last: rund 0,12 s Grafikkarte je Prüfung, höchstens eine je Sekunde, also etwa 10 %,
+  solange gesprochen wird. Bei Stille und gleichmäßigem Rauschen keine.
+- Ohne Grafikkarte dauert eine Prüfung Sekunden. Dort bleibt es beim alten Weg.
+- Der Ton bleibt auf dem Rechner. Was nicht ELFIX galt, wird weder gespeichert noch notiert.
+
+## Was wörtlich im Satz steht (22.12.2026)
+
+Fünf Wünsche verwechselte das Modell mit einem ähnlichen Werkzeug. `wuenscheImSatz`
+(`src/ki-assistent.js`) erkennt sie am Satz und ersetzt nur den falschen Schritt; der Rest
+eines kombinierten Satzes bleibt.
+
+| Satz | vorher | jetzt |
+|---|---|---|
+| nimm X aus Weiterschauen raus | fragte nach der **Watchlist** | Weiterschauen |
+| merk dir, dass ich … mag / vergiss das mit … | Einstellung „Sprache je Serie merken“ | Vorliebe gemerkt / vergessen |
+| nach der Folge ist Schluss | Schlafmodus | hört nach der Folge auf |
+| X nochmal von vorne | vorherige Folge | startet die Serie neu |
+| die Folge nochmal von vorne | vorherige Folge | springt an den Anfang |
+
+Außerdem: Eine Suche antwortet „Suche nach …“ statt „nicht verstanden“; ein noch ladender
+Player wird abgewartet, statt „geht nur im ELFIX-Player“ zu melden; selbst angelegte
+YouTube-Anbieter suchen über `/results?search_query=`; Endlos-Mixe zählen nicht als Video.

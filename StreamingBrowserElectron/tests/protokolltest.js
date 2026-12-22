@@ -74,6 +74,22 @@ try {
   fs.rmSync(ablage, { recursive: true, force: true });
 }
 
+// Gespraeche, die nicht ELFIX galten (abgelehnte Weckwort-Pruefung), duerfen
+// weder geschrieben noch weitergegeben werden - auch alte Zeilen nicht.
+{
+  const ablage = fs.mkdtempSync(path.join(os.tmpdir(), "elfix-gespraech-"));
+  const alt = '2026-12-19 INFO  [ELFIX ERKENNUNG] Zweitpruefung abgelehnt: Vosk "ganz privat" -> "Ganz privat."\n2026-12-19 INFO  bleibt stehen\n';
+  fs.writeFileSync(path.join(ablage, "protokoll.log"), alt);
+  const p = protokoll.erstellen({ verzeichnis: ablage });
+  const n = p.altlastenSchwaerzen();
+  p.schreiben("info", 'Zweitpruefung abgelehnt: Vosk "noch privater" -> "x"');
+  p.sofort();
+  const text = fs.readFileSync(path.join(ablage, "protokoll.log"), "utf8");
+  pruefe("Fremde Gespraeche werden geschwaerzt, der Rest bleibt", n === 1 && !/privat/.test(text) && /bleibt stehen/.test(text) && /abgelehnt/.test(text), text);
+  pruefe("Auch der Fehlerbericht enthaelt sie nicht", !/privat/.test(protokoll.schwaerzen(alt)));
+  fs.rmSync(ablage, { recursive: true, force: true });
+}
+
 const fehler = pruefungen.filter((p) => !p).length;
 console.log(`\n${pruefungen.length - fehler}/${pruefungen.length} bestanden`);
 process.exit(fehler ? 1 : 0);

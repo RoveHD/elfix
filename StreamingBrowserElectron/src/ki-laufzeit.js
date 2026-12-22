@@ -120,7 +120,11 @@ const ASR_MODELL = ASR_MODELLE["qwen3-asr-1.7b"];
 // die KI auf dem Prozessor - lieber langsamer antworten als dem Hochrechner
 // den Speicher nehmen.
 const VRAM_RESERVE_MB = 1200;
-const KONTEXT = 4096;
+// Die Anweisung der KI braucht allein rund 4500 Token (Werkzeuge, Katalog der
+// Einstellungen), dazu Lage und Gespraech. Mit 4096 lehnte llama-server jede
+// Anfrage ab (E2E, 22.12.2026). Die Erkennung kommt mit 4096 aus.
+const KONTEXT = 8192;
+const KONTEXT_ASR = 4096;
 
 function mib(bytes) { return Math.round(Number(bytes || 0) / 1048576); }
 
@@ -338,7 +342,7 @@ function serverArgumente({ modellDatei, port, schluessel, geraet, threads, mmpro
     "--host", "127.0.0.1",
     "--port", String(port),
     "--api-key", schluessel,
-    "-c", String(KONTEXT),
+    "-c", String(asr ? KONTEXT_ASR : KONTEXT),
     "-np", "1",
     // Kurze Befehle: Denken wuerde nur Sekunden kosten (Thinking-Modus aus).
     // Die Erkennung legt die erkannte Sprache in diesen Teil - dort bleibt er

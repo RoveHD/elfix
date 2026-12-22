@@ -1,4 +1,27 @@
-# Hey ELFIX – Testmatrix (Ende-zu-Ende, 16.12.2026)
+# Hey ELFIX – Testmatrix (Ende-zu-Ende)
+
+## Stand 22.12.2026
+
+Echte App, isolierter Datenordner, echtes Qwen 3.5 4B, je Block der letzte Lauf. Welche Funktion durch welche Sätze belegt ist, steht in `hey-elfix-faehigkeiten.md`.
+
+| Block | Inhalt | bestanden |
+|---|---|---|
+| faelle | Grundbefehle, Navigation, Automat, Watchlist, Auskunft | 27/27 |
+| faelle-player | Player: Ton, Spulen, Folgen, Fassung, Vollbild | 33/33 |
+| faelle-einst | Einstellungen, ehrliche Absagen, YouTube | 41/41 |
+| faelle-drei | Umgangssprache und Folgesätze | 22/22 |
+| faelle-frisch | neue Formulierungen, nicht beim Abstimmen benutzt | 24/24 |
+| faelle-neu | weitere neue Formulierungen | 32/32 |
+| faelle-kombi | mehrere Wünsche in einem Satz | 8/8 |
+| faelle-rest | bisher ungetestete Funktionen | 15/15 |
+| faelle-rest2 | dieselben Funktionen, andere Worte | 10/10 |
+| faelle-yt3 | YouTube nach der letzten Änderung | 3/3 |
+| **gesamt** | | **215/215** |
+
+Laufen zwei Instanzen gleichzeitig, müssen die Fenster nebeneinander stehen oder `CalculateNativeWinOcclusion` muss aus sein: Chromium zeichnet verdeckte Fenster nicht, YouTube blieb darin weiß.
+
+## Stand 16.12.2026
+
 
 Echte ELFIX (main.js) in einem isolierten Datenordner mit einer Kopie der echten Nutzerdaten (ohne Watchparty, Geräteabgleich, Mikrofon, Sprachausgabe), echtes Qwen 3.5 4B auf der RTX 4070, echte Folge (Black Clover S5F5, Aniworld/Doodstream). Jeder Satz geht über assistent:sagen hinein; geprüft wird der Zustand danach: Ansicht, Dialoge, Anbieterseite, Watchlist-Datei, Video-Element (pausiert, Lautstärke, stumm, Zeit, Tempo, Untertitel, Folge), Vollbild, Antwort.
 
