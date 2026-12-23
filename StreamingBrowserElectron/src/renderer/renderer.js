@@ -460,6 +460,7 @@ let watchpartyLetzteMeldung = null;
 const watchpartyStandKarten = new Map();
 const providerCardMeta = document.querySelector("#providerCardMeta");
 const showFavoriteMeta = document.querySelector("#showFavoriteMeta");
+const showPrognose = document.querySelector("#showPrognose");
 const animationsEnabled = document.querySelector("#animationsEnabled");
 const uiSounds = document.querySelector("#uiSounds");
 const favoriteLayoutMirror = document.querySelector("#favoriteLayoutMirror");
@@ -613,9 +614,6 @@ const designPreset = document.querySelector("#designPreset");
 const autoDeriveColors = document.querySelector("#autoDeriveColors");
 const exportAppearanceButton = document.querySelector("#exportAppearanceButton");
 const importAppearanceInput = document.querySelector("#importAppearanceInput");
-const sidebarExportAppearanceButton = document.querySelector("#sidebarExportAppearanceButton");
-const sidebarImportAppearanceInput = document.querySelector("#sidebarImportAppearanceInput");
-const sidebarResetSettingsButton = document.querySelector("#sidebarResetSettingsButton");
 const sidebarVersionLabel = document.querySelector("#sidebarVersionLabel");
 const designPresetInline = document.querySelector("#designPresetInline");
 const autoDeriveColorsInline = document.querySelector("#autoDeriveColorsInline");
@@ -746,6 +744,7 @@ const DEFAULT_APPEARANCE_SETTINGS = {
   shadowStyle: "standard",
   showProviderStrip: true,
   showFavoriteMeta: false,
+  showPrognose: true,
   animations: true
 };
 
@@ -803,6 +802,7 @@ async function init() {
     window.setTimeout(nachzugPlanen, 4000);
     bindEvents();
     applyAppearance();
+    elfixChatZeigen();
     applySidebarState();
     syncBrowserBounds();
     await api.showHome();
@@ -1360,6 +1360,7 @@ function bindEvents() {
     watchpartyName,
     providerCardMeta,
     showFavoriteMeta,
+    showPrognose,
     showFavoriteMetaMirror,
     animationsEnabled,
     uiSounds
@@ -1526,9 +1527,7 @@ function bindEvents() {
   });
   exportAppearanceButton?.addEventListener("click", exportAppearanceSettings);
   importAppearanceInput?.addEventListener("change", importAppearanceSettings);
-  sidebarExportAppearanceButton?.addEventListener("click", exportAppearanceSettings);
-  sidebarImportAppearanceInput?.addEventListener("change", importAppearanceSettings);
-  sidebarResetSettingsButton?.addEventListener("click", resetAllSettings);
+  document.querySelector("#importAppearanceButton")?.addEventListener("click", () => importAppearanceInput?.click());
   // Ohne den Wechsel auf "custom" nutzt applyAppearance weiter die Preset-Farbe -
   // die selbst gewaehlte Farbe waere wirkungslos.
   accentHex.addEventListener("input", () => {
@@ -1616,6 +1615,8 @@ function bindEvents() {
   pauseOnMinimize.addEventListener("change", saveSettings);
   pauseOnBlur.addEventListener("change", saveSettings);
 
+  api.onPrognosen?.(prognosenUebernehmen);
+  api.prognosen?.().then(prognosenUebernehmen).catch(() => {});
   api.onBrowserState((state) => {
     zeigeLadezustand(Boolean(state.loading));
     activeProviderId = state.activeProviderId;
@@ -1723,6 +1724,7 @@ function bindEvents() {
     // nachziehen, offene Einstellungen neu fuellen.
     if (!settingsSavePending) {
       applyAppearance();
+      elfixChatZeigen();
       if (settingsModal.open) renderSettings();
       if (currentRoute === "start") renderHome();
       if (currentRoute === "library") renderLibraryViews();
@@ -3257,6 +3259,15 @@ const ASSISTENT_PHASE_TEXT = {
   ausfuehren: "Wird erledigt …", antworten: "", bereit: "Bereit."
 };
 let assistentPhaseUhr = null;
+const elfixChat = window.ElfixChat?.erstellen(document.querySelector("#elfixChat"), {
+  sagen: (satz) => api.assistentSagen(satz, true),
+  waehlen: (nummer) => api.sprachsucheWaehlen(nummer),
+  sprechen: () => sprachsucheKnopf(),
+  kiAn: () => settings.assistent?.ki === true
+});
+function elfixChatZeigen(an = settings.assistent?.chat !== false) {
+  elfixChat?.zeigen(an);
+}
 
 function assistentPhaseZeigen(phase, text = "") {
   const pille = assistentFeld("assistentPille");
@@ -3329,6 +3340,7 @@ function assistentFelderFuellen() {
   setzen("assistentSprachausgabe", "checked", a.sprachausgabe !== false);
   setzen("assistentAbsenken", "checked", a.absenken !== false);
   setzen("assistentGespraechsmodus", "checked", a.gespraechsmodus === true);
+  setzen("assistentChat", "checked", a.chat !== false);
   setzen("assistentGedaechtnis", "checked", a.gedaechtnis !== false);
   setzen("assistentGenau", "checked", a.genau !== false);
   setzen("assistentAsrModell", "value", a.asrModell || "qwen3-asr-1.7b");
@@ -3370,6 +3382,7 @@ function assistentFelderLesen() {
     tempo: Number(wert("assistentTempo", "value", alt.tempo || 1.1)),
     absenken: wert("assistentAbsenken", "checked", alt.absenken !== false),
     gespraechsmodus: wert("assistentGespraechsmodus", "checked", alt.gespraechsmodus === true),
+    chat: wert("assistentChat", "checked", alt.chat !== false),
     gedaechtnis: wert("assistentGedaechtnis", "checked", alt.gedaechtnis !== false),
     empfindlichkeit: wert("assistentEmpfindlichkeit", "value", alt.empfindlichkeit || "normal"),
     mikrofon: wert("assistentMikrofon", "value", alt.mikrofon || ""),
@@ -3575,9 +3588,10 @@ function assistentPlanText(ergebnis) {
 function assistentEinrichten() {
   const speichern = () => saveSettings();
   for (const id of ["assistentKi", "assistentModell", "assistentGeraet", "assistentHalten", "assistentSprachausgabe", "assistentStimme",
-    "assistentAbsenken", "assistentGespraechsmodus", "assistentGedaechtnis", "assistentEmpfindlichkeit", "assistentMikrofon", "assistentGenau", "assistentAsrModell"]) {
+    "assistentAbsenken", "assistentGespraechsmodus", "assistentChat", "assistentGedaechtnis", "assistentEmpfindlichkeit", "assistentMikrofon", "assistentGenau", "assistentAsrModell"]) {
     assistentFeld(id)?.addEventListener("change", speichern);
   }
+  assistentFeld("assistentChat")?.addEventListener("change", (ereignis) => elfixChatZeigen(ereignis.target.checked));
   const tempo = assistentFeld("assistentTempo");
   tempo?.addEventListener("input", () => {
     const anzeige = assistentFeld("assistentTempoWert");
@@ -3718,6 +3732,7 @@ function sprachKnopfZeigen(zustand) {
 }
 
 function sprachsucheEreignis(ereignis) {
+  elfixChat?.ereignis(ereignis);
   switch (ereignis?.typ) {
     case "zustand":
       sprachKnopfZeigen(ereignis.zustand);
@@ -3755,7 +3770,8 @@ function sprachsucheEreignis(ereignis) {
     case "gesagt":
       break;
     case "antwort":
-      if (ereignis.text) showToast(String(ereignis.text), ["frage", "hilfe", "auskunft", "hinweis", "gespraech"].includes(ereignis.art) ? 7000 : 2600);
+      // Steht der Chat offen, ist die Antwort dort schon zu lesen.
+      if (ereignis.text && !elfixChat?.offen()) showToast(String(ereignis.text), ["frage", "hilfe", "auskunft", "hinweis", "gespraech"].includes(ereignis.art) ? 7000 : 2600);
       assistentPhaseZeigen("antworten", ereignis.text);
       break;
     case "oeffnen":
@@ -3815,6 +3831,7 @@ async function sprachZielOeffnen(ziel) {
     return;
   }
   if (ziel.art === "treffer" && ziel.providerId && ziel.url) {
+    if (settingsModal.open) await einstellungenDirektSchliessen();
     hideContentViews();
     await api.setShellOpen(false);
     const state = await api.openProviderUrl(ziel.providerId, ziel.url);
@@ -4446,12 +4463,15 @@ function renderYoutubeParty(state) {
 
   if (youtubePartyStatus) youtubePartyStatus.textContent = youtubePartyText(state, raeume);
   if (youtubePartyMembers) {
-    const namen = (state?.members || []).map((person) => (
-      person.id === state.me ? `${person.name} (du)` : person.name
-    ));
-    youtubePartyMembers.textContent = state?.enabled && namen.length
-      ? `Dabei: ${namen.join(", ")}`
-      : "";
+    const name = (person) => (person.id === state.me ? `${person.name} (du)` : person.name);
+    const alle = state?.enabled ? state.members || [] : [];
+    const schaut = (person) => Boolean(person.videoId) && person.videoId === state.video?.videoId;
+    // Aeltere Relays sagen nur, wer angemeldet ist - nicht, wer schaut.
+    const gruppen = state?.presence === true
+      ? [["Schauen gerade", alle.filter(schaut)], ["Im Raum", alle.filter((person) => !schaut(person))]]
+      : [["Im Raum", alle]];
+    youtubePartyMembers.textContent = gruppen.filter(([, leute]) => leute.length)
+      .map(([titel, leute]) => `${titel}: ${leute.map(name).join(", ")}`).join(" · ");
   }
 }
 
@@ -9490,7 +9510,47 @@ function progressMarkup(favorite, options = {}) {
   const duration = Number(favorite?.duration || 0);
   const width = Number.isFinite(percent) && percent > 0 ? Math.min(100, percent) : 0;
   const detail = duration > 0 ? formatMediaTime(current, duration) : formatClock(current);
-  return `<i class="media-progress" title="${escapeHtml(detail)}"><b style="width:${width}%"></b></i><small class="media-progress-detail">${escapeHtml(detail)}</small>${live}`;
+  return `<i class="media-progress" title="${escapeHtml(detail)}"><b style="width:${width}%"></b></i><small class="media-progress-detail">${escapeHtml(detail)}</small>${prognoseMarkup(favorite)}${live}`;
+}
+
+/*
+ * "Noch 98 Folgen · durch ~4. März". Die Zeile steht leer in jeder Karte und
+ * wird gefuellt, sobald der Hauptprozess gerechnet hat - ohne die Karte neu zu
+ * bauen.
+ */
+let prognosen = {};
+
+function prognoseText(id) {
+  const p = prognosen[id];
+  const tag = p && new Date(p.durchAm);
+  if (!p || Number.isNaN(tag.getTime())) return "";
+  // Kurz, damit die Zeile auf die Karte passt; weit weg waere ein Tag nur geraten.
+  const nah = tag.getTime() - Date.now() < 300 * 86400000;
+  const datum = tag.toLocaleDateString("de-DE", nah ? { day: "numeric", month: "short" } : { month: "short", year: "numeric" });
+  return `Noch ${p.rest} ${p.rest === 1 ? "Folge" : "Folgen"} · durch ~${datum}`;
+}
+
+function prognoseHinweis(id) {
+  const p = prognosen[id];
+  if (!p) return "";
+  return `Bei ${p.runde ? "eurem" : "deinem"} Tempo: ${String(p.jeWoche).replace(".", ",")} Folgen pro Woche`
+    + (p.ohneFiller ? ", Filler nicht mitgezählt" : "");
+}
+
+function prognoseMarkup(favorite) {
+  const zeile = prognoseText(favorite?.id);
+  return `<small class="favorite-prognose" title="${escapeHtml(prognoseHinweis(favorite?.id))}"${zeile ? "" : " hidden"}>${escapeHtml(zeile)}</small>`;
+}
+
+function prognosenUebernehmen(stand) {
+  prognosen = stand && typeof stand === "object" ? stand : {};
+  for (const karte of document.querySelectorAll(".favorite-card[data-favorite-id]")) {
+    const zeile = karte.querySelector(".favorite-prognose");
+    if (!zeile) continue;
+    zeile.textContent = prognoseText(karte.dataset.favoriteId);
+    zeile.title = prognoseHinweis(karte.dataset.favoriteId);
+    zeile.hidden = !zeile.textContent;
+  }
 }
 
 function formatMediaTime(currentTime, duration) {
@@ -10962,6 +11022,7 @@ function renderSettings() {
   if (geraeteName) geraeteName.value = party.deviceName || "";
   providerCardMeta.value = home.providerCardMeta || "logoName";
   showFavoriteMeta.checked = appearance.showFavoriteMeta !== false;
+  showPrognose.checked = appearance.showPrognose !== false;
   animationsEnabled.checked = appearance.animations !== false && animationMode.value !== "off";
   uiSounds.checked = appearance.uiSounds !== false;
   filterStatus.textContent = settings.adblock?.lastUpdated ? `Letztes Update: ${settings.adblock.lastUpdated}` : "";
@@ -11275,6 +11336,7 @@ async function saveSettings(options = {}) {
     shadowStyle: shadowStyle.value,
     showProviderStrip: showProviderStrip.checked,
     showFavoriteMeta: showFavoriteMeta.checked,
+    showPrognose: showPrognose.checked,
     animations: chosenAnimationMode !== "off"
   };
   const revision = ++settingsSaveRevision;
@@ -11377,6 +11439,7 @@ function renderUpdateInfo() {
   const progress = Math.max(0, Math.min(100, Math.round(Number(updateState.progress) || 0)));
   updateProgressBar.style.width = `${progress}%`;
   updateProgressValue.textContent = `${progress}%`;
+  document.querySelector("#updateFortschritt")?.toggleAttribute("hidden", progress === 0 || progress === 100);
   updateCheckButton.disabled = isUpdateBusy();
   updateReleaseLink.href = appInfo.repository ? `${appInfo.repository}/releases` : "https://github.com/RoveHD/elfix/releases";
 }
@@ -11524,14 +11587,18 @@ function settingsSuchindex() {
   for (const seite of document.querySelectorAll(".settings-page[data-page]")) {
     const tab = seite.dataset.page;
     if (tab === "settingsHome") continue;
-    const bereich = seite.querySelector(".settings-head h3")?.textContent?.trim() || "";
     for (const zeile of seite.querySelectorAll(".setting-row, .sponsorblock-kategorie, .settings-group-head")) {
       const title = zeile.querySelector("strong, h4")?.textContent?.trim();
       if (!title || gesehen.has(`${tab}|${title}`)) continue;
       gesehen.add(`${tab}|${title}`);
       const kurz = zeile.querySelector("small, p")?.textContent?.trim() || "";
-      eintraege.push({ tab, title, description: [bereich, kurz].filter(Boolean).join(" · ") });
+      eintraege.push({ tab, title, description: kurz });
     }
+  }
+  // Jeder Treffer nennt seinen Bereich, auch die von Hand gepflegten.
+  for (const item of eintraege) {
+    const seite = document.querySelector(`.settings-page[data-page="${item.tab === "advancedAppearance" ? "appearance" : item.tab}"]`);
+    item.bereich = seite?.querySelector(".settings-head h3")?.textContent?.trim() || "";
   }
   settingsSuchindexCache = eintraege;
   return eintraege;
@@ -11548,9 +11615,13 @@ function renderSettingsSearch() {
   if (!query) return;
 
   const matches = settingsSuchindex().filter((item) => {
-    const haystack = normalizeSettingsQuery(`${item.title} ${item.description} ${item.tab}`);
-    return haystack.includes(query);
-  }).slice(0, 8);
+    const haystack = normalizeSettingsQuery(`${item.title} ${item.description} ${item.bereich} ${item.tab}`);
+    return query.split(/\s+/).every((wort) => haystack.includes(wort));
+  });
+  // Steht das Gesuchte im Namen, kommt es zuerst.
+  const imNamen = (item) => (normalizeSettingsQuery(item.title).includes(query) ? 0 : 1);
+  matches.sort((a, b) => imNamen(a) - imNamen(b));
+  matches.splice(12);
 
   if (!matches.length) {
     const empty = document.createElement("div");
@@ -11564,15 +11635,35 @@ function renderSettingsSearch() {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "settings-result";
-    button.innerHTML = `<strong>${escapeHtml(item.title)}</strong><span>${escapeHtml(item.description)}</span>`;
+    button.innerHTML = `<strong>${escapeHtml(item.title)}</strong><span>${escapeHtml(item.bereich)}</span>`;
     button.addEventListener("click", () => {
       settingsSearch.value = "";
       settingsSearchResults.replaceChildren();
       settingsSearchResults.classList.add("is-empty");
-      activateTab(item.tab);
+      einstellungZeigen(item);
     });
     return button;
   }));
+}
+
+// Zur Zeile selbst, nicht nur auf ihre Seite: eingeklappte Bloecke und die
+// Reiter unter "Aussehen" gehen dafuer auf, und sie leuchtet kurz.
+function einstellungZeigen(item) {
+  activateTab(item.tab);
+  const seite = document.querySelector(".settings-page.is-active");
+  const gesucht = item.title.trim();
+  // Erst die Zeile, dann die Ueberschrift: "SponsorBlock" ist beides.
+  const titel = ["strong", "h4, summary"].flatMap((art) => [...(seite?.querySelectorAll(art) || [])])
+    .find((element) => element.textContent.trim() === gesucht);
+  if (!titel) return;
+  const bereich = titel.closest("[data-appearance-panel]");
+  if (bereich) activateAppearanceSection(bereich.dataset.appearancePanel);
+  for (let block = titel.closest("details"); block; block = block.parentElement?.closest("details")) block.open = true;
+  const ziel = titel.closest(".setting-row, .sponsorblock-kategorie, .setting-block, .settings-group") || titel;
+  document.querySelectorAll(".settings-page .is-gefunden").forEach((alt) => alt.classList.remove("is-gefunden"));
+  ziel.scrollIntoView({ block: "center" });
+  ziel.classList.add("is-gefunden");
+  window.setTimeout(() => ziel.classList.remove("is-gefunden"), 1800);
 }
 
 async function resetSettingsSection(section) {
@@ -11586,7 +11677,8 @@ async function resetSettingsSection(section) {
       favoriteLayout: DEFAULT_APPEARANCE_SETTINGS.favoriteLayout,
       favoriteTextSize: DEFAULT_APPEARANCE_SETTINGS.favoriteTextSize,
       favoriteArtwork: DEFAULT_APPEARANCE_SETTINGS.favoriteArtwork,
-      showFavoriteMeta: DEFAULT_APPEARANCE_SETTINGS.showFavoriteMeta
+      showFavoriteMeta: DEFAULT_APPEARANCE_SETTINGS.showFavoriteMeta,
+      showPrognose: DEFAULT_APPEARANCE_SETTINGS.showPrognose
     };
   } else if (section === "appearance") {
     settings.appearance = { ...DEFAULT_APPEARANCE_SETTINGS };
@@ -12082,6 +12174,7 @@ function applyAppearance() {
   setShellMode(shell, "navstyle", appearance.navStyle || "sidebar", ["sidebar", "sidebarRight", "compactSidebar", "top"]);
   shell.classList.toggle("auto-collapse-sidebar", appearance.autoCollapseSidebar !== false);
   shell.classList.toggle("hide-favorite-meta", appearance.showFavoriteMeta === false);
+  shell.classList.toggle("hide-prognose", appearance.showPrognose === false);
   spiegeleModiInVorschau(shell);
   // Nach einem Seitenwechsel muss der Pfeil neu ausgerichtet werden.
   applySidebarState();

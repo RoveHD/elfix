@@ -56,7 +56,7 @@ app.whenReady().then(async () => {
   assert.equal(erste.parent, "movie_player", "Anzeige ist ein Kind des Players, nicht der App-Leiste");
   assert.equal(erste.pointer, "none", "Anzeige faengt keine Klicks ab");
   assert.equal(erste.top, 48, "Anzeige sitzt unter den nativen Player-Steuerelementen");
-  assert.match(erste.text, /Nachtkino.*2 dabei.*Elias \(du\).*Nora/, "Raum, Anzahl, Selbstmarker und Namen sind sichtbar");
+  assert.match(erste.text, /Nachtkino.*2 im Raum.*Elias \(du\).*Nora/, "Raum, Anzahl, Selbstmarker und Namen sind sichtbar");
   assert.doesNotMatch(erste.text, /Du: Elias/, "die eigene Person erscheint nur einmal");
   await ausfuehren(teilnehmer.anzeigeScript({ ...status, members: Array.from({ length: 10 }, (_, index) => ({
     id: "p" + index, name: "Gast " + index
@@ -76,6 +76,14 @@ app.whenReady().then(async () => {
     fs.writeFileSync(process.env.ELFIX_SCREENSHOT_PATH, (await fenster.webContents.capturePage()).toPNG());
     console.log(`Screenshot: ${process.env.ELFIX_SCREENSHOT_PATH}`);
   }
+
+  // Sie verschwindet von selbst und kommt mit der Mausbewegung wieder.
+  const zu = "getComputedStyle(document.getElementById('elfix-youtube-teilnehmer')).visibility";
+  assert.equal(await ausfuehren("document.getElementById('elfix-youtube-teilnehmer').style.visibility"), "visible");
+  await warten(async () => await ausfuehren(zu) === "hidden", 7000);
+  await ausfuehren("document.querySelector('#movie_player').dispatchEvent(new MouseEvent('mousemove', { bubbles: true }))");
+  await warten(async () => await ausfuehren(zu) === "visible", 1000);
+  await warten(async () => await ausfuehren(zu) === "hidden", 5000);
 
   // Fullscreen moves #movie_player itself; the overlay must remain beneath it.
   await ausfuehren("document.querySelector('#movie_player').requestFullscreen?.();");

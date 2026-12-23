@@ -249,6 +249,25 @@ pruefe("5i. Nur echte YouTube-Adressen kommen durch",
   pruefe("6c. Mit gemessener Uhr wird die Serverzeit benutzt",
     partei.stand.zeitbasis === "server" && partei.stand.position === 50, partei.stand.zeitbasis);
 
+  // Anwesenheit (23.12.2026): angemeldet heisst nicht, dass jemand schaut.
+  partei.nachricht(zustandVomRelay({ presence: true, members: [
+    { id: "fremd", name: "Ben", videoId: "" }, { id: "ich", name: "Ich", videoId: "dQw4w9WgXcQ" }] }));
+  pruefe("6c3. Wer YouTube nicht offen hat, haelt den SponsorBlock-Sprung nicht auf",
+    partei.darfSponsorblockAutomatisch() === true && partei.status().presence === true);
+  pruefe("6c4. Neue Anwesenheit bewegt den Player nicht",
+    angewendet.slice(1).every((eintrag) => eintrag.hinweis.anwenden === false));
+  const meldungen = () => gesendet.filter((n) => n.type === "ytwatch").map((n) => n.videoId).join("|");
+  partei.schaut("dQw4w9WgXcQ"); partei.schaut("dQw4w9WgXcQ"); partei.schaut("");
+  pruefe("6c5. Gemeldet wird nur, was sich aendert", meldungen() === "|dQw4w9WgXcQ|", meldungen());
+  partei.verbindung("wohnzimmer", false);
+  partei.verbindung("wohnzimmer", true);
+  partei.schaut("dQw4w9WgXcQ");
+  const vorBeitritt = meldungen();
+  partei.nachricht(zustandVomRelay());
+  pruefe("6c6. Nach einem Abriss wird die Anwesenheit mit der neuen Anmeldung erneut gemeldet",
+    vorBeitritt === "|dQw4w9WgXcQ|" && meldungen() === "|dQw4w9WgXcQ||dQw4w9WgXcQ", meldungen());
+  angewendet.length = 1;
+
   // Ein Nachzuegler mit kleinerer Nummer darf den Stand nicht zuruecksetzen.
   partei.mitglieder = [{ id: "fremd", name: "Ben" }, { id: "ich", name: "Ich" }];
   pruefe("6c2. Alle anderen Mitglieder lassen den gemeinsamen SponsorBlock-Sprung anwenden",

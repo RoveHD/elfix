@@ -242,7 +242,7 @@ pruefe("Ein abgebrochener Erstaufruf zeigt auch keine Fehler-Auswahl", async () 
 pruefe("Auch ein langsames Pausieren beim Anbieterwechsel kann eine neue Auswahl nicht verdraengen", async () => {
   const wartet = offen(); const navigationen = []; let pausen = 0;
   const c = kontext({ direktLaden: new AbortController(), spielerView: null, browserdatenFrei: null,
-    pendingAutostart: null, setOverlayOpen() {}, activeView: {}, activeProviderId: "alt",
+    imHintergrund: false, pendingAutostart: null, setOverlayOpen() {}, activeView: {}, activeProviderId: "alt",
     settings: { playback: { pauseOnProviderSwitch: true } },
     pauseProviderForSwitch: () => ++pausen === 1 ? wartet.antwort : Promise.resolve(),
     getProviderView: () => ({ webContents: { setAudioMuted() {} } }),

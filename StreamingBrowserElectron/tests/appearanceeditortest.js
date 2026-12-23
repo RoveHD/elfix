@@ -51,7 +51,7 @@ const DEFAULT = {
   animationMode: "full", animations: true, animationSpeed: 100,
   hoverZoom: 102, hoverBrightness: 106, uiSounds: true, uiSoundVolume: 20,
   cardStyle: "standard", shadowStyle: "standard", buttonHeight: 44, showProviderStrip: true,
-  showFavoriteMeta: true, cardRadius: 18, buttonRadius: 16, spacingScale: 100,
+  showFavoriteMeta: true, showPrognose: true, cardRadius: 18, buttonRadius: 16, spacingScale: 100,
   cardGap: 18
 };
 
@@ -67,7 +67,7 @@ const ids = [
   "fontScale", "animationMode", "cardStyle", "shadowStyle", "showProviderStrip",
   "showHeroHome", "showHomeYoutube", "showHomeFavorites", "showHomePersonal",
   "showHomeCategories", "showReviewLink", "watchpartyEnabled", "watchpartyServer", "watchpartyRoom",
-  "watchpartyName", "providerCardMeta", "showFavoriteMeta", "showFavoriteMetaMirror",
+  "watchpartyName", "providerCardMeta", "showFavoriteMeta", "showPrognose", "showFavoriteMetaMirror",
   "animationsEnabled", "uiSounds", "youtubeInMediathek", "autoplayNextEpisode", "elfixIntroSchalter", "fillerUeberspringen", "schlafmodus",
   "skipSegments", "videoUpscaling", "videoUpscalingMethod", "autoSd", "videoUpscalingResolution", "rtxVideoQuality", "rtxVideoLicense", "spoilerProtectionEnabled", "spoilerProtectionRoomMinimum", "spoilerProtectionShareWatchedWithRoom", "direktModus", "youtubeDislikesEnabled", "rememberLanguage", "favoriteProgressMode",
   "pauseOnProviderSwitch", "pauseOnMinimize", "pauseOnBlur", "notifyNewEpisodes", "sprachsucheWeckwort", "sprachsucheSprache", "wrappedMusik",
@@ -212,6 +212,21 @@ function check(name, condition) {
   check("Preset bewahrt Sound-Einstellungen", context.settings.appearance.uiSounds === false && context.settings.appearance.uiSoundVolume === 61);
   check("Preset setzt nicht konfigurierte Kartendistanz deterministisch", context.settings.appearance.cardGap === 18);
   check("Preset setzt nicht konfigurierte Buttonhoehe deterministisch", context.settings.appearance.buttonHeight === 44);
+
+  // Aufgeraeumte Einstellungen (23.12.2026): kein Bereich ohne Weg dorthin.
+  const html = fs.readFileSync(path.join(__dirname, "..", "src", "renderer", "index.html"), "utf8");
+  const alle = (muster) => [...html.matchAll(muster)].map((treffer) => treffer[1]);
+  const seiten = alle(/class="settings-page[^"]*" data-page="([^"]+)"/g);
+  const leiste = alle(/<button class="tab[^"]*" data-tab="([^"]+)"/g);
+  const karten = alle(/class="settings-home-card" data-jump-tab="([^"]+)"/g);
+  check("Jede Einstellungsseite steht in der Leiste und in der Uebersicht",
+    seiten.length > 10 && [...seiten].sort().join() === [...leiste].sort().join()
+    && [...karten, "settingsHome"].sort().join() === [...leiste].sort().join());
+  check("Verweise zeigen auf vorhandene Seiten", alle(/data-jump-tab="([^"]+)"/g).every((ziel) => seiten.includes(ziel)));
+  check("Design sichern und laden, Sicherung und Zuruecksetzen haben ihre Knoepfe",
+    ["exportAppearanceButton", "importAppearanceButton", "importAppearanceInput", "exportBackupButton", "importBackupButton",
+      "resetSettingsButton", "resetDataButton", "clearCacheButton", "exportFehlerberichtButton", "openDataFolderButton",
+      "notifyNewEpisodes"].every((id) => alle(/ id="([^"]+)"/g).filter((da) => da === id).length === 1));
 
   const failed = checks.filter((ok) => !ok).length;
   console.log(`\n${checks.length - failed}/${checks.length} bestanden`);

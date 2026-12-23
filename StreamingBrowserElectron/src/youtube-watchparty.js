@@ -74,6 +74,10 @@ class YoutubeWatchparty {
     // nicht zwischen Server- und Geraetezeit springt.
     this.ordnung = null;
     this.mitglieder = [];
+    // Kennt das Relay "wer schaut was"? Ein aelteres nennt nur Mitglieder.
+    this.anwesenheit = false;
+    this.schautVideo = "";
+    this.schautGemeldet = null;
     this.abstimmung = { room: "", rev: 0, items: [], selectedId: "", pending: null, reason: "" };
   }
 
@@ -89,6 +93,7 @@ class YoutubeWatchparty {
       joined: this.beigetreten,
       error: this.fehler,
       members: this.mitglieder,
+      presence: this.anwesenheit,
       queue: this.queueStatus(),
       me: this.geraetId,
       sponsorblockAutomatic: this.darfSponsorblockAutomatisch(),
@@ -111,7 +116,10 @@ class YoutubeWatchparty {
   // Person der vom Relay geordneten Mitgliederliste ist auf allen Geraeten
   // dieselbe; faellt sie weg, uebernimmt automatisch die naechste.
   darfSponsorblockAutomatisch() {
-    const erstes = this.mitglieder.find((person) => person && person.id);
+    // Nur wer das Video der Runde offen hat. Sonst wartete die Runde auf den
+    // Sprung eines Geraets, auf dem YouTube gar nicht laeuft.
+    const erstes = this.mitglieder.find((person) => person && person.id
+      && (!this.anwesenheit || (person.videoId && person.videoId === this.stand?.videoId)));
     return Boolean(this.verbunden && this.beigetreten && this.geraetId
       && erstes?.id === this.geraetId);
   }
@@ -135,6 +143,8 @@ class YoutubeWatchparty {
     if (code === this.raum) return;
     if (this.raum) this.hinaus(this.raum, { type: "ytleave" });
     this.raum = code;
+    this.schautGemeldet = null;
+    this.anwesenheit = false;
     // Ob die Leitung steht, sagt gleich darauf `verbindung` - und erst dort
     // wird angemeldet. Sonst ginge das "ytjoin" ins Leere.
     this.verbunden = false;
@@ -166,6 +176,21 @@ class YoutubeWatchparty {
     this.hinaus(this.raum, { type: "ytjoin" });
   }
 
+  // Welches Video hier gerade vorn ist ("" = keines). Gesendet wird nur, was
+  // sich geaendert hat - und nach jeder neuen Anmeldung noch einmal, denn das
+  // Relay vergisst ein Geraet mit seiner Verbindung.
+  schaut(videoId) {
+    this.schautVideo = String(videoId || "").slice(0, 24);
+    this.schautMelden();
+  }
+
+  schautMelden() {
+    if (!this.raum || !this.verbunden || !this.beigetreten) { this.schautGemeldet = null; return; }
+    if (this.schautGemeldet === this.schautVideo) return;
+    this.schautGemeldet = this.schautVideo;
+    this.hinaus(this.raum, { type: "ytwatch", videoId: this.schautVideo });
+  }
+
   // Den ganzen Stand neu anfordern. Nach einem Verbindungsabriss ist das der
   // einzige richtige Weg: fragen, was gilt - und nichts nachreichen, was hier
   // in der Zwischenzeit passiert ist.
@@ -182,6 +207,7 @@ class YoutubeWatchparty {
     this.verbunden = Boolean(offen);
     if (!this.verbunden) {
       this.beigetreten = false;
+      this.schautGemeldet = null;
     } else if (!vorher || !this.beigetreten) {
       // Neu anmelden statt nur nachfragen: nach einem Abriss weiss das Relay
       // nichts mehr von diesem Geraet. Steht die Anmeldung schon, passiert
@@ -238,6 +264,8 @@ class YoutubeWatchparty {
     this.fehler = "";
     this.mitglieder = Array.isArray(nachricht.members) ? nachricht.members : [];
     this.beigetreten = this.mitglieder.some((person) => person && person.id === this.geraetId);
+    this.anwesenheit = nachricht.presence === true;
+    this.schautMelden();
 
     // Die Ordnung wird auf den rohen Angaben des Relays geprueft. Ein
     // Nachzuegler darf einen neueren Stand nie ueberschreiben.

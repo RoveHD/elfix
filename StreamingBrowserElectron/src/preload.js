@@ -171,7 +171,7 @@ contextBridge.exposeInMainWorld("streamingBrowser", {
   assistentStarten: () => ipcRenderer.invoke("assistent:starten"),
   assistentBeenden: () => ipcRenderer.invoke("assistent:beenden"),
   assistentTesten: (satz) => ipcRenderer.invoke("assistent:testen", String(satz || "")),
-  assistentSagen: (satz) => ipcRenderer.invoke("assistent:sagen", String(satz || "")),
+  assistentSagen: (satz, chat) => ipcRenderer.invoke("assistent:sagen", String(satz || ""), chat === true),
   assistentVergessen: () => ipcRenderer.invoke("assistent:vergessen"),
   assistentGedaechtnis: () => ipcRenderer.invoke("assistent:gedaechtnis"),
   assistentMikrofone: () => ipcRenderer.invoke("assistent:mikrofone"),
@@ -217,6 +217,8 @@ contextBridge.exposeInMainWorld("streamingBrowser", {
   // dem geschlossenen Player liegt keine Anbieterseite mehr, die man ansehen
   // koennte.
   onShowHome: (callback) => ipcRenderer.on("app:zeige-start", () => callback()),
+  prognosen: () => ipcRenderer.invoke("prognose:lesen"),
+  onPrognosen: (callback) => ipcRenderer.on("prognose:stand", (_event, stand) => callback(stand)),
   onBrowserState: (callback) => ipcRenderer.on("browser:state", (_event, state) => callback(state)),
   onBlocked: (callback) => ipcRenderer.on("adblock:blocked", (_event, items) => callback(items)),
   onMediaDiagnostics: (callback) => ipcRenderer.on("media:diagnostics", (_event, items) => callback(items)),

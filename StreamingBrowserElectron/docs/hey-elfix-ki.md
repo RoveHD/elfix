@@ -211,3 +211,13 @@ eines kombinierten Satzes bleibt.
 Außerdem: Eine Suche antwortet „Suche nach …“ statt „nicht verstanden“; ein noch ladender
 Player wird abgewartet, statt „geht nur im ELFIX-Player“ zu melden; selbst angelegte
 YouTube-Anbieter suchen über `/results?search_query=`; Endlos-Mixe zählen nicht als Video.
+
+### YouTube (`src/youtube-steuern.js`)
+
+- `wunsch()` prüft den Plan der KI gegen den Satz: Kanal, neuestes Video, nächstes Video, zurück. Ein Suchwort, das nicht im Satz steht (aus dem Gespräch davor), wird ersetzt.
+- Kanäle: bekannte Namen nach Klang (`titelklang.punkte`), sonst die YouTube-Suche mit Kanalfilter; Abonnenten wiegen mit. Unter 0,85 Klang nur bei mindestens 10.000 Abonnenten, sonst bleibt die Suche stehen.
+- Videos: Anteil der gesagten Wörter im Titel, mindestens 0,6. YouTube zeigt für dasselbe Video zeitweise verschiedene Titel; dann findet ELFIX es nicht und zeigt die Suche.
+- Der Player läuft über `movie_player` der Seite und wird danach zurückgelesen.
+- YouTube schreibt `/@Name` nach dem Laden zu `/Name` um.
+- `youtube-kanaele.json` (Name und Adresse, höchstens 300) liegt nur lokal und wird nur bei eingeschaltetem Gedächtnis geschrieben.
+- Nicht geprüft: die Abos aus der Seitenleiste mit echter Anmeldung (der Prüfstand ist nicht angemeldet, nur der Aufbau ist als Unit-Test nachgestellt).

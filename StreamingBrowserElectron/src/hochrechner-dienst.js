@@ -1210,6 +1210,7 @@ class Hochrechner {
     const lauf = { ab, prozess, fehler: "", ende: false, bilder: 0, bilderAm: Date.now() };
     prozess.stderr.on("data", (teil) => { lauf.fehler = `${lauf.fehler}${teil}`.slice(-2000); });
     prozess.on("error", (fehler) => {
+      lauf.fehlerhaft = true;
       lauf.fehler = `${lauf.fehler}\n${fehler.message}`.slice(-2000);
       lauf.ende = true;
       lauf.code = 1;
@@ -1328,7 +1329,12 @@ class Hochrechner {
         alleBeenden();
         if (fehlerhaft && sitzung.lauf === lauf && SPEICHERPLATZ_FEHLER.test(lauf.fehler)) sitzung.warnung = SPEICHERPLATZ_HINWEIS;
         if (fehlerhaft && sitzung.lauf === lauf) {
-          this.log(`[ELFIX HOCHRECHNER] AnimeJaNai-Kette endete: ${lauf.fehler.split("\n").slice(-3).join(" | ")}`);
+          // Bleibt die Quelle stumm, klagt aji nur ueber fehlende Eingabe - den
+          // Grund nennt das Glied davor.
+          const zeilen = lauf.fehler.split("\n").map((zeile) => zeile.trim()).filter((zeile) => !/^\w+:$/.test(zeile) && zeile);
+          const davor = zeilen.filter((zeile) => /^(quelle|puffer|pipe):/.test(zeile)).slice(-2);
+          this.log(`[ELFIX HOCHRECHNER] KI-Kette endete: ${[...new Set([...davor,
+            ...(sitzung.puffer?.fehler ? [`Quellenpuffer: ${sitzung.puffer.fehler}`] : []), ...zeilen.slice(-2)])].join(" | ").slice(0, 700)}`);
         }
       });
     });
@@ -1384,6 +1390,22 @@ class Hochrechner {
         bis: Math.min(sitzung.quelle.dauer, (bis + 1) * regeln.STUECK_S) } : {}) };
   }
 
+  /*
+   * Ein gescheiterter Lauf ist nicht das Ende der Folge (23.12.2026). Hakte die
+   * Quelle einmal, bekam jede weitere Anfrage 502, der Player gab nach sechs
+   * Versuchen auf und das KI-Bild blieb bis zum Folgenende aus. Neu angesetzt
+   * wird mit demselben Modell und derselben Karte, hoechstens dreimal ohne ein
+   * fertiges Stueck. Was sich nicht von selbst behebt, bleibt ein Fehler.
+   */
+  darfNochmal(sitzung, lauf) {
+    if (lauf.fehlerhaft || SPEICHERPLATZ_FEHLER.test(lauf.fehler) || GRAFIKSPEICHER_FEHLER.test(lauf.fehler)) return false;
+    if (this.fertigBis(sitzung) >= lauf.ab) sitzung.fehlversuche = 0;
+    if ((sitzung.fehlversuche || 0) >= 3) return false;
+    sitzung.fehlversuche = (sitzung.fehlversuche || 0) + 1;
+    this.log(`[ELFIX HOCHRECHNER] setzt neu an (${sitzung.fehlversuche}/3)`);
+    return true;
+  }
+
   async stueckSenden(sitzung, nummer, antwort) {
     const geschlossen = () => {
       if (antwort.destroyed || antwort.writableEnded) return true;
@@ -1397,7 +1419,7 @@ class Hochrechner {
     const datei = this.stueckDatei(sitzung, nummer);
     if (!fs.existsSync(datei)) {
       let lauf = sitzung.lauf;
-      if (lauf?.ende && lauf.code) {
+      if (lauf?.ende && lauf.code && !this.darfNochmal(sitzung, lauf)) {
         return this.senden(antwort, 502, { fehler: sitzung.warnung || `ffmpeg: ${lauf.fehler.split("\n").slice(-2).join(" ")}` });
       }
       const bis = this.fertigBis(sitzung);

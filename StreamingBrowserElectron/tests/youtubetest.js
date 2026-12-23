@@ -419,6 +419,32 @@ pruefe("oeffnenAdresse haengt am Weiterschauen-Aufruf",
   pruefe("andere Anbieter behalten ihre Suche", buildSearchUrl({ searchUrl: "https://filmo.to/search?q={query}" }, "a b") === "https://filmo.to/search?q=a%20b");
 }
 
+// Hey ELFIX auf YouTube (src/youtube-steuern.js): Kanal und Video waehlen.
+{
+  const y = require("../src/youtube-steuern");
+  const kanalR = (name, handle, abos) => ({ channelRenderer: { channelId: "UC123", title: { simpleText: name }, navigationEndpoint: { browseEndpoint: { canonicalBaseUrl: handle } }, videoCountText: { simpleText: abos } } });
+  const html = `<script>var ytInitialData = ${JSON.stringify({ a: [kanalR("Tom tendo", "/@74antje", "8 Abonnenten"), kanalR("Domtendo", "/@Domtendo", "1,64 Mio. Abonnenten")],
+    b: [{ videoRenderer: { videoId: "aaaaaaaaaaa", title: { runs: [{ text: "Bald" }] }, upcomingEventData: {} } }, { videoRenderer: { videoId: "bbbbbbbbbbb", title: { runs: [{ text: "Domtendo fliegt zu DSDS" }] }, ownerText: { runs: [{ text: "Domtendo" }] } } }],
+    c: { lockupViewModel: { contentId: "ccccccccccc", contentType: "LOCKUP_CONTENT_TYPE_VIDEO", metadata: { lockupMetadataViewModel: { title: { content: "Zelda Direct" } } } } } })};</script>`;
+  const daten = y.datenAus(html);
+  const kanaele = y.kanaeleAus(daten);
+  pruefe("Abonnentenzahl in allen Schreibweisen", y.abonnenten("1,64 Mio. Abonnenten") === 1640000 && y.abonnenten("856.000 Abonnenten") === 856000 && y.abonnenten("1.2M subscribers") === 1200000 && y.abonnenten("@Domtendo") === 0);
+  pruefe("'Tom Tendo' meint Domtendo, nicht den Kanal mit acht Abonnenten", y.kanalWaehlen("Tom Tendo", kanaele)?.url === "https://www.youtube.com/@Domtendo");
+  pruefe("Ein fremder Name trifft keinen Kanal", y.kanalWaehlen("Xqzwbrumpf Flotzenheim", kanaele) === null && y.bekannterKanal("Nintendo", kanaele) === null);
+  const videos = y.videosAus(daten);
+  pruefe("Angekuendigte Premieren sind kein neuestes Video", videos.map((v) => v.id).join() === "bbbbbbbbbbb,ccccccccccc");
+  pruefe("Das Video muss zum Gesagten passen", y.videoWaehlen("domtendo fliegt zu DSDS", videos)?.id === "bbbbbbbbbbb" && y.videoWaehlen("minecraft folge drei", videos) === null);
+  const smash = "they put iron man into smash ultimate";
+  pruefe("Ein langer Titel braucht mehr als ein paar gleiche Woerter", y.videoWaehlen(smash, [{ id: "x", titel: "IRON MAN IS BACK! This time in Smash Ultimate." }]) === null
+    && y.videoWaehlen(smash, [{ id: "x", titel: "IRON MAN IS BACK! This time in Smash Ultimate." }, { id: "y", titel: "They Put IRON MAN Into Smash Ultimate" }])?.id === "y");
+  pruefe("Kaputte Seiten ergeben nichts statt eines Fehlers", y.datenAus("<html>") === null && y.kanaeleAus(null).length === 0 && y.videosAus(null).length === 0);
+  const leiste = { items: [{ guideSectionRenderer: { items: [{ guideEntryRenderer: { formattedTitle: { simpleText: "Start" }, navigationEndpoint: { browseEndpoint: { browseId: "FEwhat" } } } }] } },
+    { guideSubscriptionsSectionRenderer: { items: [{ guideEntryRenderer: { formattedTitle: { simpleText: "Domtendo" }, navigationEndpoint: { browseEndpoint: { browseId: "UC1", canonicalBaseUrl: "/@Domtendo" } } } }] } }] };
+  pruefe("Abos kommen nur aus dem Abo-Teil der Leiste", JSON.stringify(y.abosAus(leiste)) === JSON.stringify([{ name: "Domtendo", url: "https://www.youtube.com/@Domtendo" }]));
+  pruefe("Nur YouTube-Kanaladressen werden geoeffnet", y.kanalUrl("//evil.example/@x") === "" && y.kanalUrl("/watch?v=x") === "" && y.kanalUrl("", "UCabc") === "https://www.youtube.com/channel/UCabc");
+  pruefe("Skripte fuer die Seite sind gueltig", [y.LAGE_SCRIPT, y.LISTE_SCRIPT, y.KANAL_SCRIPT, y.NAMEN_SCRIPT, y.playerScript({ tun: "tempo", faktor: 1.5 }), y.duckScript(true)].every((x) => { try { return Boolean(new Function(`return ${x}`)); } catch { return false; } }));
+}
+
 const gut = pruefungen.filter(Boolean).length;
 console.log(`\n${gut}/${pruefungen.length} bestanden`);
 process.exit(gut === pruefungen.length ? 0 : 1);

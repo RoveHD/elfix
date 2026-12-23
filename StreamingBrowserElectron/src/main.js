@@ -67,6 +67,7 @@ const voeQualitaet = require("./voe-qualitaet");
 const direktlinks = require("./direktlinks");
 const direktfolgen = require("./direktfolgen");
 const animeFiller = require("./anime-filler");
+const prognose = require("./prognose");
 const spoilerschutz = require("./spoilerschutz");
 const spoilerRaumStaende = new Map();
 const spoilerGesendet = new Map();
@@ -302,6 +303,7 @@ const TASTE_FILE = path.join(DATA_DIR, "taste-cache.json");
 const METADATEN_FILE = path.join(DATA_DIR, "metadaten-cache.json");
 const SKIPSEGMENTE_FILE = path.join(DATA_DIR, "skipsegmente-cache.json");
 const ANIME_FILLER_FILE = path.join(DATA_DIR, "anime-filler-cache.json");
+const PROGNOSE_FILE = path.join(DATA_DIR, "prognose-cache.json");
 const WATCHPARTY_FILE = path.join(DATA_DIR, "watchparty.json");
 // Der Spiegel des Geraeteabgleichs: was zuletzt hinausging oder hereinkam.
 // Ohne ihn faengt jeder Start von vorn an und meldet den ganzen Bestand noch
@@ -543,6 +545,10 @@ app.commandLine.appendSwitch("mse-audio-buffer-size-limit-mb", "40");
 let hintergrundStart = process.argv.includes("--hintergrund");
 let elfixBeenden = false;
 let hintergrundSymbol = null;
+// Kein Fenster zu sehen, nur der Hochrechner arbeitet. Solange das gilt, geht
+// weder ein Player noch eine Anbieterseite auf - siehe inDenHintergrund().
+let imHintergrund = hintergrundStart;
+let hintergrundRaeumt = null;
 if (app.isPackaged && !app.requestSingleInstanceLock()) {
   app.quit();
 } else {
@@ -579,17 +585,52 @@ function hintergrundSymbolEntfernen() {
 
 // Fenster zu, ELFIX bleibt: nichts darf weiterlaufen, was man hoert oder was
 // das Mikrofon offen haelt. Nur der Hochrechner arbeitet weiter.
+//
+// Anhalten genuegt dafuer nicht (23.12.2026): der Player blieb offen und in der
+// Runde, und sobald ein Freund weiterschaute, lief hier der Ton ohne Fenster
+// los. Ausserdem hielt die Pause die ganze Runde mit an. Deshalb geht alles zu
+// wie beim Weg auf die Startseite - auch der Mini-Player, der dort sonst
+// bleibt. Damit meldet sich dieses Geraet zugleich aus der Runde ab; die
+// Mitgliedschaft im Raum bleibt.
 function inDenHintergrund() {
-  pauseActivePlayback(true);
+  if (imHintergrund) return;
+  imHintergrund = true;
+  finishAutostart("fenster zu");
+  direktSpielerSchliessen("fenster zu");
+  // Erst danach stumm: das Schliessen des Players gibt der Anbieterseite
+  // dahinter ihren Ton zurueck.
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.setAudioMuted(true);
+  for (const view of providerViews.values()) {
+    if (isLiveView(view)) view.webContents.setAudioMuted(true);
+  }
   sprachchatFenster?.schliessen();
   sprachsuche?.schliessen();
-  sitzungenSchliessen();
-  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.hide();
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    if (isContentFullscreen || mainWindow.isFullScreen()) leaveContentFullscreen();
+    mainWindow.webContents.send("app:zeige-start");
+    mainWindow.hide();
+    // Das Verlassen des Vollbilds kann das Fenster kurz noch einmal zeigen.
+    imHintergrund = true;
+  }
   hintergrundSymbolZeigen();
+  // Das Aufraeumen traegt noch den letzten Stand der Anbieterseiten ein. Eine
+  // Seite, die nicht mehr antwortet, haelt das Wiederoeffnen nicht auf.
+  const raeumt = Promise.race([
+    enterHomeMode().catch((fehler) => console.warn("[ELFIX HINTERGRUND] Aufraeumen:", fehler?.message || fehler)),
+    new Promise((fertig) => { setTimeout(fertig, HINTERGRUND_FRIST_MS).unref?.(); })
+  ]).then(() => {
+    sitzungenSchliessen();
+    if (hintergrundRaeumt === raeumt) hintergrundRaeumt = null;
+  });
+  hintergrundRaeumt = raeumt;
   appProtokoll.schreiben("info", "ELFIX laeuft im Hintergrund weiter (Hochrechner)");
 }
 
+const HINTERGRUND_FRIST_MS = 3000;
+
 function fensterAusDemHintergrund() {
+  // Sonst schloesse das Aufraeumen eine Seite, die gerade erst wieder aufging.
+  if (hintergrundRaeumt) { hintergrundRaeumt.then(() => fensterAusDemHintergrund()); return; }
   hintergrundStart = false;
   if (!mainWindow || mainWindow.isDestroyed()) {
     if (app.isReady()) createMainWindow();
@@ -694,13 +735,14 @@ app.whenReady().then(async () => {
   setInterval(() => { meldeWatchpartyStand().catch(() => {}); }, WATCHPARTY_STAND_INTERVALL_MS).unref?.();
   // Die Notbremse der YouTube-Watchparty. Sie laeuft immer mit und steigt
   // sofort wieder aus, solange kein YouTube-Modus aktiv ist.
-  setInterval(() => { youtubeAbgleichen().catch(() => {}); }, YOUTUBE_ABGLEICH_TAKT_MS).unref?.();
+  setInterval(() => { youtubeAnwesenheitMelden(); youtubeAbgleichen().catch(() => {}); }, YOUTUBE_ABGLEICH_TAKT_MS).unref?.();
   // Werbefilter und Reparatur laufen nicht mehr von hier los, sondern erst,
   // wenn die Oberflaeche steht - siehe startlastPlanen().
   startlastPlanen(STARTLAST_NOTUHR_MS);
   // Abgeschlossene Serien auf neue Folgen pruefen - erst nach dem Start, damit
   // das Fenster nicht darauf wartet, danach in ruhigem Takt.
   setTimeout(() => pruefeNeueFolgen().catch(() => {}), 20000).unref?.();
+  prognoseSpaeter(30000);
   setInterval(() => pruefeNeueFolgen().catch(() => {}), NEUE_FOLGEN_INTERVALL_MS).unref?.();
 });
 
@@ -900,6 +942,11 @@ function createMainWindow() {
   });
   mainWindow.webContents.on("before-input-event", (event, input) => {
     if (tastenkuerzel(input)) event.preventDefault();
+  });
+  mainWindow.on("show", () => {
+    if (!mainWindow?.isVisible()) return;
+    imHintergrund = false;
+    mainWindow.webContents.setAudioMuted(false);
   });
   mainWindow.on("close", (ereignis) => {
     if (elfixBeenden || !hintergrundErwuenscht()) return;
@@ -3251,6 +3298,7 @@ function einstellungenAnwenden(nextSettings) {
   const alteSprachsucheSprache = sprachsucheSprache();
   const altesUpscaling = `${settings.playback?.videoUpscaling}:${settings.playback?.videoUpscalingMethod}:${settings.playback?.videoUpscalingResolution}:${settings.playback?.rtxVideoLicense}:${settings.playback?.rtxVideoQuality}`;
   const alterFillerWeg = settings.playback?.fillerUeberspringen === true;
+  const altePrognose = settings.appearance?.showPrognose !== false;
   settings = normalizeSettings({ ...nextSettings, watchparty: {
     ...nextSettings?.watchparty,
     deviceId: settings.watchparty?.deviceId,
@@ -3259,6 +3307,8 @@ function einstellungenAnwenden(nextSettings) {
   const neueRaeume = Array.isArray(settings.watchparty?.rooms) ? settings.watchparty.rooms : [];
   if (watchpartyRaeumeLokalSetzen(alteRaeume, neueRaeume)) saveWatchpartyLocal();
   saveSettings();
+  if (altePrognose !== (settings.appearance?.showPrognose !== false)
+    || alterFillerWeg !== (settings.playback?.fillerUeberspringen === true)) prognoseSpaeter(500);
   // AnimeJaNai im eigenen Player braucht den Hochrechner - an- oder abschalten.
   const upscalingGeaendert = altesUpscaling !== `${settings.playback?.videoUpscaling}:${settings.playback?.videoUpscalingMethod}:${settings.playback?.videoUpscalingResolution}:${settings.playback?.rtxVideoLicense}:${settings.playback?.rtxVideoQuality}`;
   if (upscalingGeaendert) {
@@ -3872,6 +3922,9 @@ ipcMain.handle("data:confirm-reset", async () => {
 });
 
 async function navigateProvider(provider, url, optionen = {}) {
+  // Ohne Fenster geht nichts auf - eine Seite, die von selbst losspielt, waere
+  // nur zu hoeren.
+  if (imHintergrund) return;
   url = watchpartyAdresseFuerProvider(provider, url);
   // /filme/film-N leitet die neue Plattform ins Leere (404); derselbe Film
   // steht dort unter staffel-0/episode-N. Gilt fuer alles, was eine alte
@@ -4198,7 +4251,7 @@ function getProviderView(provider) {
       // ist. Frueher ging der Befehl ohne Adresse hinaus und der Empfaenger
       // musste den Raumzustand befragen; hinkte der einer Folge hinterher,
       // verwarf er jede Pause als "andere Folge".
-      if (key) watchparty.steuernMitAdresse(key, live.aktion, live.position, adresse, watchpartyRaumForUrl(adresse));
+      if (key && !imHintergrund) watchparty.steuernMitAdresse(key, live.aktion, live.position, adresse, watchpartyRaumForUrl(adresse));
       return;
     }
     // "Danach aufhoeren" an- und abgeschaltet. Gemerkt wird die Adresse der
@@ -6788,6 +6841,85 @@ async function serienlaengenNachtragen() {
 }
 
 /*
+ * "Noch 98 Folgen · durch ~4. März" auf den Weiterschauen-Karten.
+ *
+ * Gerechnet wird in src/prognose.js. Hier steht nur, fuer wen: laufende Serien
+ * mit bekanntem Umfang und eigenem Tempo. Die Staffelseiten kommen hoechstens
+ * einmal in der Woche und fuer wenige Serien je Lauf. Das Ergebnis gehoert
+ * nicht in den Eintrag - es wuerde sonst mit jedem Geraeteabgleich mitreisen.
+ */
+const PROGNOSE_PRO_LAUF = 3;
+let prognoseLager = null;
+let prognoseUhr = null;
+let prognoseLaeuft = false;
+let prognoseStand = {};
+
+function prognoseLagerHolen() {
+  if (!prognoseLager) prognoseLager = prognose.erstellen({
+    holen: (url) => fetchProviderHtml(url),
+    staffelUrl: (favorite, staffel) => {
+      const folge = fortschritt.replaceEpisodeUrl(favorite.url, staffel, 1);
+      return folge ? seasonPageUrl(folge) : "";
+    },
+    anreichern: (stand, kontext) => animeFillerClientHolen().anreichern(stand, kontext),
+    laden: () => JSON.parse(fs.readFileSync(PROGNOSE_FILE, "utf8")),
+    speichern: (daten) => {
+      ensureDataDir();
+      ablage.sicherSchreiben(PROGNOSE_FILE, JSON.stringify(daten));
+    }
+  });
+  return prognoseLager;
+}
+
+function prognoseSpaeter(verzoegerung = 15000) {
+  if (prognoseUhr) return;
+  prognoseUhr = setTimeout(() => {
+    prognoseUhr = null;
+    prognosenRechnen().catch((fehler) => console.log(`[ELFIX] Prognose: ${fehler?.message || fehler}`));
+  }, verzoegerung);
+  prognoseUhr.unref?.();
+}
+
+async function prognosenRechnen() {
+  // Ausgeschaltet wird auch nichts beim Anbieter geholt.
+  if (prognoseLaeuft || settings.appearance?.showPrognose === false) return;
+  prognoseLaeuft = true;
+  try {
+    const lager = prognoseLagerHolen();
+    const sitzungen = loadSitzungen();
+    const raeume = watchparty.status().rooms || [];
+    const neu = {};
+    let geholt = 0;
+    for (const favorite of favorites.slice()) {
+      if ((favorite.type || inferMediaType(favorite.url)) !== "serie" || favorite.completed
+        || favorite.hideFromContinueWatching || favorite.watchpartyArchived
+        || !(Number(favorite.season) > 0) || !sanitizePositiveNumber(favorite.finalSeason)) continue;
+      if (!prognose.tempo(sitzungen, favorite.id)) continue;
+      const schluessel = serienKennungAusUrl(favorite.url);
+      if (!schluessel) continue;
+      if (geholt < PROGNOSE_PRO_LAUF && await lager.nachladen(schluessel, favorite)) geholt++;
+      const folgen = lager.folgen(schluessel, favorite);
+      if (!folgen) continue;
+      const ohneFiller = favorite.watchpartyRoom
+        ? raeume.find((raum) => raum.room === favorite.watchpartyRoom)?.fillerUeberspringen === true
+        : settings.playback?.fillerUeberspringen === true;
+      const auskunft = prognose.berechnen({ favorit: favorite, folgen, sitzungen, ohneFiller });
+      if (auskunft) neu[favorite.id] = { ...auskunft, runde: Boolean(favorite.watchpartyRoom) };
+    }
+    // Das Datum rueckt mit jeder Minute; gemeldet wird nur ein neuer Tag.
+    const bild = (stand) => JSON.stringify(Object.entries(stand)
+      .map(([id, p]) => [id, p.rest, p.jeWoche, p.durchAm.slice(0, 10)]));
+    const anders = bild(neu) !== bild(prognoseStand);
+    prognoseStand = neu;
+    if (anders && mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("prognose:stand", neu);
+  } finally {
+    prognoseLaeuft = false;
+  }
+}
+
+ipcMain.handle("prognose:lesen", () => prognoseStand);
+
+/*
  * Umbenannte AniWorld-Serien nachziehen (src/serienumzug.js).
  *
  * Geprueft werden nur Eintraege ohne funktionierendes Bild - genau daran fiel
@@ -8609,7 +8741,10 @@ async function befehlGenauErkennen(ereignis) {
     // Die eigenen Titel als Hinweis (angefangene zuerst): gemessen 41 -> 67
     // von 116 Titeln woertlich richtig (15.12.2026), ohne Zeitverlust.
     const { befehlKontext, hinweisEcho } = require("./weckwort-pruefung");
-    const bibliothek = bibliothekTitel();
+    // Auf YouTube zuerst die Kanalnamen: "Domtendo" kam als "Don Tendo" und
+    // "Tom Tendo" an (22.12.2026).
+    await ytNamenAuffrischen();
+    const bibliothek = ytSeite() ? [...ytHinweise(), ...bibliothekTitel()] : [...bibliothekTitel().slice(0, 21), ...ytHinweise(), ...bibliothekTitel().slice(21)];
     const hoeren = (titel, kontext = befehlKontext(titel, ereignis.mitWeckwort === true)) => kiAsrHolen().transkribieren(Buffer.from(ereignis.audio, "base64"),
       { frist: 3000, kontext });
     let { text, ms } = await hoeren(bibliothek);
@@ -8671,7 +8806,7 @@ function sprachassistentHolen() {
       suchenZeigen: (text) => sprachsucheAnOberflaeche({ typ: "anfrage", text }),
       auswahlZeigen: (daten) => sprachsucheAnOberflaeche({ typ: "auswahl", frage: daten.frage, kandidaten: daten.kandidaten }),
       antworten: assistentAntworten,
-      nachfragen: () => { sprachsucheHolen().starten("einmal", { nachfrage: true }).catch(() => {}); },
+      nachfragen: () => { if (assistentChatLaeuft === 0) sprachsucheHolen().starten("einmal", { nachfrage: true }).catch(() => {}); },
       kiAktiv: kiBereit,
       llm: (nachrichten, schema) => kiLaufzeitHolen().fragen(nachrichten, { schema, frist: 20000 }),
       // Der erste Satz nach dem Start kann laenger brauchen (Modell laden);
@@ -8692,6 +8827,9 @@ function sprachassistentHolen() {
       aktion: assistentAktion,
       watchparty: assistentWatchparty,
       youtubeVideo: assistentYoutubeVideo,
+      youtubeKanal: assistentYoutubeKanal,
+      youtubeAktion: assistentYoutubeAktion,
+      youtubeStand: assistentYoutubeStand,
       titelInfo: assistentTitelInfo,
       anbieterOeffnen: async ({ id, startseite, suche }) => {
         const provider = enabledProviders().find((item) => item.id === id);
@@ -8758,12 +8896,15 @@ function assistentDuckSetzen(an) {
   }
   if (assistentDuck === ziel) return;
   assistentDuck = ziel;
+  if (!spielerLauf && ytVideoOffen()) ytJs(ytSteuern.duckScript(ziel), ytVideoOffen(), 1000);
   if (spielerView && !spielerView.webContents.isDestroyed()) {
     spielerView.webContents.send("spieler:voice-duck", sprachchatDuckAktiv || assistentDuck);
   }
 }
 
 let assistentSprichtGerade = false;
+// Wer im Chat tippt, liest die Antwort: nichts vorlesen, kein Mikrofon auf.
+let assistentChatLaeuft = 0;
 function assistentAntworten(text, info = {}) {
   console.log(`[ELFIX SPRACHE] ${info.schluessel || info.art || ""}: ${text}`);
   sprachsucheAnOberflaeche({ typ: "antwort", text, art: info.art || "info" });
@@ -8773,7 +8914,7 @@ function assistentAntworten(text, info = {}) {
   // hoert, und nur so weiss sie, dass sie sich selbst nicht zuhoeren darf.
   // "Suche One Piece …" ist ein Zwischenstand - vorgelesen wuerde er gleich
   // von der eigentlichen Antwort abgeschnitten.
-  if (info.art === "laeuft") return;
+  if (info.art === "laeuft" || assistentChatLaeuft > 0) return;
   if (assistent.sprachausgabe !== false && sprachsuche?.fenster && !sprachsuche.fenster.isDestroyed()) {
     assistentSprichtGerade = true;
     const sprache = info.sprache || sprachsucheSprache();
@@ -8815,7 +8956,11 @@ async function assistentSpielerJs(ausdruck) {
 }
 
 async function assistentSpielerLage() {
-  if (!spielerLauf) return null;
+  if (!spielerLauf) {
+    const seite = ytVideoOffen();
+    const lage = seite ? await ytJs(ytSteuern.LAGE_SCRIPT, seite, 2000) : null;
+    return seite ? { ...(lage || { dauer: 0 }), youtube: true, stumm: seite.isAudioMuted() || lage?.stumm === true } : null;
+  }
   const lage = await assistentSpielerJs("window.elfixAssistent ? window.elfixAssistent.lage() : null");
   const kennung = episodeIdentity(spielerLauf.url);
   return {
@@ -8828,6 +8973,7 @@ async function assistentSpielerLage() {
 }
 
 async function assistentSpielerTun(auftrag) {
+  if (!spielerLauf && ytVideoOffen()) return (await ytJs(ytSteuern.playerScript(auftrag))) || { ok: false };
   const ergebnis = await assistentSpielerJs(`window.elfixAssistent ? window.elfixAssistent.tun(${JSON.stringify(auftrag || {})}) : null`);
   return ergebnis || { ok: false, grund: "nur-spieler" };
 }
@@ -9132,10 +9278,15 @@ ipcMain.handle("assistent:testen", async (_event, satz) => {
   return sprachassistentHolen().planen(text).catch((fehler) => ({ ok: false, fehler: String(fehler?.message || fehler) }));
 });
 // Ein getippter Satz wird ausgefuehrt wie ein gesprochener.
-ipcMain.handle("assistent:sagen", async (_event, satz) => {
-  const text = String(satz || "").trim().slice(0, 200);
+ipcMain.handle("assistent:sagen", async (_event, satz, chat) => {
+  // Aus Gewohnheit steht oft "Hey ELFIX" davor. Genau das und nichts, was nur
+  // so klingt - getippt ist "Elfen Lied" ein Titel.
+  const roh = String(satz || "").trim().slice(0, 200);
+  const text = roh.replace(/^(?:(?:hey|hi|hallo|ok(?:ay)?)[\s,]+)?elfix(?![\wäöüß])[\s,.!:?]*/i, "") || roh;
   if (!text) return { ok: false };
-  const ergebnis = await sprachassistentHolen().verarbeiten({ text, roh: text, quelle: "tastatur" }).catch(() => null);
+  if (chat === true) assistentChatLaeuft += 1;
+  const ergebnis = await sprachassistentHolen().verarbeiten({ text, roh: text, quelle: "tastatur" }).catch(() => null)
+    .finally(() => { if (chat === true) assistentChatLaeuft -= 1; });
   return { ok: Boolean(ergebnis), weg: ergebnis?.weg || "", ms: ergebnis?.ms || 0 };
 });
 ipcMain.handle("assistent:asr-stand", () => ({ ...kiAsrHolen().zustand(asrModellWunsch()), aktiv: asrModellAktiv().name }));
@@ -9181,6 +9332,8 @@ ipcMain.handle("assistent:mikrofone", () => (sprachsuche ? sprachsuche.mikrofone
 ipcMain.handle("assistent:vergessen", () => {
   sprachassistent?.vergessen();
   assistentGedaechtnisSchreiben({ vorlieben: [] });
+  ytKanaele = [];
+  try { fs.rmSync(YOUTUBE_KANAELE_DATEI, { force: true }); } catch { /* beim naechsten Mal */ }
   return true;
 });
 ipcMain.handle("assistent:gedaechtnis", () => ({
@@ -9219,7 +9372,8 @@ function sprachassistentWiedergabe() {
     const url = activeView.webContents.getURL();
     // Auch ein YouTube-Video ist eine Wiedergabe: "Stopp" auf einer
     // Videoseite ergab vorher "Gerade laeuft nichts" (15.12.2026).
-    if (istAbspielseite(url) || isKnownVideoHosterUrl(url) || (youtube.istYoutubeUrl(url) && youtube.videoKennung(url))) return { art: "seite", url };
+    if (youtube.istYoutubeUrl(url) && youtube.videoKennung(url)) return { art: "seite", url, youtube: true };
+    if (istAbspielseite(url) || isKnownVideoHosterUrl(url)) return { art: "seite", url };
   }
   return { art: "" };
 }
@@ -9306,53 +9460,225 @@ async function assistentWatchparty({ aktion, raum = "", titel = "" } = {}) {
   return { ok: false };
 }
 
-// YouTube: ein Video der offenen Liste (Suche, Startseite, Kanal) oeffnen -
-// die Adresse aus der Seite lesen und dorthin navigieren, wie ein Klick.
-async function assistentYoutubeVideo({ nummer, titel = "" } = {}) {
-  const provider = activeProvider();
-  if (spielerLauf || !isLiveView(activeView) || !provider) return { ok: false, grund: "keine-seite" };
-  const url = activeView.webContents.getURL();
-  if (!youtube.istYoutubeUrl(url)) return { ok: false, grund: "keine-seite" };
-  let lesefehler = "";
-  const lesen = () => activeView.webContents.executeJavaScript(`(() => {
-    const links = [...document.querySelectorAll("ytd-video-renderer a#video-title, ytd-rich-item-renderer a#video-title-link, ytd-rich-grid-media a#video-title-link, ytd-compact-video-renderer a#video-title, ytd-grid-video-renderer a#video-title, yt-lockup-view-model a[href*='watch?v=']")]
-      .filter((a) => a.href && /[?&]v=/.test(a.href) && a.offsetParent !== null);
-    // Vorschaubild und Titel verweisen auf dasselbe Video: es zaehlt einmal,
-    // mit dem laengeren Text (am Bild steht nur die Dauer oder "Mix").
-    // Endlos-Mixe sind keine Videos der Liste.
-    const je = new Map();
-    for (const a of links) {
-      const p = new URL(a.href).searchParams;
-      const mix = p.has("start_radio") || /^RD/.test(p.get("list") || "");
-      // An einem gewoehnlichen Video steht die Mix-Kennung manchmal auch.
-      if (mix && a.closest("yt-lockup-view-model")) continue;
-      const titel = (a.getAttribute("title") || a.textContent || "").trim().replace(/\\s+/g, " ");
-      const alt = je.get(p.get("v"));
-      if (!alt) je.set(p.get("v"), { titel, href: "https://www.youtube.com/watch?v=" + encodeURIComponent(p.get("v")) });
-      else if (titel.length > alt.titel.length) alt.titel = titel;
-    }
-    return [...je.values()].filter((v) => v.titel).slice(0, 30);
-  })()`, true).catch((fehler) => { lesefehler = String(fehler?.message || fehler); return []; });
-  // Direkt nach der Suche ist die Liste oft noch nicht da: bis 8 s warten,
-  // solange die Seite selbst noch laedt, bis 16 s.
-  let liste = [];
+// --- Hey ELFIX: YouTube (src/youtube-steuern.js rechnet, hier laeuft es) -------
+const ytSteuern = require("./youtube-steuern");
+const YOUTUBE_KANAELE_DATEI = path.join(DATA_DIR, "youtube-kanaele.json");
+let ytKanaele = null;      // [{ name, url, abo }] - nur auf diesem Rechner
+let ytSichtbar = { zeit: 0, namen: [] };
+
+/** Die sichtbare YouTube-Seite oder null. */
+function ytSeite() {
+  if (spielerLauf || !isLiveView(activeView) || overlayReasons.size > 0) return null;
+  return youtube.istYoutubeUrl(activeView.webContents.getURL()) ? activeView.webContents : null;
+}
+const ytVideoOffen = () => { const seite = ytSeite(); return seite && youtube.videoKennung(seite.getURL()) ? seite : null; };
+
+async function ytJs(ausdruck, seite = ytSeite(), frist = 8000) {
+  if (!seite || seite.isDestroyed()) return null;
+  return Promise.race([seite.executeJavaScript(ausdruck, true).catch(() => null), new Promise((fertig) => setTimeout(() => fertig(null), frist))]);
+}
+
+function ytKanaeleLesen() {
+  if (ytKanaele) return ytKanaele;
+  try { ytKanaele = JSON.parse(fs.readFileSync(YOUTUBE_KANAELE_DATEI, "utf8")).filter((k) => k?.name && youtube.istYoutubeUrl(k.url)); } catch { ytKanaele = []; }
+  return ytKanaele;
+}
+
+/** Kanaele merken, zuletzt benutzte vorn - nur mit eingeschaltetem Gedaechtnis. */
+function ytKanaeleMerken(neue, { abo = false } = {}) {
+  const alt = ytKanaeleLesen();
+  const je = new Map((abo ? [...alt, ...neue] : [...neue, ...alt]).map((k) => [k.url, { name: String(k.name).slice(0, 80), url: k.url }]));
+  const liste = [...je.values()].slice(0, 300);
+  if (JSON.stringify(liste) === JSON.stringify(alt)) return;
+  ytKanaele = liste;
+  if (settings.assistent?.gedaechtnis === false) return;
+  try { ablage.sicherSchreiben(YOUTUBE_KANAELE_DATEI, JSON.stringify(liste)); } catch (fehler) { console.log(`[ELFIX SPRACHE] Kanalliste nicht gespeichert: ${fehler?.message || fehler}`); }
+}
+
+/** Abos und Kanalnamen der offenen Seite - fuer Erkennung und Zuordnung. */
+async function ytNamenAuffrischen() {
+  if (!ytSeite() || Date.now() - ytSichtbar.zeit < 1500) return;
+  const daten = await ytJs(ytSteuern.NAMEN_SCRIPT, ytSeite(), 400);
+  if (!daten) return;
+  ytSichtbar = { zeit: Date.now(), namen: daten.namen || [] };
+  const abos = daten.leiste ? ytSteuern.abosAus(daten.leiste) : [];
+  if (abos.length) ytKanaeleMerken(abos, { abo: true });
+}
+
+/** Kanalnamen als Hinweis fuer die Erkennung - nur, wenn YouTube offen ist. */
+function ytHinweise() {
+  if (!ytSeite()) return ytKanaeleLesen().slice(0, 4).map((k) => k.name);
+  return [...new Set([...ytSichtbar.namen.slice(0, 8), ...ytKanaeleLesen().slice(0, 20).map((k) => k.name)])].slice(0, 18);
+}
+
+const ytAnbieter = () => enabledProviders().find((item) => youtube.istYoutubeUrl(item.startUrl));
+
+/** Eine YouTube-Adresse oeffnen und nachsehen, ob sie wirklich offen ist. */
+async function ytOeffnen(url, titel = "") {
+  const provider = ytAnbieter();
+  if (!provider || !youtube.istYoutubeUrl(url)) return false;
+  const seite = ytSeite();
+  if (seite) {
+    await ytJs(ytSteuern.duckScript(false), seite, 1000);
+    await navigateProvider(provider, url);
+  } else {
+    sprachsucheAnOberflaeche({ typ: "oeffnen", ziel: { art: "treffer", providerId: provider.id, url, titel } });
+  }
+  const form = (adresse) => {
+    const u = new URL(adresse);
+    return u.searchParams.get("v") || u.searchParams.get("search_query") || decodeURIComponent(u.pathname).toLowerCase().replace(/\/$/, "").replace(/^\/@/, "/"); // YouTube zeigt /@Name als /Name
+  };
+  for (let i = 0; i < 40; i += 1) {
+    const jetzt = ytSeite()?.getURL();
+    if (jetzt && form(jetzt) === form(url)) return true;
+    await new Promise((fertig) => setTimeout(fertig, 250));
+  }
+  console.log(`[ELFIX SPRACHE] YouTube nicht am Ziel: ${ytSeite()?.getURL() || "keine Seite"} statt ${url}`);
+  return false;
+}
+
+/** Eine YouTube-Seite im Hintergrund lesen (dieselbe Sitzung wie die Ansicht). */
+async function ytLesen(url) {
+  try {
+    const antwort = await browserSession.fetch(url, { credentials: "include", signal: AbortSignal.timeout(7000) });
+    const daten = antwort.ok && youtube.istYoutubeUrl(antwort.url || url) ? ytSteuern.datenAus(await antwort.text()) : null;
+    if (!daten) console.log(`[ELFIX SPRACHE] YouTube im Hintergrund ohne Daten: ${antwort.status} ${String(antwort.url || "").slice(0, 80)}`);
+    return daten;
+  } catch (fehler) {
+    console.log(`[ELFIX SPRACHE] YouTube im Hintergrund: ${fehler?.message || fehler}`);
+    return null;
+  }
+}
+
+/** Die Videos der offenen Liste; direkt nach einer Suche laedt sie oft noch. */
+async function ytListe(genug = 1) {
+  let liste = { alle: [], sichtbar: [] };
   for (let i = 0; i < 32; i += 1) {
-    liste = isLiveView(activeView) ? await lesen() : [];
-    if (i >= 16 && !(isLiveView(activeView) && activeView.webContents.isLoading())) break;
-    if (Array.isArray(liste) && liste.length >= (titel ? 5 : Number(nummer) || 1)) break;
+    liste = (await ytJs(ytSteuern.LISTE_SCRIPT)) || liste;
+    if (liste.sichtbar.length >= genug || (i >= 16 && !ytSeite()?.isLoading())) break;
     await new Promise((fertig) => setTimeout(fertig, 500));
   }
-  if (!Array.isArray(liste) || liste.length < (titel ? 1 : Number(nummer) || 1)) {
-    const stand = isLiveView(activeView) ? await activeView.webContents.executeJavaScript(`({ pfad: location.pathname, bereit: document.readyState, videos: document.querySelectorAll("a[href*='watch?v=']").length, sichtbar: innerWidth + "x" + innerHeight })`, true).catch(() => null) : null;
-    console.log(`[ELFIX SPRACHE] YouTube ohne Videoliste (${liste?.length || 0}): ${JSON.stringify(stand)} ${lesefehler}`);
-    return { ok: false, grund: "kein-video" };
+  return liste;
+}
+
+const ytVideoUrl = (id) => `${ytSteuern.BASIS}/watch?v=${encodeURIComponent(id)}`;
+
+async function assistentYoutubeVideo({ nummer, titel = "", kanalErlaubt = true } = {}) {
+  if (!titel) {
+    if (!ytSeite()) return { ok: false, grund: "keine-seite" };
+    const { sichtbar } = await ytListe(Number(nummer) || 1);
+    const video = sichtbar[(Number(nummer) || 1) - 1];
+    if (!video) return { ok: false, grund: "kein-video" };
+    return (await ytOeffnen(ytVideoUrl(video.id), video.titel)) ? { ok: true, titel: video.titel } : { ok: false, grund: "laedt-nicht" };
   }
-  const befehle = require("../shared/sprachbefehle");
-  const video = titel ? [...liste].sort((a, b) => befehle.titelPunkte(titel, b.titel) - befehle.titelPunkte(titel, a.titel))[0] : liste[(Number(nummer) || 1) - 1];
-  if (!video || (titel && befehle.titelPunkte(titel, video.titel) < 0.4)) return { ok: false, grund: "kein-video" };
-  if (!youtube.istYoutubeUrl(video.href)) return { ok: false, grund: "kein-video" };
-  await navigateProvider(provider, video.href);
-  return { ok: true, titel: video.titel };
+  const kurz = titel.trim().split(/\s+/).length <= 3;
+  if (kanalErlaubt && kurz) {
+    const da = await ytJs(ytSteuern.KANAL_SCRIPT);
+    const bekannt = ytSteuern.bekannterKanal(titel, [...(da?.name && da.art !== "video" ? [{ name: da.name, url: ytSteuern.kanalUrl(da.pfad, da.id) }] : []), ...ytKanaeleLesen()]);
+    if (bekannt?.url) return ytKanalOeffnen(bekannt);
+  }
+  // Steht das Video schon auf der Seite, ist es das.
+  const hier = ytSeite() ? (await ytJs(ytSteuern.LISTE_SCRIPT))?.alle || [] : [];
+  // Kanaele fehlen in der gemischten Suche manchmal - dafuer die eigene.
+  const [daten, kanalDaten] = await Promise.all([ytLesen(ytSteuern.sucheUrl(titel)), kanalErlaubt && kurz ? ytLesen(ytSteuern.sucheUrl(titel, true)) : null]);
+  const kanal = kanalDaten ? ytSteuern.kanalWaehlen(titel, ytSteuern.kanaeleAus(kanalDaten)) : null;
+  console.log(`[ELFIX SPRACHE] YouTube-Suche "${titel}": ${hier.length} auf der Seite, ${ytSteuern.videosAus(daten).length} gefunden${kanal ? `, Kanal ${kanal.name}` : ""}`);
+  if (kanal && kanal.klang >= 0.85) return ytKanalOeffnen(kanal);
+  const video = ytSteuern.videoWaehlen(titel, hier, 0.8) || ytSteuern.videoWaehlen(titel, ytSteuern.videosAus(daten), 0.6) || ytSteuern.videoWaehlen(titel, hier, 0.6);
+  if (video) return (await ytOeffnen(ytVideoUrl(video.id), video.titel)) ? { ok: true, titel: video.titel } : { ok: false, grund: "laedt-nicht" };
+  // Nichts passt sicher: die Suche zeigen, nicht irgendein Video starten. Was
+  // dort steht, zaehlt aber noch - im Hintergrund kam die Liste manchmal leer.
+  if (!(await ytOeffnen(ytSteuern.sucheUrl(titel)))) return { ok: false, grund: "laedt-nicht" };
+  const dort = ytSteuern.videoWaehlen(titel, (await ytListe(5)).alle, 0.6);
+  if (dort && await ytOeffnen(ytVideoUrl(dort.id), dort.titel)) return { ok: true, titel: dort.titel };
+  return { ok: false, grund: "suche" };
+}
+
+const YT_REITER = { videos: "/videos", shorts: "/shorts", live: "/streams", playlists: "/playlists" };
+async function ytKanalOeffnen(kanal, bereich = "") {
+  if (!(await ytOeffnen(`${kanal.url}${YT_REITER[bereich] || ""}`, kanal.name))) return { ok: false, grund: "laedt-nicht" };
+  ytKanaeleMerken([{ name: kanal.name, url: kanal.url }]);
+  return { ok: true, kanal: kanal.name, name: kanal.name };
+}
+
+async function assistentYoutubeKanal({ name = "", neuestes = false, bereich = "" } = {}) {
+  const da = await ytJs(ytSteuern.KANAL_SCRIPT);
+  const hier = da ? { name: da.name || "", url: ytSteuern.kanalUrl(da.pfad, da.id) } : null;
+  let kanal = null;
+  // "Oeffne den Kanal" auf einer Suche ohne Kanaltreffer: der gesuchte Kanal.
+  // Klingt keiner so, der Kanal, von dem die meisten der ersten Videos sind.
+  if (!name && !hier?.url) {
+    let gesucht = "";
+    try { gesucht = new URL(ytSeite()?.getURL() || "").searchParams.get("search_query") || ""; } catch { gesucht = ""; }
+    if (gesucht) {
+      const [kanalDaten, daten] = await Promise.all([ytLesen(ytSteuern.sucheUrl(gesucht, true)), ytLesen(ytSteuern.sucheUrl(gesucht))]);
+      const klingt = ytSteuern.kanalWaehlen(gesucht, ytSteuern.kanaeleAus(kanalDaten));
+      name = klingt?.klang >= 0.85 ? klingt.name : ytSteuern.haeufigsterKanal(ytSteuern.videosAus(daten));
+    }
+  }
+  if (!name) kanal = hier?.url ? hier : null;
+  else {
+    kanal = ytSteuern.bekannterKanal(name, [...(hier?.url && hier.name ? [hier] : []), ...ytKanaeleLesen()]);
+    if (!kanal) kanal = ytSteuern.kanalWaehlen(name, ytSteuern.kanaeleAus(await ytLesen(ytSteuern.sucheUrl(name, true))));
+  }
+  if (!kanal) {
+    if (!name) return { ok: false, grund: "kein-kanal" };
+    return { ok: false, grund: (await ytOeffnen(ytSteuern.sucheUrl(name))) ? "suche" : "laedt-nicht" };
+  }
+  console.log(`[ELFIX SPRACHE] YouTube-Kanal "${name}" -> ${kanal.name} (${kanal.url})`);
+  if (!neuestes) return ytKanalOeffnen(kanal, bereich);
+  const video = ytSteuern.videosAus(await ytLesen(`${kanal.url}/videos`))[0];
+  if (!video) return { ok: false, grund: "kein-video" };
+  if (!(await ytOeffnen(ytVideoUrl(video.id), video.titel))) return { ok: false, grund: "laedt-nicht" };
+  ytKanaeleMerken([{ name: kanal.name, url: kanal.url }]);
+  return { ok: true, name: kanal.name, titel: video.titel };
+}
+
+async function assistentYoutubeAktion(aktion) {
+  const pfad = ytSteuern.SEITEN[aktion];
+  // Shorts leitet auf das erste Short um - dort zaehlt der Anfang der Adresse.
+  if (aktion === "shorts") {
+    const seite = ytSeite();
+    if (!seite) return { ok: await ytOeffnen(`${ytSteuern.BASIS}/shorts`) };
+    await navigateProvider(ytAnbieter(), `${ytSteuern.BASIS}/shorts`);
+    for (let i = 0; i < 32 && !/\/shorts/.test(ytSeite()?.getURL() || ""); i += 1) await new Promise((fertig) => setTimeout(fertig, 250));
+    return { ok: /\/shorts/.test(ytSeite()?.getURL() || "") };
+  }
+  if (pfad) {
+    // Ohne Anmeldung leitet YouTube manche Listen um; dann stimmt "Deine Abos" nicht.
+    return { ok: await ytOeffnen(`${ytSteuern.BASIS}${pfad}`) };
+  }
+  const seite = ytSeite();
+  if (!seite) return { ok: false, grund: "keine-seite" };
+  const vorher = seite.getURL();
+  const gewechselt = async () => {
+    for (let i = 0; i < 32; i += 1) {
+      if (ytSeite() && ytSeite().getURL() !== vorher) return true;
+      await new Promise((fertig) => setTimeout(fertig, 250));
+    }
+    return false;
+  };
+  if (aktion === "naechstes_video") {
+    if (!ytVideoOffen()) return { ok: false, grund: "kein-video" };
+    await ytJs(ytSteuern.duckScript(false), seite, 1000);
+    const antwort = await ytJs(ytSteuern.playerScript({ tun: "naechstes" }));
+    return { ok: antwort?.ok === true && await gewechselt() };
+  }
+  if (aktion === "zurueck") {
+    if (!seite.navigationHistory.canGoBack()) return { ok: false };
+    seite.navigationHistory.goBack();
+    return { ok: await gewechselt() };
+  }
+  if (aktion === "runter" || aktion === "hoch") {
+    const ok = await ytJs(`(() => { ${aktion === "runter" ? "window.scrollBy({ top: innerHeight * 0.8, behavior: 'smooth' })" : "window.scrollTo({ top: 0, behavior: 'smooth' })"}; return true; })()`);
+    return { ok: ok === true };
+  }
+  return { ok: false };
+}
+
+function assistentYoutubeStand() {
+  const seite = ytSeite();
+  return { offen: Boolean(seite), video: Boolean(ytVideoOffen()), kanaele: ytKanaeleLesen() };
 }
 
 // Welche Anbieterseite gerade offen ist (fuer "Video ..." ohne Anbieternamen).
@@ -9424,6 +9750,18 @@ async function sprachassistentSteuern(befehl, optionen = {}) {
     scheduleProviderAutoplay(provider, activeView, { fullscreen: false, expectUrl: optionen.url, durationMs: 45000 });
     return { ok: true };
   }
+  // YouTube merkt sich Lautstaerke und Ton selbst - deshalb ueber seinen Player.
+  const ytVideo = spielerLauf ? null : ytVideoOffen();
+  if (ytVideo && ["lauter", "leiser"].includes(befehl)) return (await ytJs(ytSteuern.playerScript({ tun: befehl }))) || { ok: false };
+  if (ytVideo && befehl === "stumm") {
+    const lage = await ytJs(ytSteuern.LAGE_SCRIPT, ytVideo, 2000);
+    const war = ytVideo.isAudioMuted() || lage?.stumm === true;
+    ytVideo.setAudioMuted(!war);
+    if (war) await ytJs(ytSteuern.playerScript({ tun: "ton", an: true }), ytVideo);
+    await fernStandMelden().catch(() => {});
+    return { ok: true };
+  }
+  if (ytVideo && ["naechste", "vorherige"].includes(befehl)) return assistentYoutubeAktion(befehl === "naechste" ? "naechstes_video" : "zurueck");
   if (befehl === "naechste" || befehl === "vorherige") {
     await fernBefehl(befehl);
     return { ok: true };
@@ -9663,7 +10001,7 @@ function spielerHochrechnerZuLangsam(wahl = spielerHochrechnerWahl()) {
 }
 /*
  * Liegen ffmpeg und die Modelle des Verfahrens schon auf der Platte? Seit
- * "Automatisch" AnimeJaNai/Real-ESRGAN waehlt (10.12.2026), gilt das fuer
+ * "Automatisch" ueber den Hochrechner geht (10.12.2026), gilt das fuer
  * jeden mit Upscaling ab Werk - ohne diese Pruefung luede jeder neue Nutzer
  * (und jede Testinstanz) beim App-Start ~400 MB.
  */
@@ -11867,6 +12205,11 @@ async function fernOeffnen(key) {
   const favorite = favorites.find((eintrag) => eintrag.id === String(key || ""));
   if (!favorite) return;
   console.log(`[ELFIX FERN] ${favorite.title} vom Handy geoeffnet`);
+  // Ausdruecklich gewuenscht: dann kommt auch das Fenster zurueck.
+  if (imHintergrund) {
+    await hintergrundRaeumt;
+    fensterAusDemHintergrund();
+  }
   await favoritOeffnen(favorite.id, { autoplay: true, fullscreen: false });
   await fernStandMelden();
 }
@@ -13361,7 +13704,18 @@ function spielerUpscalingAnimation() {
 }
 function spielerUpscalingMethodeBestimmen(methode) {
   if (methode !== "auto") return ["animejanai", "realesrgan", "rtx", "anime4k"].includes(methode) ? methode : "fsr1";
-  return spielerUpscalingAnimation() ? "animejanai" : "realesrgan";
+  return spielerUpscalingAnimation() && realesrganFuerAnimeZuSchwach() ? "animejanai" : "realesrgan";
+}
+/*
+ * "Automatisch" rechnet seit 22.12.2026 alles mit Real-ESRGAN (Anime mit dem
+ * Anime-Modell, sonst mit dem allgemeinen). AnimeJaNai springt nur bei Anime
+ * ein, und nur wenn es nachweislich nicht anders geht: Real-ESRGAN gemessen zu
+ * langsam oder nicht bereitzustellen, AnimeJaNai aber da. Noch nichts gemessen
+ * heisst Real-ESRGAN - die Pruefung vor dem Start faengt den Rest ab.
+ */
+function realesrganFuerAnimeZuSchwach() {
+  if (!hochrechner?.aji) return false;
+  return hochrechner.esrgan ? !hochrechner.esrganModellWaehlen("anime") : Boolean(hochrechner.esrganGrund);
 }
 
 function spielerUpscalingVerfahren() {
@@ -14077,7 +14431,7 @@ async function naechsteFolgeErmitteln(provider, url, fillerWeg, gueltig) {
  */
 async function direktSpielerOeffnen(provider, url, ergebnis, optionen = {}) {
   if (optionen.signal?.aborted || (optionen.istAktuell && !optionen.istAktuell())) return false;
-  if (!mainWindow || mainWindow.isDestroyed()) return false;
+  if (!mainWindow || mainWindow.isDestroyed() || imHintergrund) return false;
 
   if (spielerView && !spielerView.webContents.isDestroyed()) {
     spielerLaufSetzen(provider, url, ergebnis, optionen);
@@ -16020,6 +16374,8 @@ async function spielerSteuernAusRunde(eintrag, nachricht, urteil, binHost, istAk
       springen,
       wartenMs: plan.wartenMs,
       startLokal: laufen ? Date.now() + plan.wartenMs : 0,
+      // Der Abgleich mit einer Runde, die schon laeuft: sie wartet nicht auf uns.
+      nachzuegler: laufen && nachricht.resync === true,
       // Pause und gezielter Sprung muessen sitzen: der Empfaenger misst nach.
       genau: urteil.genau
     });
@@ -16942,7 +17298,8 @@ function meldeYoutubeAktion(view, aktion, position, pausiert) {
     if (queue.connected && queue.supported && queue.selectedId) youtubeParty.queueAdvance?.(queue.selectedId, videoId);
     return;
   }
-  if (!youtubeParty.aktiv) return;
+  // Wer das Fenster schliesst, geht - er haelt die anderen nicht an.
+  if (!youtubeParty.aktiv || imHintergrund) return;
   // Wer stoebert, bewegt die Runde nicht. Das Pausieren beim Verlassen des
   // Videos ist genau so eine Meldung - sie haette alle anderen angehalten.
   if (youtubeStoebertGerade()) return;
@@ -17195,14 +17552,35 @@ function sendYoutubePartyState(status) {
   mainWindow.webContents.send("youtubeparty:state", youtubePartyStatus(status));
 }
 
+/*
+ * Wer schaut wirklich? Der Modus steht als Einstellung und meldet dieses Geraet
+ * schon beim Start der App in der Runde an. "Dabei" war deshalb jeder, dessen
+ * ELFIX irgendwo lief. Drin ist nur, wer YouTube mit einem Video vorn hat.
+ */
+function youtubeAnwesenheitMelden() {
+  if (!youtubeParty.aktiv) return;
+  const ziel = youtubeAnsicht();
+  const vorn = Boolean(ziel && ziel.view === activeView && mainWindow && !mainWindow.isDestroyed()
+    && !mainWindow.isMinimized());
+  youtubeParty.schaut(vorn ? youtubeVideoIdAus(ziel.view.webContents.getURL()) : "");
+  youtubeTeilnehmerAktualisieren(youtubeParty.status()).catch(() => {});
+}
+
 // Nur Anwesenheitsaenderungen in die Seite senden, keine Positions-Takte.
 async function youtubeTeilnehmerAktualisieren(status, view = youtubeAnsicht()?.view, frisch = false) {
   if (!isLiveView(view) || !youtube.istYoutubeUrl(view.webContents.getURL())) return;
+  const ich = String(status?.me || "");
+  const hier = youtubeVideoIdAus(view.webContents.getURL());
+  // Genannt wird, wer dasselbe Video offen hat. Ein aelteres Relay sagt das
+  // nicht - dann bleibt es bei den Mitgliedern des Raums.
+  const personen = (Array.isArray(status?.members) ? status.members.filter(Boolean) : [])
+    .filter((person) => status.presence !== true || person.id === ich || (hier && person.videoId === hier));
+  // Allein gibt es nichts anzuzeigen.
+  const gemeinsam = Boolean(hier) && personen.some((person) => person.id !== ich);
   const daten = {
-    enabled: Boolean(status?.enabled), connected: Boolean(status?.connected), joined: Boolean(status?.joined),
-    room: String(status?.room || ""), me: String(status?.me || ""),
-    members: Array.isArray(status?.members) ? status.members.filter(Boolean)
-      .map((person) => ({ id: String(person.id || ""), name: String(person.name || "") })) : []
+    enabled: Boolean(status?.enabled) && gemeinsam, presence: status?.presence === true, connected: Boolean(status?.connected), joined: Boolean(status?.joined),
+    room: String(status?.room || ""), me: ich,
+    members: gemeinsam ? personen.map((person) => ({ id: String(person.id || ""), name: String(person.name || "") })) : []
   };
   const schluessel = JSON.stringify(daten);
   if (!frisch && youtubeTeilnehmerStand.get(view) === schluessel) return;
@@ -19222,7 +19600,7 @@ function decodeHtmlEntities(value) {
   return String(value || "")
     .replace(/&amp;/g, "&")
     .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
+    .replace(/&#0*39;|&#x0*27;|&apos;/gi, "'")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&nbsp;/g, " ");
@@ -19571,6 +19949,7 @@ function saveFavorites() {
   // Grund, warum der Abgleich nichts verpassen kann - auch nicht das Abhaken
   // von Hand oder das Umsortieren der Mediathek.
   geraeteAbgleichSpaeter();
+  prognoseSpaeter();
 }
 
 function moveFavoriteToFront(favorite) {
@@ -20504,6 +20883,7 @@ function normalizeSettings(raw) {
       shadowStyle: sanitizeChoice(raw?.appearance?.shadowStyle, ["none", "light", "standard", "strong"], defaults.appearance.shadowStyle),
       showProviderStrip: raw?.appearance?.showProviderStrip ?? defaults.appearance.showProviderStrip,
       showFavoriteMeta: migrateFavoriteMeta ? false : raw?.appearance?.showFavoriteMeta ?? defaults.appearance.showFavoriteMeta,
+      showPrognose: raw?.appearance?.showPrognose !== false,
       animations: raw?.appearance?.animations ?? defaults.appearance.animations
     }
   };
@@ -20526,6 +20906,8 @@ function assistentEinstellungen(roh = {}) {
     tempo: Number.isFinite(tempo) ? Math.max(0.7, Math.min(1.6, tempo)) : 1.1,
     absenken: wert.absenken !== false,
     gespraechsmodus: wert.gespraechsmodus === true,
+    // Der Chat unten rechts auf der Oberflaeche.
+    chat: wert.chat !== false,
     gedaechtnis: wert.gedaechtnis !== false,
     empfindlichkeit: ["niedrig", "normal", "hoch"].includes(wert.empfindlichkeit) ? wert.empfindlichkeit : "normal",
     mikrofon: typeof wert.mikrofon === "string" ? wert.mikrofon.slice(0, 512) : "",
@@ -20687,6 +21069,7 @@ function defaultSettings() {
       shadowStyle: "standard",
       showProviderStrip: true,
       showFavoriteMeta: false,
+      showPrognose: true,
       animations: true
     }
   };

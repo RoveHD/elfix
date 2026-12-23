@@ -124,6 +124,12 @@
     return (2 * gleich) / (x.length + y.length);
   }
 
+  /** Wie gleich klingen zwei Namen (0-1)? "Tom Tendo" / "Domtendo" = 0,97. */
+  function punkte(gesagt, name) {
+    const gruppe = flach(gesagt);
+    return gruppe && flach(name) ? punkteFuer(gruppe, vorbereiten(name)) : 0;
+  }
+
   // Woerter, die zum Befehl gehoeren und nie zum Titel.
   const BEFEHL = new Set(("hey hej harry hallo okay ok elfix elfiks elphix elphick elphicks elfickz "
     + "oeffne oeffnen offne oeffnet oeffnete starte starten starken start startet spiel spiele spielen spielt zeig zeige "
@@ -266,5 +272,5 @@
     return false;
   }
 
-  return { finden, vorbereiten, koelner, deutschGesprochen, flach, kontextEcho };
+  return { finden, punkte, vorbereiten, koelner, deutschGesprochen, flach, kontextEcho };
 }));

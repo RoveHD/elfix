@@ -96,6 +96,7 @@ vm.runInContext(funktion("openWatchpartyItem"), einstieg);
 // weiterverwendet. Genau dieser Pfad muss den neu berechneten Chatstatus senden.
 const taten = [];
 const wiederverwendung = vm.createContext({
+  imHintergrund: false,
   spielerView: { webContents: {
     isDestroyed: () => false,
     send: (kanal) => taten.push(kanal)

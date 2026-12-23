@@ -220,6 +220,23 @@ function umgebung() {
     pruefe("Der MP4-Sprung schliesst normal ab", await sprung === true);
   }
 
+  // Zu langsam geladen: beim gemeinsamen Start haelt die Runde, ein Nachzuegler
+  // darf sie nicht anhalten (Protokoll vom 15., 17. und 22.12.2026).
+  for (const nachzuegler of [false, true]) {
+    const { c, bild, spruenge } = umgebung();
+    let pausen = 0;
+    let frist = 0;
+    c.rundenStart = () => c.bild.play();
+    c.inRunde = true;
+    c.pauseAnfordern = () => { pausen += 1; };
+    c.bereitFuerStart = (_stelle, hoechstens) => { frist = hoechstens; return new Promise((f) => setTimeout(() => f(false), 260)); };
+    await c.startVerabredet(400, 10, true, Date.now() + 10, null, nachzuegler);
+    if (nachzuegler) {
+      pruefe("Ein Nachzuegler haelt die laufende Runde nicht an", pausen === 0 && bild.starts === 1 && frist > 2500);
+      pruefe("Und springt dorthin, wo sie inzwischen ist", spruenge.at(-1) > 400.15 && spruenge.at(-1) < 402);
+    } else pruefe("Beim gemeinsamen Start wartet die Runde weiterhin auf alle", pausen === 1 && bild.starts === undefined);
+  }
+
   const ok = pruefungen.every(Boolean);
   console.log(`\n${pruefungen.filter(Boolean).length}/${pruefungen.length} HLS-Anker-Pruefungen bestanden.`);
   process.exit(ok ? 0 : 1);

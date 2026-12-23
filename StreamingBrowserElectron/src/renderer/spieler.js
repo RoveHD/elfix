@@ -592,7 +592,7 @@ fillerKnopf?.addEventListener("click", async () => {
 });
 const upscalingZiel = new Wahl("upscalingZiel", "Upscaling-Ziel");
 // Die Methode oben im Player (10.12.2026). "auto" ist die gespeicherte
-// Automatik: AnimeJaNai bei Anime, sonst Real-ESRGAN.
+// Automatik: Real-ESRGAN fuer alles (22.12.2026), AnimeJaNai nur als Ersatz.
 const upscalingMethodeWahl = new Wahl("upscalingMethodeWahl", "Upscaling-Methode");
 const UPSCALING_HINWEISE = {
   animejanai: "Anime-Konturen und Kompression · GPU-Last hoch",
@@ -600,7 +600,7 @@ const UPSCALING_HINWEISE = {
   anime4k: "Glättet Anime-Konturen · GPU-Last mittel bis hoch",
   fsr1: "Schärft Anime und Realfilm · GPU-Last niedrig",
   rtx: "Schärfe und weniger Kompression · GPU-Last mittel bis hoch",
-  auto: "AnimeJaNai Sharp, Balanced oder Performance für Anime · Real-ESRGAN für Realfilme · Auswahl nach GPU-Leistung"
+  auto: "Real-ESRGAN für Anime, Serien und Filme · AnimeJaNai springt bei Anime ein, wenn die GPU zu langsam ist"
 };
 for (const [wert, text] of [["animejanai", "AnimeJaNai"], ["realesrgan", "Real-ESRGAN"], ["anime4k", "Anime4K"], ["fsr1", "FSR 1"],
   ["rtx", "RTX Video"], ["auto", "Automatisch"]]) {
@@ -1063,14 +1063,34 @@ function ueberAbgleichen() {
   const v = u.video;
   // Eine geänderte Position darf niemals eine alte KI-Szene über dem neuen Ton zeigen.
   const abstand = t - (Number(v.currentTime) || 0);
-  const zielGepuffert = Array.from({ length: v.buffered.length }, (_, i) => i)
-    .some(i => v.buffered.start(i) <= t && v.buffered.end(i) >= t);
+  const stueck = Array.from({ length: v.buffered.length }, (_, i) => i)
+    .find(i => v.buffered.start(i) <= t && v.buffered.end(i) >= t);
+  const zielGepuffert = stueck !== undefined;
   // Während ein Segment noch gerechnet wird nicht bei jedem Tick den Seek
   // verschieben. Ein bereits gepuffertes Bild darf sich sofort synchronisieren.
   const neuesLadeziel = u.ladeZiel == null || Math.abs(t - u.ladeZiel) >= (Number(hochrechnerAntwort?.stueck) || 4);
-  if (Number.isFinite(v.duration) && Math.abs(abstand) > 0.12 && !v.seeking && (zielGepuffert || neuesLadeziel)) {
+  /*
+   * Ein Sprung im 4K-Strom dauert, und der Film laeuft dabei weiter. Wer auf
+   * "jetzt" springt, kommt zu spaet an und springt gleich wieder: ab 0,1 s
+   * Sprungdauer erschien das KI-Bild gar nicht mehr (17. und 22.12.2026, je
+   * 8-10 Minuten Original). Deshalb um die zuletzt gemessene Dauer voraus
+   * springen und dort stehen, bis der Film ankommt.
+   */
+  const uhr = performance.now();
+  if (u.sprungSeit != null && !v.seeking) {
+    // Musste erst gerechnet werden, sagt die Dauer nichts ueber den Sprung.
+    if (u.sprungGepuffert) u.vorlauf = Math.min(4, (uhr - u.sprungSeit) / 1000 + 0.1);
+    u.sprungSeit = null;
+  }
+  const vorlauf = bild.paused || bild.seeking ? 0 : (u.vorlauf || 0) * (bild.playbackRate || 1);
+  const wartetAufFilm = vorlauf > 0 && u.voraus === true && abstand < 0 && -abstand <= vorlauf + 0.12;
+  if (Number.isFinite(v.duration) && Math.abs(abstand) > 0.12 && !v.seeking && !wartetAufFilm
+    && (zielGepuffert || neuesLadeziel)) {
     u.ladeZiel = t;
-    try { v.currentTime = t; } catch (_) { /* Metadaten noch unterwegs */ }
+    u.voraus = zielGepuffert && vorlauf > 0;
+    u.sprungGepuffert = zielGepuffert;
+    u.sprungSeit = uhr;
+    try { v.currentTime = u.voraus ? Math.max(t, Math.min(t + vorlauf, v.buffered.end(stueck) - 0.1)) : t; } catch (_) { /* Metadaten noch unterwegs */ }
   }
   const bereit = standBereit && !bild.seeking && !v.seeking && v.readyState >= 2
     && Math.abs(t - (Number(v.currentTime) || 0)) <= 0.12 && !u.fehler;
@@ -1986,7 +2006,11 @@ function steuernAusRunde(befehl) {
   // Zeitpunkt loslassen - Host wie Gast, zur selben Serverzeit. Der Ausloeser
   // springt dabei nicht (er steht schon dort), wartet aber genauso.
   if (befehl.laufen && (befehl.startLokal || warten > 0)) {
-    startVerabredet(stelle, warten, springbar, frist, frameZiel);
+    // Solange ein Nachzuegler laedt, steht er - und das Relay reicht ihm das
+    // Play alle paar Sekunden nach. Er rechnet seine Verspaetung selbst aus;
+    // ein neuer Sprung finge das Laden nur jedes Mal von vorn an.
+    if (befehl.nachzuegler === true && startAusstehend && nachzueglerAuftrag === startAuftrag) return;
+    startVerabredet(stelle, warten, springbar, frist, frameZiel, befehl.nachzuegler === true);
     return;
   }
   const meiner = ++startAuftrag;
@@ -2269,10 +2293,12 @@ function seekAbwarten(hoechstens = 1200) {
  * ein Rueckstand, der bleibt.
  */
 let startAuftrag = 0;
+let nachzueglerAuftrag = -1;
 
 async function startVerabredet(stelle, wartenMs, springen = true,
-  startLokal = Date.now() + wartenMs, frameZiel = null) {
+  startLokal = Date.now() + wartenMs, frameZiel = null, nachzuegler = false) {
   const meiner = ++startAuftrag;
+  nachzueglerAuftrag = nachzuegler ? meiner : -1;
   startAusstehend = true;
   spielenZeichnen();
   // So lange gilt alles, was hier am Video geschieht, als "kam von der Runde" -
@@ -2294,9 +2320,12 @@ async function startVerabredet(stelle, wartenMs, springen = true,
     } else if (!await stelleSetzen(stelle, meiner)) return;
   }
 
-  const bereit = await bereitFuerStart(springen ? stelle : Number(bild.currentTime) || 0, 2500);
+  // Wer in eine laufende Runde nachkommt, laedt laenger und holt danach auf.
+  // Er darf sie nicht anhalten: am 15., 17. und 22.12.2026 stand deshalb jedes
+  // Mal die ganze Runde, 5-7 s nach dem Beitritt und ohne einen Tastendruck.
+  const bereit = await bereitFuerStart(springen ? stelle : Number(bild.currentTime) || 0, nachzuegler ? 12000 : 2500);
   if (meiner !== startAuftrag) return;
-  if (!bereit) {
+  if (!bereit && !nachzuegler) {
     // A source can lose its buffer after acknowledging preparation. Pause the
     // round instead of letting this player start alone when buffering ends.
     if (inRunde) pauseAnfordern();
@@ -2315,6 +2344,8 @@ async function startVerabredet(stelle, wartenMs, springen = true,
   // einmal zu zeigen faellt auf, ein bisschen Vorsprung nicht.
   const zuspaet = (Date.now() - frist) / 1000;
   if (springen && zuspaet > 0.15) {
+    // Auch dieser Sprung kommt von der Runde und nicht vom Zuschauer.
+    ausRundeBis = Math.max(ausRundeBis, Date.now() + 900);
     if (!await stelleSetzen(stelle + zuspaet * tempo, meiner)) return;
   }
   startAusstehend = false;
@@ -4474,6 +4505,16 @@ function starten(neuerAuftrag) {
 const introEbene = document.getElementById("elfixIntro");
 const introBild = document.getElementById("elfixIntroBild");
 const introAusKnopf = document.getElementById("elfixIntroAus");
+/*
+ * Das Intro ist mit -6,5 LUFS abgemischt, Filme und Serien liegen um -20: bei
+ * gleichem Regler war es gut 14 dB lauter als die Folge danach. Und auf 0 ist
+ * es still - frueher sprang es dort auf volle Lautstaerke.
+ */
+const INTRO_PEGEL = 0.2;
+function introLautstaerke(regler) {
+  const wert = regler === "" ? 100 : Number(regler);
+  return Math.max(0, Math.min(1, (Number.isFinite(wert) ? wert : 100) / 100)) * INTRO_PEGEL;
+}
 let introFuerUrl = "";
 let introAktiv = false;
 let introHaelt = false;
@@ -4493,7 +4534,7 @@ function introStarten() {
   introEbene.classList.remove("geht");
   introEbene.hidden = false;
   introBild.muted = bild.muted;
-  introBild.volume = Math.max(0, Math.min(1, Number(lautstaerke.value) / 100 || bild.volume || 1));
+  introBild.volume = introLautstaerke(lautstaerke.value);
   // Die Datei kommt erst jetzt; danach wird der Decoder wieder freigegeben.
   introBild.preload = "auto";
   introBild.src = "assets/elfix-intro.mp4";

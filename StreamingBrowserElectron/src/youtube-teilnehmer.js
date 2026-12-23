@@ -19,6 +19,8 @@ function anzeigeScript(eingabe) {
     raum: text(roh.room, 80),
     anzahl: Math.min(9999, alle.length),
     ichId,
+    // Ohne Anwesenheit vom Relay ist nur bekannt, wer im Raum angemeldet ist.
+    anzahlText: roh.presence === true ? "schauen zusammen" : "im Raum",
     mitglieder,
     weitere: Math.max(0, alle.length - mitglieder.length)
   };
@@ -41,7 +43,23 @@ function anzeigeScript(eingabe) {
     let overlay = null;
     let beendet = false;
     let zuletzt = "";
+    let gezeigt = "";
     let geplant = false;
+    let ausblenden = 0;
+    // Wie die Leiste des Players: kurz da, wenn sich etwas aendert oder die Maus
+    // sich ueber dem Video bewegt, danach weg.
+    const zeigen = (ms) => {
+      if (!overlay || beendet) return;
+      overlay.style.opacity = "1";
+      overlay.style.visibility = "visible";
+      clearTimeout(ausblenden);
+      ausblenden = setTimeout(() => {
+        if (!overlay) return;
+        overlay.style.opacity = "0";
+        overlay.style.visibility = "hidden";
+      }, ms);
+    };
+    const bewegt = (ereignis) => { if (host && host.contains(ereignis.target)) zeigen(3000); };
     const spieler = () => document.querySelector("#movie_player") || document.querySelector(".html5-video-player");
     const entfernen = () => { overlay?.remove(); document.getElementById(ID)?.remove(); overlay = null; };
     const chip = (inhalt, hervorgehoben, titel = "") => {
@@ -80,7 +98,8 @@ function anzeigeScript(eingabe) {
         overlay.setAttribute("aria-label", "Watchparty-Teilnehmende");
         Object.assign(overlay.style, {
           position: "absolute", top: "12px", left: "12px", right: "12px", zIndex: "2147483646",
-          display: "flex", flexWrap: "nowrap", gap: "5px", alignItems: "center", pointerEvents: "none"
+          display: "flex", flexWrap: "nowrap", gap: "5px", alignItems: "center", pointerEvents: "none",
+          transition: "opacity .25s, visibility .25s"
         });
       }
       if (overlay.parentElement !== naechsterHost) naechsterHost.appendChild(overlay);
@@ -95,16 +114,18 @@ function anzeigeScript(eingabe) {
       const restNamen = verborgen.map((person) => person.name).join(", ");
       overlay.replaceChildren(
         chip(state.raum || "Watchparty", true),
-        chip(String(state.anzahl) + " dabei"),
+        chip(String(state.anzahl) + " " + state.anzahlText),
         ...sichtbar.map((person) => chip(person.name + (state.ichId && person.id === state.ichId ? " (du)" : ""))),
         ...(rest ? [chip("+" + rest, false, restNamen || (rest + " weitere Teilnehmende"))] : [])
       );
       host = naechsterHost;
       zuletzt = schluessel;
+      const wer = JSON.stringify([state.raum, state.mitglieder, state.weitere]);
+      if (wer !== gezeigt) { gezeigt = wer; zeigen(5000); }
     };
     const planen = () => {
-      // One microtask combines a burst of YouTube mutations. There are no
-      // timers, and mutations made by this overlay do not schedule a redraw.
+      // One microtask combines a burst of YouTube mutations. Mutations made by
+      // this overlay do not schedule a redraw.
       if (geplant || beendet) return;
       geplant = true;
       queueMicrotask(() => { geplant = false; zeichnen(); });
@@ -113,6 +134,8 @@ function anzeigeScript(eingabe) {
       if (beendet) return;
       beendet = true;
       observer?.disconnect();
+      clearTimeout(ausblenden);
+      document.removeEventListener("mousemove", bewegt, true);
       window.removeEventListener("pagehide", abschalten);
       entfernen();
       if (window[KEY]?.abschalten === abschalten) delete window[KEY];
@@ -128,6 +151,7 @@ function anzeigeScript(eingabe) {
     });
     observer.observe(document.documentElement || document, { childList: true, subtree: true });
     window.addEventListener("pagehide", abschalten, { once: true });
+    document.addEventListener("mousemove", bewegt, { capture: true, passive: true });
     window[KEY] = {
       aktualisieren: (naechste) => {
         state = naechste;

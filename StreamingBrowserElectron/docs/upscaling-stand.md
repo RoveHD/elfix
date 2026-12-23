@@ -56,6 +56,8 @@ Bei der einen Morevna-Szene brachte die zweite Anime-Stufe keinen Vorteil gegen�
 
 ## Automatische Auswahl und Vorladen
 
+**Seit 22.12.2026 nimmt Auto auf Wunsch des Nutzers Real-ESRGAN für alles:** Anime mit dem Anime-Modell, alles andere mit General x4v3. AnimeJaNai ist nur noch Ersatz bei Anime, wenn Real-ESRGAN auf der Karte unter 30 Bilder/s gemessen wurde oder nicht bereitsteht (`realesrganFuerAnimeZuSchwach` in `main.js`). Das ist eine Geschmackswahl und kein Messergebnis: Der Bildvergleich oben enthält für Anime keinen Wert zu Real-ESRGAN, und die Kette verkleinert jede Quelle weiterhin auf 540 Zeilen, also auch 1080p. Die folgenden Absätze zur AnimeJaNai-Auswahl und SD→HD gelten nur noch für diesen Ersatz.
+
 Bei eingeschaltetem Auto bereitet die installierte Desktop-App beim Start AnimeJaNai und Real-ESRGAN vor. Das offizielle Archiv 3.13.0 enthält auch V3.1 Sharp Balanced. Seine SHA-256-Summe stimmt mit der Datei aus dem Morevna-Vergleich überein. Sharp erzielte dort bei einer Szene die höchsten Referenzwerte. Der Vergleich begründet die Priorität in Auto, aber keinen allgemeinen Qualitätsvorsprung.
 
 Für Anime prüft Auto vor dem Start Sharp Balanced, Standard Balanced und Performance in dieser Reihenfolge. Die lokale 1080p-Probe muss mindestens 30 FPS und bei bekannter Bildrate mindestens 125 % der Quell-FPS erreichen. Bei unbekannter Bildrate kommt für Anime nur Performance infrage. Realvideos verwenden General x4v3 mit derselben Reserve. Über 1080 Zeilen oder 2048 Pixel Breite sowie bei unzureichender Leistung startet Auto sichtbar im Original. Die SD→HD-Kette bleibt manuell auswählbar.

@@ -139,10 +139,12 @@ const KATALOG = [
   schalter("seitenleiste_einklappen", "appearance.autoCollapseSidebar", "Seitenleiste automatisch einklappen"),
   schalter("kompakter_kopf", "appearance.compactHeader", "Kompakte Kopfzeile"),
   schalter("anbieterleiste", "appearance.showProviderStrip", "Anbieterleiste"),
+  schalter("prognose", "appearance.showPrognose", "„Noch N Folgen“ auf den Karten"),
   // --- Hey ELFIX ---
   schalter("weckwort", "sprachsuche.weckwort", "„Hey ELFIX“ hört zu"),
   schalter("sprachausgabe", "assistent.sprachausgabe", "Antworten vorlesen"),
   schalter("gespraechsmodus", "assistent.gespraechsmodus", "Gesprächsmodus"),
+  schalter("chatfenster", "assistent.chat", "Chatfenster"),
   schalter("lautstaerke_absenken", "assistent.absenken", "Film leiser beim Reden"),
   schalter("gedaechtnis", "assistent.gedaechtnis", "Gedächtnis"),
   schalter("genaue_erkennung", "assistent.genau", "Genaue Erkennung"),

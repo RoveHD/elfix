@@ -26,6 +26,7 @@ const befehle = require("../shared/sprachbefehle");
 const klassisch = require("./sprachassistent");
 const folgenadresse = require("../shared/folgenadresse");
 const titelklang = require("../shared/titelklang");
+const youtubeSteuern = require("./youtube-steuern");
 const katalog = require("./ki-einstellungen");
 
 // Ein Gespraech endet nach zehn Minuten Ruhe - danach ist "die Serie" nicht
@@ -111,6 +112,10 @@ const WERKZEUGE = {
   qualitaet: { text: "Bildqualität im Player: stufe wie 1080p, 720p, beste, niedrigste oder automatisch", param: { stufe: T.text(20) }, pflicht: ["stufe"] },
   youtube_video: { text: "auf der offenen YouTube-Seite ein Video öffnen: nummer (1 = erstes der Liste) oder titel",
     param: { nummer: T.zahl(1, 30), titel: T.text(100) }, pflicht: [] },
+  youtube_kanal: { text: "einen YouTube-Kanal öffnen: name (ohne name: der Kanal des laufenden Videos); neuestes = dessen neuestes Video abspielen; bereich = Reiter des Kanals",
+    param: { name: T.text(60), neuestes: T.ja, bereich: T.wahl(...youtubeSteuern.BEREICHE) }, pflicht: [] },
+  youtube: { text: "YouTube bedienen: nächstes Video, zurück, Abos, Verlauf, später ansehen, gelikte Videos, Playlists, Shorts, scrollen",
+    param: { aktion: T.wahl(...youtubeSteuern.AKTIONEN) }, pflicht: ["aktion"] },
   nochmal_drehen: { text: "die Vorschläge neu würfeln (nochmal, reroll, andere Vorschläge), solange der Vorschlags-Automat offen ist", param: {}, pflicht: [] },
   diagnose: { text: "AUSKUNFT: warum es ruckelt, haengt oder laedt; Leistung und Fehler", param: {}, pflicht: [], auskunft: true },
   navigieren: { text: "Ansicht der App oeffnen (start = ELFIX-Startseite)", param: { ziel: T.wahl(...NAVIGATION) }, pflicht: ["ziel"] },
@@ -500,7 +505,7 @@ function wiederholungenWeg(schritte, satz, gespraech) {
   return schritte.filter((schritt) => {
     if (frage && ["einstellung", "aktion", "watchlist"].includes(schritt.tool)) return false;
     if (schritt.tool === "aktion" && BELEG_AKTION[schritt.name] && !BELEG_AKTION[schritt.name].test(flach)) return false;
-    if (!["einstellung", "watchlist", "aktion", "anbieter", "youtube_video", "watchparty", "navigieren"].includes(schritt.tool) || !frueher.has(JSON.stringify(schritt))) return true;
+    if (!["einstellung", "watchlist", "aktion", "anbieter", "youtube_video", "youtube_kanal", "watchparty", "navigieren"].includes(schritt.tool) || !frueher.has(JSON.stringify(schritt))) return true;
     const worte = befehle.flach([schritt.name, schritt.wert, schritt.titel, schritt.suche, schritt.ziel, katalog.KATALOG.find((e) => e.id === schritt.name)?.name, schritt.tool].filter(Boolean).join(" ").replace(/_/g, " "))
       .split(" ").filter((wort) => wort.length > 3);
     return worte.some((wort) => flach.includes(wort.slice(0, 6)));
@@ -687,6 +692,7 @@ const TEXTE = {
     nichtVerstanden: "Das habe ich nicht verstanden",
     kannNicht: "Das kann ELFIX nicht",
     nurSpieler: "Das geht nur im ELFIX-Player",
+    ytNichtGeklappt: "Das hat YouTube bei diesem Video nicht angenommen",
     nichtsLaeuft: "Gerade läuft nichts",
     fassungFehlt: "Diese Fassung gibt es hier nicht. Verfügbar: {liste}",
     fassungEinzig: "Diese Folge gibt es nur als {liste}",
@@ -747,6 +753,16 @@ const TEXTE = {
     youtubeVideo: "Öffne „{titel}“",
     youtubeKeineSeite: "Dafür muss eine YouTube-Liste offen sein – sag zum Beispiel „such auf YouTube nach …“",
     youtubeKeinVideo: "Auf der Seite finde ich kein passendes Video",
+    youtubeSuche: "„{titel}“ finde ich nicht genau – hier sind die Suchergebnisse",
+    youtubeKanal: "Öffne den Kanal {name}",
+    youtubeNeuestes: "Das neueste Video von {name}: „{titel}“",
+    youtubeKeinKanal: "Welchen Kanal? Sag zum Beispiel „öffne den Kanal …“",
+    youtubeKanalFehlt: "Einen Kanal „{name}“ finde ich nicht sicher – hier sind die Suchergebnisse",
+    youtubeLaedtNicht: "YouTube hat die Seite nicht geöffnet",
+    youtubeKonto: "Abonnieren, Liken und Kommentieren ändert dein YouTube-Konto – das mache ich nicht per Sprache",
+    youtubeNichtOffen: "Dafür muss YouTube offen sein",
+    yt_naechstes_video: "Nächstes Video", yt_zurueck: "Zurück", yt_abos: "Deine Abos", yt_verlauf: "Dein YouTube-Verlauf", yt_spaeter_ansehen: "Später ansehen",
+    yt_mag_ich: "Deine gelikten Videos", yt_playlists: "Deine Playlists", yt_shorts: "Shorts", yt_startseite: "YouTube-Startseite", yt_runter: "Weiter unten", yt_hoch: "Ganz oben",
     einstellungFehlt: "{name} ließ sich nicht ändern",
     einstellungRtx: "Für NVIDIA RTX Video musst du zuerst die Lizenz in den Einstellungen bestätigen",
     tonSchonAus: "Der Ton ist schon aus",
@@ -777,6 +793,7 @@ const TEXTE = {
     nichtVerstanden: "Sorry, I didn't get that",
     kannNicht: "ELFIX can't do that",
     nurSpieler: "That only works in the ELFIX player",
+    ytNichtGeklappt: "YouTube did not accept that for this video",
     nichtsLaeuft: "Nothing is playing",
     fassungFehlt: "That version isn't available. Available: {liste}",
     fassungEinzig: "This episode is only available as {liste}",
@@ -837,6 +854,16 @@ const TEXTE = {
     youtubeVideo: "Opening “{titel}”",
     youtubeKeineSeite: "A YouTube list needs to be open – say for example “search YouTube for …”",
     youtubeKeinVideo: "I can't find a matching video on this page",
+    youtubeSuche: "I can't find exactly “{titel}” – here are the search results",
+    youtubeKanal: "Opening the channel {name}",
+    youtubeNeuestes: "The latest video from {name}: “{titel}”",
+    youtubeKeinKanal: "Which channel? Say for example “open the channel …”",
+    youtubeKanalFehlt: "I'm not sure which channel “{name}” is – here are the search results",
+    youtubeLaedtNicht: "YouTube did not open the page",
+    youtubeKonto: "Subscribing, liking and commenting changes your YouTube account – I don't do that by voice",
+    youtubeNichtOffen: "YouTube needs to be open for that",
+    yt_naechstes_video: "Next video", yt_zurueck: "Back", yt_abos: "Your subscriptions", yt_verlauf: "Your YouTube history", yt_spaeter_ansehen: "Watch later",
+    yt_mag_ich: "Your liked videos", yt_playlists: "Your playlists", yt_shorts: "Shorts", yt_startseite: "YouTube home", yt_runter: "Further down", yt_hoch: "To the top",
     einstellungFehlt: "{name} couldn't be changed",
     einstellungRtx: "For NVIDIA RTX Video, confirm the license in the settings first",
     tonSchonAus: "The sound is already off",
@@ -1046,7 +1073,8 @@ const SYSTEM = [
   `- Aktionen: ${AKTIONEN.map((a) => `${a.id} (${a.text})`).join("; ")}.`,
   "- Watchparty starten/teilen, beitreten, verlassen, wer ist online = watchparty. Freunde einladen gibt es in ELFIX nicht (Räume laufen über einen Code): dann watchparty status.",
   "- Bildqualität/Auflösung des Streams (1080p, 720p, beste) = qualitaet. Upscaling-Auflösung (4K, 1440p) = einstellung upscaling_aufloesung.",
-  "- Auf YouTube: Video Nummer N, das zweite Video, das Video mit X = youtube_video.",
+  "- Auf YouTube: Video Nummer N, das zweite Video, das Video mit X = youtube_video. Kanal öffnen, Kanal von X, neuestes Video von X = youtube_kanal. Nächstes Video, zurück, Abos, später ansehen, Shorts, runterscrollen = youtube.",
+  "- Name oder Suchwort steht im Satz selbst - nie eins aus dem Gespräch nehmen.",
   "- Schlag was vor, was soll ich schauen, Empfehlung, Vorschläge, Slotmaschine, Automat = empfehlungen (art nur wenn genannt). Danach: nochmal, reroll, was anderes, dreh nochmal = nochmal_drehen; Nummer/der zweite = auswahl.",
   "- \"Startseite\" ohne Anbieter = navigieren start (ELFIX). öffne/zeig Verlauf, Rückblick, Kalender, Watchlist, Mediathek = navigieren (keine Auskunft).",
   "- Verhörte Anbieter: jutjub, you tube, u tube = YouTube; es to, s punkt to = S.to; ani world, ani welt = Aniworld; gugel = Google.",
@@ -1069,6 +1097,8 @@ const SYSTEM = [
   "Satz: mach den fucking ton aus -> {\"sprache\":\"de\",\"schritte\":[{\"tool\":\"wiedergabe\",\"aktion\":\"stumm\"}],\"antwort\":\"\",\"frage\":\"\"}",
   "Satz: youtube startseite öffnen -> {\"sprache\":\"de\",\"schritte\":[{\"tool\":\"anbieter\",\"name\":\"YouTube\",\"startseite\":true}],\"antwort\":\"\",\"frage\":\"\"}",
   "Satz: such auf youtube nach lofi musik -> {\"sprache\":\"de\",\"schritte\":[{\"tool\":\"anbieter\",\"name\":\"YouTube\",\"suche\":\"lofi musik\"}],\"antwort\":\"\",\"frage\":\"\"}",
+  "Satz: öffne den kanal domtendo -> {\"sprache\":\"de\",\"schritte\":[{\"tool\":\"youtube_kanal\",\"name\":\"Domtendo\"}],\"antwort\":\"\",\"frage\":\"\"}",
+  "Satz: spiel das neueste video von gronkh -> {\"sprache\":\"de\",\"schritte\":[{\"tool\":\"youtube_kanal\",\"name\":\"Gronkh\",\"neuestes\":true}],\"antwort\":\"\",\"frage\":\"\"}",
   "Satz: mach es to auf -> {\"sprache\":\"de\",\"schritte\":[{\"tool\":\"anbieter\",\"name\":\"S.to\"}],\"antwort\":\"\",\"frage\":\"\"}",
   "Satz: öffne den verlauf -> {\"sprache\":\"de\",\"schritte\":[{\"tool\":\"navigieren\",\"ziel\":\"verlauf\"}],\"antwort\":\"\",\"frage\":\"\"}",
   "Satz: hey wie gehts dir -> {\"sprache\":\"de\",\"schritte\":[],\"antwort\":\"Mir geht's gut, danke! Soll ich dir was anmachen?\",\"frage\":\"\"}",
@@ -1124,7 +1154,7 @@ function kontextBauen({ satz, lage, fokus, kandidaten, verlauf, titel, vorlieben
       if (lage.upscaling) teile.push(`Upscaling ${lage.upscaling.an ? `an (${lage.upscaling.verfahren}, ${lage.upscaling.aufloesung}p)` : "aus"}`);
       teile.push(lage.laeuft ? "spielt" : "pausiert");
     } else {
-      teile.push("Anbieterseite");
+      teile.push(lage.youtube ? `YouTube-Video${lage.kanal ? ` von ${lage.kanal}` : ""}, ${lage.laeuft ? "spielt" : "pausiert"}` : "Anbieterseite");
     }
     zeilen.push(`Läuft: ${teile.join(", ")}`);
   } else {
@@ -1194,6 +1224,10 @@ function erstellen(wege) {
     aktion: aktionWeg = async () => ({ ok: false }),
     watchparty: watchpartyWeg = async () => ({ ok: false, grund: "nicht-verfuegbar" }),
     youtubeVideo = async () => ({ ok: false, grund: "keine-seite" }),
+    youtubeKanal = async () => ({ ok: false, grund: "kein-kanal" }),
+    youtubeAktion = async () => ({ ok: false, grund: "keine-seite" }),
+    // { offen, video, kanaele }: ist YouTube zu sehen, laeuft dort ein Video?
+    youtubeStand = () => null,
     titelInfo = async () => null,
 
     einstellungSetzen = async () => ({ ok: false }),
@@ -1309,10 +1343,15 @@ function erstellen(wege) {
     return gelesen.slug.split("-").filter(Boolean).map((wort) => wort[0].toUpperCase() + wort.slice(1)).join(" ");
   }
 
+  // Der ELFIX-Player und ein YouTube-Video lassen sich ganz steuern; andere
+  // Anbieterseiten nur ueber Pause, Ton und Spulen.
+  const steuerbar = (lage) => lage.art === "spieler" || lage.youtube === true;
+  const gehtNicht = (lage) => (lage.youtube ? "ytNichtGeklappt" : "nurSpieler");
+
   async function lageLesen() {
     const grob = regeln && wege.wiedergabe ? wege.wiedergabe() : { art: "" };
     let lage = null;
-    try { lage = grob?.art === "spieler" ? await spielerLage() : null; } catch { lage = null; }
+    try { lage = grob?.art === "spieler" || grob?.youtube ? await spielerLage() : null; } catch { lage = null; }
     if (!grob?.art) return { art: "" };
     const gelesen = folgenadresse.lesen(grob.url || lage?.url || "");
     return {
@@ -1347,18 +1386,18 @@ function erstellen(wege) {
       }
       case "lautstaerke":
         if (schritt.aktion !== "setzen") return { ok: true, klassisch: await regeln.ausfuehren({ absicht: schritt.aktion, sprache: s }) };
-        if (lage.art !== "spieler") return ergebnis(false, lage.art ? "nurSpieler" : "nichtsLaeuft", s);
+        if (!steuerbar(lage)) return ergebnis(false, lage.art ? "nurSpieler" : "nichtsLaeuft", s);
         {
           const wert = Math.max(0, Math.min(100, Number(schritt.wert ?? 50)));
           const antwort = await spielerTun({ tun: "lautstaerke", wert });
-          return antwort?.ok ? ergebnis(true, "lautstaerke", s, { wert }) : ergebnis(false, "nurSpieler", s);
+          return antwort?.ok ? ergebnis(true, "lautstaerke", s, { wert }) : ergebnis(false, gehtNicht(lage), s);
         }
       case "spulen":
         return { ok: true, klassisch: await regeln.ausfuehren({ absicht: "spulen", richtung: schritt.richtung, sekunden: schritt.sekunden || null, sprache: s }) };
       case "springen": {
-        if (lage.art !== "spieler") return ergebnis(false, lage.art ? "nurSpieler" : "nichtsLaeuft", s);
+        if (!steuerbar(lage)) return ergebnis(false, lage.art ? "nurSpieler" : "nichtsLaeuft", s);
         const antwort = await spielerTun({ tun: "stelle", sekunden: schritt.sekunden });
-        return antwort?.ok ? ergebnis(true, "springen", s, { zeit: zeitText(schritt.sekunden) }) : ergebnis(false, "nurSpieler", s);
+        return antwort?.ok ? ergebnis(true, "springen", s, { zeit: zeitText(schritt.sekunden) }) : ergebnis(false, gehtNicht(lage), s);
       }
       case "intro": {
         if (schritt.vormerken) {
@@ -1400,10 +1439,10 @@ function erstellen(wege) {
       case "fassung":
         return fassungAusfuehren(schritt, s, lage);
       case "untertitel": {
-        if (lage.art !== "spieler") return ergebnis(false, lage.art ? "nurSpieler" : "nichtsLaeuft", s);
+        if (!steuerbar(lage)) return ergebnis(false, lage.art ? "nurSpieler" : "nichtsLaeuft", s);
         const antwort = await spielerTun({ tun: "untertitel", an: schritt.an, sprache: schritt.sprache || "egal" });
         if (antwort?.grund === "keine-spuren") return ergebnis(false, "untertitelKeine", s);
-        if (!antwort?.ok) return ergebnis(false, "nurSpieler", s);
+        if (!antwort?.ok) return ergebnis(false, gehtNicht(lage), s);
         return schritt.an ? ergebnis(true, "untertitelAn", s, { name: antwort.name || "" }) : ergebnis(true, "untertitelAus", s);
       }
       case "hoster": {
@@ -1415,10 +1454,10 @@ function erstellen(wege) {
         return antwort?.ok ? ergebnis(true, "hoster", s, { name: ziel.hoster }) : ergebnis(false, antwort?.grund === "runde" ? "tempoGesperrt" : "nurSpieler", s);
       }
       case "tempo": {
-        if (lage.art !== "spieler") return ergebnis(false, lage.art ? "nurSpieler" : "nichtsLaeuft", s);
+        if (!steuerbar(lage)) return ergebnis(false, lage.art ? "nurSpieler" : "nichtsLaeuft", s);
         const antwort = await spielerTun({ tun: "tempo", faktor: Number(schritt.faktor) });
         if (antwort?.grund === "runde") return ergebnis(false, "tempoGesperrt", s);
-        return antwort?.ok ? ergebnis(true, "tempo", s, { faktor: String(schritt.faktor).replace(".", s === "de" ? "," : ".") }) : ergebnis(false, "nurSpieler", s);
+        return antwort?.ok ? ergebnis(true, "tempo", s, { faktor: String(schritt.faktor).replace(".", s === "de" ? "," : ".") }) : ergebnis(false, gehtNicht(lage), s);
       }
       case "upscaling":
         return upscalingAusfuehren(schritt, s);
@@ -1443,7 +1482,7 @@ function erstellen(wege) {
       }
       case "was_laeuft": {
         if (!lage.art) return ergebnis(true, "nichtsLaeuft", s, {}, { auskunft: true });
-        return ergebnis(true, "laeuft", s, { titel: lage.titel || "?", folge: lage.staffel && lage.folge ? `, ${s === "de" ? "Staffel" : "season"} ${lage.staffel} ${s === "de" ? "Folge" : "episode"} ${lage.folge}` : "",
+        return ergebnis(true, "laeuft", s, { titel: lage.titel || "?", folge: lage.youtube && lage.kanal ? ` ${s === "de" ? "von" : "by"} ${lage.kanal}` : lage.staffel && lage.folge ? `, ${s === "de" ? "Staffel" : "season"} ${lage.staffel} ${s === "de" ? "Folge" : "episode"} ${lage.folge}` : "",
           fassung: lage.fassung ? `, ${lage.fassung}` : "" }, { auskunft: true });
       }
       case "empfehlungen":
@@ -1474,17 +1513,38 @@ function erstellen(wege) {
       case "watchparty":
         return watchpartyAusfuehren(schritt, s);
       case "qualitaet": {
-        if (lage.art !== "spieler") return ergebnis(false, lage.art ? "nurSpieler" : "nichtsLaeuft", s);
+        if (!steuerbar(lage)) return ergebnis(false, lage.art ? "nurSpieler" : "nichtsLaeuft", s);
         const antwort = await spielerTun({ tun: "qualitaet", stufe: schritt.stufe });
         if (antwort?.grund === "eine-stufe") return ergebnis(false, "qualitaetKeine", s);
         if (!antwort?.ok) return ergebnis(false, "qualitaetFehlt", s, { liste: (antwort?.stufen || []).join(", ") || "–" });
         return ergebnis(true, "qualitaetGesetzt", s, { stufe: antwort.name || schritt.stufe });
       }
       case "youtube_video": {
-        const antwort = await youtubeVideo({ nummer: schritt.nummer, titel: schritt.titel || "" }).catch(() => null);
+        // Nur wer "Video" sagt, meint sicher keins der Kanaele.
+        const nurVideo = /\b(?:video|clip)\w*\b/.test(befehle.flach(kontext.satz || ""));
+        const antwort = await youtubeVideo({ nummer: schritt.nummer, titel: schritt.titel || "", kanalErlaubt: !nurVideo }).catch(() => null);
         if (antwort?.grund === "keine-seite") return ergebnis(false, "youtubeKeineSeite", s);
+        if (antwort?.grund === "suche") return ergebnis(false, "youtubeSuche", s, { titel: schritt.titel || "" });
+        if (antwort?.grund === "laedt-nicht") return ergebnis(false, "youtubeLaedtNicht", s);
         if (!antwort?.ok) return ergebnis(false, "youtubeKeinVideo", s);
+        if (antwort.kanal) return ergebnis(true, "youtubeKanal", s, { name: antwort.kanal });
         return ergebnis(true, "youtubeVideo", s, { titel: antwort.titel || "" });
+      }
+      case "youtube_kanal": {
+        const antwort = await youtubeKanal({ name: schritt.name || "", neuestes: schritt.neuestes === true, bereich: schritt.bereich || "" }).catch(() => null);
+        if (antwort?.grund === "kein-kanal") return ergebnis(false, "youtubeKeinKanal", s);
+        if (antwort?.grund === "suche") return ergebnis(false, "youtubeKanalFehlt", s, { name: schritt.name || "" });
+        if (antwort?.grund === "kein-video") return ergebnis(false, "youtubeKeinVideo", s);
+        if (!antwort?.ok) return ergebnis(false, "youtubeLaedtNicht", s);
+        return antwort.titel ? ergebnis(true, "youtubeNeuestes", s, { name: antwort.name, titel: antwort.titel })
+          : ergebnis(true, "youtubeKanal", s, { name: antwort.name });
+      }
+      case "youtube": {
+        if (schritt.aktion === "konto") return ergebnis(false, "youtubeKonto", s);
+        const antwort = await youtubeAktion(schritt.aktion).catch(() => null);
+        if (antwort?.grund === "keine-seite") return ergebnis(false, "youtubeNichtOffen", s);
+        if (antwort?.grund === "kein-video") return ergebnis(false, "nichtsLaeuft", s);
+        return antwort?.ok ? ergebnis(true, `yt_${schritt.aktion}`, s) : ergebnis(false, "youtubeLaedtNicht", s);
       }
       case "titel_info": {
         // Aus echten Daten (Anbieter + AniList/TMDB), nie aus dem Modell:
@@ -1757,6 +1817,17 @@ function erstellen(wege) {
     return liste;
   }
 
+  /** Der Plan der KI, an Satz, Anbieter und offenem YouTube geprueft. */
+  function planAmSatz(schritte, satz) {
+    const plan = planAnbieterUndAnsicht(planBelegen(wiederholungenWeg(schritte, satz, gespraech), satz), satz);
+    const stand = youtubeStand() || {};
+    return youtubeSteuern.wunsch(plan, satz, {
+      offen: stand.offen === true, video: stand.video === true, kanaele: stand.kanaele || [],
+      genannt: /tube/i.test(anbieterFinden(satz, anbieterListe())?.anbieter?.name || ""),
+      titel: titelklang.finden(satz, bibliothek().eintraege)?.titel || ""
+    });
+  }
+
   /**
    * Zwei Faelle, in denen das Modell beim Folgenwechsel daneben lag (E2E,
    * 16.12.2026):
@@ -1767,6 +1838,18 @@ function erstellen(wege) {
    */
   function folgeKorrigieren(schritte, satz) {
     const flach = befehle.flach(satz);
+    // "Black Clover Staffel 2 Folge 4", und das Modell laesst den Titel weg:
+    // dann suchte ELFIX die Folge beim gerade offenen Film (E2E, 22.12.2026).
+    // Steht vor der Staffel ein anderer Titel der Mediathek, gilt der.
+    const davor = flach.split(/\b(?:staffel|season|folge|episode)\b/)[0];
+    if (davor !== flach && schritte.some((x) => x.tool === "folge" && !x.titel && x.relativ === undefined)
+      && !schritte.some((x) => TITELSCHRITT(x) && x.titel)) {
+      const genannt = titelklang.finden(davor, bibliothek().eintraege, { schwelle: 0.85 })?.titel || "";
+      const laeuft = titelZurAdresse((wege.wiedergabe ? wege.wiedergabe() : {})?.url || "");
+      if (genannt && !(laeuft && titelklang.punkte(genannt, laeuft) >= 0.85)) {
+        schritte = schritte.map((x) => (x.tool === "folge" && !x.titel && x.relativ === undefined ? { ...x, titel: genannt } : x));
+      }
+    }
     if (WEITER_ALLEIN.test(flach)) {
       return schritte.map((x) => (x.tool === "folge" && x.relativ !== undefined && !x.titel ? { tool: "wiedergabe", aktion: "abspielen" } : x));
     }
@@ -1834,7 +1917,7 @@ function erstellen(wege) {
   async function planAusfuehren(planRoh, satz, quelle) {
     // Erst aussortieren, was der Satz nicht hergibt - dann sieht die Rettung
     // unten, ob ueberhaupt etwas Brauchbares uebrig ist.
-    let plan = { ...planRoh, schritte: planAnbieterUndAnsicht(planBelegen(wiederholungenWeg(planRoh.schritte, satz, gespraech), satz), satz) };
+    let plan = { ...planRoh, schritte: planAmSatz(planRoh.schritte, satz) };
     plan = { ...plan, schritte: folgeKorrigieren(werteAusSatz(plan.schritte, satz), satz) };
     const gewuenscht = wuenscheImSatz(plan.schritte, satz, (x) => titelklang.finden(x, bibliothek().eintraege)?.titel || "");
     if (JSON.stringify(gewuenscht) !== JSON.stringify(plan.schritte)) {
@@ -1920,8 +2003,8 @@ function erstellen(wege) {
         const laedt = kontext.lage.art === "spieler" && kontext.lage.dauer !== undefined && !(kontext.lage.dauer > 0)
           && ["springen", "spulen", "untertitel", "qualitaet"].includes(schritt.tool);
         if (laedt && !geoeffnet) kontext.urlVorher = "";
-        if ((geoeffnet || laedt) && BRAUCHT_PLAYER.has(schritt.tool)) {
-          const steht = (lage, i) => lage.art === "spieler" && (lage.dauer === undefined || lage.dauer > 0)
+        if ((geoeffnet || laedt) && (BRAUCHT_PLAYER.has(schritt.tool) || (schritt.tool === "watchparty" && schritt.aktion === "teilen"))) {
+          const steht = (lage, i) => steuerbar(lage) && (lage.dauer === undefined || lage.dauer > 0)
             && (!kontext.urlVorher || lage.url !== kontext.urlVorher || i >= 6);
           for (let i = 0; i < 30 && !steht(kontext.lage, i); i += 1) {
             await new Promise((fertig) => setTimeout(fertig, 500));
@@ -1941,7 +2024,8 @@ function erstellen(wege) {
         if (["folge", "oeffnen", "weiterschauen", "auswahl", "fassung", "hoster"].includes(schritt.tool)) {
           kontext.lage = await lageLesen();
         }
-        if (["oeffnen", "weiterschauen", "auswahl"].includes(schritt.tool) || (schritt.tool === "folge" && schritt.titel)) geoeffnet = true;
+        if (["oeffnen", "weiterschauen", "auswahl"].includes(schritt.tool) || (schritt.tool === "folge" && schritt.titel)
+          || (r.ok !== false && (schritt.tool === "youtube_video" || (schritt.tool === "youtube_kanal" && schritt.neuestes)))) geoeffnet = true;
       }
     } finally {
       const gesammelt = sammler;
@@ -2112,7 +2196,7 @@ function erstellen(wege) {
       // Anbieter und Ansichten kennen die festen Regeln nicht ("oeffne
       // youtube" waere dort eine Titelsuche) - ohne KI gehen sie so.
       let ohneKi = !regelnOffen && !kiFrage && (START_VERB.test(befehle.flach(satz)) || ANSICHT_VERB.test(befehle.flach(satz))
-        || anbieterFinden(satz, anbieterListe())) ? planAnbieterUndAnsicht([], satz) : [];
+        || anbieterFinden(satz, anbieterListe()) || youtubeStand()?.offen) ? planAmSatz([], satz) : [];
       // Vorschlags-Automat ohne KI: "schlag mir was vor", danach "nochmal".
       if (!ohneKi.length && !regelnOffen && typeof automat === "function") {
         const flach = befehle.flach(satz);
@@ -2153,7 +2237,7 @@ function erstellen(wege) {
       // eine Auswahl ist, entscheidet die KI selbst. Gemessen (E2E, 16.12.2026):
       // "Ton wieder an" blieb ohne Ersatz, weil eine alte Rueckfrage offen war.
       const grundKi = grund || (!kiFrage ? grundbefehl(satz, { titelImSatz }) : null);
-      if (!planAnbieterUndAnsicht(planBelegen(wiederholungenWeg(ergebnisKi.plan.schritte, satz, gespraech), satz), satz).length && !ergebnisKi.plan.frage && grundKi) {
+      if (!planAmSatz(ergebnisKi.plan.schritte, satz).length && !ergebnisKi.plan.frage && grundKi) {
         protokoll(`KI ohne Plan fuer "${satz}" - Grundbefehl ${grundKi.absicht}`);
         if (grundKi.absicht === "stumm") {
           const schon = stummSchon(satz, await lageLesen());

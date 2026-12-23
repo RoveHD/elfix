@@ -3,6 +3,27 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.1.30 — 23. Dezember 2026
+
+- **YouTube-Kanäle per Sprache.** „Öffne den Kanal“ nimmt den Kanal des laufenden Videos oder der Suche, „öffne den Kanal Domtendo“ geht von überall, „zeig mir die Shorts von …“ springt in den Reiter und „spiel das neueste Video von …“ startet es. Klingt ein Name nur ungefähr („Tom Tendo“), gewinnt der Kanal, der so klingt und bekannt ist, nicht der wortgleiche mit acht Abonnenten.
+- **Das richtige Video.** „Öffne das Video …“ sucht auf der Seite und auf YouTube und startet nur, was wirklich passt; sonst stehen die Suchergebnisse da, und ELFIX sagt es. „Das erste Video“ zählt nach dem Scrollen ab dem, was man sieht.
+- **Ganzer YouTube-Player per Sprache.** Lautstärke in Prozent, an eine Stelle springen, Tempo, Qualität, Untertitel, nächstes Video, zurück, scrollen, Abos, Später ansehen, Shorts. Vorher hieß es „Das geht nur im ELFIX-Player“. Während du sprichst, wird auch YouTube leiser.
+- **Kanalnamen werden besser verstanden.** Ist YouTube offen, kennt die Spracherkennung die Kanäle auf der Seite, deine Abos und zuletzt geöffnete Kanäle. Gemessen mit 28 künstlich gesprochenen Sätzen: 27 statt 14 wörtlich richtig. Die Liste bleibt auf dem Rechner.
+- **Behoben:** Nach „Nintendo“ suchte „Nein, öffne Domtendo“ noch einmal Nintendo; „mach Bleach an, Watchparty“ teilte, bevor die Folge offen war. „Black Clover Staffel 2 Folge 4“ suchte die Folge manchmal beim gerade offenen Titel. Titel aus der Suche enthielten „&#039;“ statt eines Apostrophs.
+- **Wann seid ihr durch?** Auf den Karten laufender Serien steht jetzt „Noch 137 Folgen · durch ~17. Apr.“. Gerechnet wird mit den Folgen der letzten fünf Wochen; reine Filler zählen nicht mit, wenn sie übersprungen werden. Bei weniger als fünf Folgen oder nach zwei Wochen Pause steht nichts da. Abschalten: Einstellungen → Aussehen → Karten.
+- **Behoben: Wer spät dazukam, hielt die ganze Runde an.** Lud die Folge beim Einsteigen länger als 2,5 Sekunden, pausierten alle, ohne dass jemand etwas gedrückt hatte. Jetzt lädt der Nachzügler in Ruhe und springt dorthin, wo die Runde inzwischen ist.
+- **Behoben: Das KI-Bild konnte minutenlang fehlen.** Dauerte ein Sprung im hochgerechneten Bild länger als etwa 0,1 Sekunden, lief es dem Film endlos hinterher und man sah nur das Original.
+- **Hey ELFIX als Chat.** Unten rechts auf der Oberfläche sitzt jetzt ein Knopf, der ein Chatfenster ausklappt. Getippte Sätze gehen denselben Weg wie gesprochene, die Antwort steht im Chat und wird nicht vorgelesen; Gesprochenes erscheint dort ebenfalls. Der Verlauf bleibt nur bis zum Beenden. Abschalten: Einstellungen → Hey ELFIX → Chatfenster.
+- **Behoben: Nach dem ✕ lief der Ton weiter.** Bleibt ELFIX für den Fernseher im Infobereich, gehen jetzt Player, Mini-Player und Anbieterseiten zu, und das Gerät meldet sich aus der laufenden Runde ab. Vorher war nur pausiert – schaute ein Freund weiter, hörte man es ohne Fenster. Die Runde der anderen läuft dabei weiter, statt mit anzuhalten.
+- **YouTube-Watchparty zeigt nur noch, wer wirklich schaut.** Bisher zählte jeder als „dabei“, dessen ELFIX lief, auch ohne offenes Video. Jetzt stehen dort nur die Leute, die dasselbe Video offen haben, und die Leiste verschwindet nach fünf Sekunden; mit der Mausbewegung kommt sie zurück. Braucht das aktualisierte Relay; mit einem älteren steht dort „im Raum“.
+- **Behoben: Ein Freund ohne offenes YouTube brach den gemeinsamen Start ab.** Die YouTube-Warteschlange wartete auf jeden im Raum, und seine Absage galt für alle. Aus demselben Grund übersprang in der Runde manchmal niemand die Sponsoren.
+- **Behoben: Hakte die Quelle einmal, war das KI-Bild bis zum Ende der Folge weg.** Jetzt setzt der Hochrechner bis zu dreimal neu an, und das Protokoll nennt den Grund.
+- **ELFIX-Intro deutlich leiser.** Es war rund 14 dB lauter als übliche Filme und Serien. Steht der Regler auf 0, bleibt es still; vorher lief es dann mit voller Lautstärke.
+- **Einstellungen übersichtlicher.** Alle Bereiche stehen links ohne Scrollen, die Übersicht ist nach denselben Gruppen sortiert, „Hey ELFIX“ und „Daten & Updates“ sind viel kürzer, Technisches ist eingeklappt. Die Suche springt direkt zur Einstellung und markiert sie. „Einstellungen exportieren“ in der Seitenleiste speicherte nur das Design und ist weg: Das Design sicherst du unter „Aussehen“, alles zusammen unter „Daten & Updates“.
+- **Watchparty speichert nur noch halb so oft.** Jeder Stand der Runde kam doppelt an und schrieb die Mediathek alle fünf Sekunden zweimal; der gleiche Stand wird jetzt übersprungen.
+- Abonnieren, Liken und Kommentieren macht ELFIX absichtlich nicht per Sprache.
+- **Upscaling „Automatisch“ nimmt jetzt Real-ESRGAN für alles** – Anime mit dem Anime-Modell, Serien und Filme mit dem allgemeinen. AnimeJaNai springt nur noch bei Anime ein, wenn die Grafikkarte für Real-ESRGAN zu langsam ist oder es sich nicht laden lässt. Wer ein Verfahren selbst gewählt hat, behält es.
+
 ## 2.1.29 — 22. Dezember 2026
 
 - **„Hey ELFIX“ hört dich auch bei laufendem Film deutlich besser.** Solange jemand spricht, prüft die genaue Erkennung jede Sekunde die letzten Sekunden Ton, statt auf eine Sprechpause zu warten. Gemessen mit 24 echten Headset-Aufnahmen: mit Film im Hintergrund 17–19 von 24 statt 8, leise gesprochen 24 statt 22; in 2:41 Minuten Filmdialog kein Fehlalarm statt einem. Ohne passende Grafikkarte bleibt es beim bisherigen Weg.

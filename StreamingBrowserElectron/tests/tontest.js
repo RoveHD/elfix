@@ -86,6 +86,16 @@ pruefe("Player: ebenso eng, nur fuer die eigene Seite",
   /setPermissionRequestHandler\(\(_inhalt, _recht, antwort\) => antwort\(false\)\)/.test(netz)
   && /String\(herkunft \|\| ""\)\.startsWith\("file:\/\/"\)/.test(netz));
 
+// --- Das ELFIX-Intro (23.12.2026: "leiser") ----------------------------------
+{
+  const intro = vm.createContext({ Math, Number });
+  vm.runInContext(`${/const INTRO_PEGEL = [^;]+;/.exec(spieler)[0]}\n${funktion(spieler, "introLautstaerke")}`, intro);
+  const laut = intro.introLautstaerke;
+  pruefe("Intro: deutlich leiser als die Folge und folgt dem Regler",
+    laut("100") <= 0.25 && laut("100") > 0.1 && Math.abs(laut("50") - laut("100") / 2) < 1e-9);
+  pruefe("Intro: Regler auf 0 ist still, nicht volle Lautstaerke", laut("0") === 0 && laut(0) === 0);
+}
+
 const fehler = pruefungen.filter((ok) => !ok).length;
 console.log(`\n${pruefungen.length - fehler}/${pruefungen.length} bestanden`);
 process.exit(fehler ? 1 : 0);

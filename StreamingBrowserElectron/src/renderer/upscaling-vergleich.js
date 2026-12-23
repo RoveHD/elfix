@@ -28,7 +28,7 @@
     },
     auto: {
       name: "Automatisch", last: "Je nach Verfahren",
-      einsatz: "Wählt AnimeJaNai für Anime und Real-ESRGAN für Filme und Serien. Bei Bedarf übernimmt Anime4K, RTX Video oder FSR 1."
+      einsatz: "Nimmt Real-ESRGAN für Anime, Serien und Filme. Bei Anime springt AnimeJaNai ein, wenn die Grafikkarte dafür zu langsam ist."
     }
   };
 

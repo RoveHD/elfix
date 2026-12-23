@@ -159,9 +159,31 @@ function nachAussen(code, zustand, zusatz = {}) {
     rev: zustand.rev,
     byId: zustand.byId,
     byName: zustand.byName,
-    members: [...zustand.members.entries()].map(([id, eintrag]) => ({ id, name: eintrag.name })),
+    // "videoId" ist das Video, das dieses Geraet gerade vorn hat. Mitglied ist
+    // schon, wer den Modus eingeschaltet hat - das heisst nicht, dass er schaut.
+    presence: true,
+    members: [...zustand.members.entries()].map(([id, eintrag]) => ({
+      id, name: eintrag.name, videoId: eintrag.videoId || ""
+    })),
     ...zusatz
   };
+}
+
+function mitgliedSetzen(zustand, id, name, konto) {
+  zustand.members.set(id, {
+    name: text(name, 40) || "Gerät", konto: text(konto, 64), at: Date.now(),
+    videoId: zustand.members.get(id)?.videoId || "",
+    meldet: zustand.members.get(id)?.meldet === true
+  });
+}
+
+/*
+ * Auf wen ein gemeinsamer Start wartet. Wer nur ELFIX offen hat und kein Video,
+ * kann nichts vorbereiten: seine Absage brach den Start fuer alle ab. Aeltere
+ * Apps sagen nichts ueber sich - auf die wird weiter gewartet.
+ */
+function startZiele(zustand) {
+  return new Set([...zustand.members].filter(([, m]) => !m.meldet || m.videoId).map(([id]) => id));
 }
 
 function mitgliedIds(zustand) {
@@ -209,7 +231,7 @@ function queueStartSenden(code, pending) {
     zustand.rev += 1;
     zustand.hooks.verteilen?.(nachAussen(code, zustand, {
       type: "ytevent", action: "pause", reason: "queue-prepare", startId: pending.startId
-    }), pending.targets);
+    }), mitgliedIds(zustand));
   }
   for (const id of pending.targets) {
     const mitglied = zustand.members.get(id);
@@ -247,7 +269,7 @@ function queueStartAnwenden(code, pending) {
   zustand.byName = pending.entry.proposedByName;
   zustand.hooks?.verteilen?.(nachAussen(code, zustand, {
     type: "ytevent", action: "video", reason: "queue-change", startId: pending.startId
-  }), pending.targets);
+  }), mitgliedIds(zustand));
 }
 
 // Eine Nachricht aus dem Netz wird zum neuen Zustand des Raums - oder nicht.
@@ -317,7 +339,7 @@ function behandeln({ nachricht, raumcode, geraetId, name, konto, senden, sendenA
       senden({ type: "yterror", room: raumcode, message: "Diese YouTube-Runde ist voll" });
       return true;
     }
-    zustand.members.set(geraetId, { name: text(name, 40) || "Gerät", konto: text(konto, 64), at: Date.now() });
+    mitgliedSetzen(zustand, geraetId, name, konto);
     // Alle bekommen den Stand: die Mitgliederliste hat sich fuer jeden
     // geaendert, und der Neue braucht ohnehin das ganze Bild.
     verteilen(nachAussen(raumcode, zustand, { reason: "join" }), mitgliedIds(zustand));
@@ -340,9 +362,22 @@ function behandeln({ nachricht, raumcode, geraetId, name, konto, senden, sendenA
   // fragt. Nichts wird dabei nachgereicht, was dieses Geraet in der Zwischen-
   // zeit getan hat - alte Ereignisse sind vorbei.
   if (art === "ytsync") {
-    zustand.members.set(geraetId, { name: text(name, 40) || "Gerät", konto: text(konto, 64), at: Date.now() });
+    mitgliedSetzen(zustand, geraetId, name, konto);
     senden(nachAussen(raumcode, zustand, { reason: "resync" }));
     queueStandAn(raumcode, geraetId, "resync");
+    return true;
+  }
+
+  // Was dieses Geraet gerade vorn hat ("" = kein Video). Bewegt die Runde nicht.
+  if (art === "ytwatch") {
+    const mitglied = zustand.members.get(geraetId);
+    const gemeldet = text(nachricht.videoId, 24);
+    const videoId = VIDEO_ID.test(gemeldet) ? gemeldet : "";
+    if (!mitglied) return true;
+    mitglied.meldet = true;
+    if (mitglied.videoId === videoId) return true;
+    mitglied.videoId = videoId;
+    verteilen(nachAussen(raumcode, zustand, { reason: "watch" }), mitgliedIds(zustand));
     return true;
   }
 
@@ -381,7 +416,7 @@ function behandeln({ nachricht, raumcode, geraetId, name, konto, senden, sendenA
       queueStandAn(raumcode, geraetId, "source-changed");
       return true;
     }
-    const ziele = fromVideoId ? mitgliedIds(zustand) : new Set([geraetId]);
+    const ziele = fromVideoId ? startZiele(zustand) : new Set([geraetId]);
     const ergebnis = zustand.queue.starten(nachricht.expectedId,
       { fromVideoId }, ziele, actor);
     if (!ergebnis.ok) queueStandAn(raumcode, geraetId, ergebnis.reason);
@@ -398,6 +433,9 @@ function behandeln({ nachricht, raumcode, geraetId, name, konto, senden, sendenA
     if (!zustand.members.has(geraetId)) return true;
     const aktion = ereignisAnwenden(zustand, nachricht, geraetId, text(name, 40) || "Gerät");
     if (!aktion) return true;
+    // Wer das Video der Runde steuert, sitzt davor - auch eine aeltere App, die
+    // "ytwatch" noch nicht kennt.
+    zustand.members.get(geraetId).videoId = zustand.videoId;
     // Auch der Absender bekommt die Nachricht zurueck. Er hat die Tat lokal
     // schon vollzogen und wendet sie nicht erneut an - aber er erfaehrt so die
     // Nummer, unter der sie angenommen wurde, und weist damit spaeter

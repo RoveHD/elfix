@@ -16,7 +16,7 @@ const ANBIETER = [{ id: "a1", name: "Aniworld", url: "https://aniworld.to/" }, {
   { id: "a4", name: "Youtube", url: "https://Youtube.com" }, { id: "a5", name: "Google", url: "https://Google.com" }];
 
 function buehne({ laeuft = null, lage = null, watchlist = [], treffer = {}, plaene = [], kiAn = true, verlauf = [], llmFehler = null,
-  empfehlungen = [], diagnose = { befunde: [], details: [] }, bibliothek = [], automatWeg = undefined } = {}) {
+  empfehlungen = [], diagnose = { befunde: [], details: [] }, bibliothek = [], automatWeg = undefined, mehr = {} } = {}) {
   const log = { gesteuert: [], geoeffnet: [], gesucht: [], gezeigt: [], antworten: [], llm: [], spieler: [], fassung: [],
     watchlist: [], zustand: [], navigiert: [], einstellung: [], upscaling: [], vorlieben: [] };
   let uhr = Date.parse("2026-12-15T20:00:00Z");
@@ -57,7 +57,8 @@ function buehne({ laeuft = null, lage = null, watchlist = [], treffer = {}, plae
     vorlieben: () => vorliebenListe,
     vorliebenSetzen: (liste) => { vorliebenListe = liste; log.vorlieben.push(liste); },
     zustand: (phase) => log.zustand.push(phase),
-    jetzt: () => uhr
+    jetzt: () => uhr,
+    ...mehr
   });
   return { a, log, warten: (ms) => { uhr += ms; } };
 }
@@ -288,6 +289,13 @@ const plan = (schritte, antwort = "", mehr = {}) => ({ sprache: "de", schritte, 
   await sag(blitzKi, "kannst du blitz starten");
   pruefe("KI: abgeschriebenes 'Blitz' wird Bleach", blitzKi.log.gesucht[0] === "Bleach", JSON.stringify(blitzKi.log.gesucht));
   pruefe("Die KI kennt die Bibliothek", blitzKi.log.llm[0]?.nachrichten[1].content.includes("Bleach"));
+  const ohneTitel = (satz) => { const b = buehne({ laeuft: SPIELER, lage: LAGE, bibliothek: ["Bleach", "Black Clover"], treffer: BLEACH,
+    plaene: [plan([{ tool: "folge", staffel: 2, folge: 4 }])] }); return sag(b, satz).then(() => b.log); };
+  const andere = await ohneTitel("bleach staffel 2 folge 4 abspielen");
+  pruefe("Folge ohne Titel im Plan: der genannte Titel zaehlt, nicht der laufende", andere.gesucht[0] === "Bleach", JSON.stringify(andere));
+  const selbe = await ohneTitel("black clover staffel 2 folge 4 abspielen");
+  const ohne = await ohneTitel("spiel mal staffel 2 folge 4");
+  pruefe("Laeuft der genannte Titel schon oder fehlt er, wechselt der Player die Folge", !selbe.gesucht.length && !ohne.gesucht.length, JSON.stringify([selbe.gesucht, ohne.gesucht]));
   const fremd = buehne({ bibliothek: ["Bleach", "Black Clover"], treffer: { "Frieren": [{ titel: "Frieren", quellen: [{ providerId: "p", url: `${ANIWORLD}/frieren` }] }] },
     plaene: [plan([{ tool: "oeffnen", titel: "Frieren" }])] });
   await sag(fremd, "öffne frieren");
@@ -403,6 +411,55 @@ const plan = (schritte, antwort = "", mehr = {}) => ({ sprache: "de", schritte, 
   const laut = buehne({ plaene: [plan([], "Hm? Soll ich dir was anmachen?")] });
   await sag(laut, "hm");
   pruefe("Auf 'hm' sagt ELFIX nichts und fragt die KI nicht", !laut.log.antworten.length && !laut.log.llm.length);
+
+  // "Mach mal Bleach an, Watch Party" teilte, bevor die Folge offen war.
+  {
+    let offen = 0; let geteiltBei = -1; const start = { art: "spieler", url: "https://aniworld.to/anime/stream/bleach/staffel-8/episode-14" };
+    const wp = buehne({ plaene: [plan([{ tool: "oeffnen", titel: "Bleach" }, { tool: "watchparty", aktion: "teilen" }])], bibliothek: ["Bleach"],
+      watchlist: [{ id: "b", titel: "Bleach", url: start.url, providerId: "a1", fortschritt: true }],
+      mehr: { wiedergabe: () => { offen += 1; return offen > 6 ? start : { art: "" }; }, spielerLage: async () => ({ titel: "Bleach", dauer: 1400, laeuft: true }),
+        watchparty: async () => { geteiltBei = offen; return { ok: true, raum: "R", titel: "Bleach" }; } } });
+    await sag(wp, "mach mal Bleach an, Watch Party");
+    pruefe("Geteilt wird erst, wenn die Folge offen ist", geteiltBei > 6, `${geteiltBei}`);
+  }
+
+  // --- YouTube: Kanaele, Videos, Steuerung (22.12.2026) ---------------------------------------
+  const YT = "https://www.youtube.com/watch?v=CZx3KYC3g7s";
+  const ytBuehne = (plaene, { video = false, kanaele = [], kanal = { ok: true, name: "Domtendo" } } = {}) => {
+    const b = buehne({ plaene, laeuft: video ? { art: "seite", url: YT, youtube: true } : null,
+      lage: video ? { youtube: true, titel: "Zelda", kanal: "Domtendo", dauer: 600, laeuft: true, stumm: false } : null,
+      mehr: { anbieterAktuell: () => ANBIETER.find((x) => /youtube/i.test(x.name)), youtubeStand: () => ({ offen: true, video, kanaele }),
+        youtubeKanal: async (w) => { b.yt.push({ kanal: w }); return kanal; }, youtubeVideo: async (w) => { b.yt.push({ video: w }); return { ok: true, titel: w.titel || "Nummer" }; },
+        youtubeAktion: async (w) => { b.yt.push({ aktion: w }); return { ok: true }; } } });
+    b.yt = [];
+    return b;
+  };
+  const ytSuche = (suche) => plan([{ tool: "anbieter", name: "YouTube", suche }]);
+  const kanalSatz = ytBuehne([ytSuche("Don Tendo")]);
+  await sag(kanalSatz, "Öffne den Kanal.");
+  pruefe("'Oeffne den Kanal' oeffnet den Kanal statt neu zu suchen", kanalSatz.yt[0]?.kanal && !kanalSatz.log.anbieter
+    && /Kanal Domtendo/.test(letzte(kanalSatz.log.antworten)?.text || ""), JSON.stringify(kanalSatz.yt));
+  const altesWort = ytBuehne([ytSuche("Nintendo")]);
+  await sag(altesWort, "Nein, er öffnet Domtendo.");
+  pruefe("Gesagtes schlaegt das Suchwort aus dem Gespraech", altesWort.yt[0]?.video?.titel === "Domtendo" && !altesWort.log.anbieter, JSON.stringify(altesWort.yt));
+  const klang = ytBuehne([ytSuche("Tom Tendo")], { kanaele: [{ name: "Domtendo", url: "https://www.youtube.com/@Domtendo" }] });
+  await sag(klang, "such nach Tom Tendo");
+  pruefe("Bekannter Kanal wird in der Suche richtig geschrieben", klang.log.anbieter?.[0]?.suche === "Domtendo", JSON.stringify(klang.log.anbieter));
+  const unsicher = ytBuehne([plan([{ tool: "youtube_kanal", name: "Xqz" }])], { kanal: { ok: false, grund: "suche" } });
+  await sag(unsicher, "öffne den Kanal Xqz");
+  pruefe("Unsicherer Kanal wird nicht als geoeffnet gemeldet", /nicht sicher/.test(letzte(unsicher.log.antworten)?.text || ""));
+  const steuern = ytBuehne([plan([{ tool: "lautstaerke", aktion: "setzen", wert: 40 }]), plan([{ tool: "springen", sekunden: 120 }]), plan([{ tool: "tempo", faktor: "1.5" }]), plan([{ tool: "folge", relativ: 1 }]), plan([{ tool: "youtube", aktion: "verlauf" }])], { video: true });
+  await sag(steuern, "stell die Lautstärke auf 40 Prozent");
+  await sag(steuern, "spring zu Minute zwei");
+  await sag(steuern, "spiel in anderthalbfacher Geschwindigkeit");
+  pruefe("Lautstaerke, Stelle und Tempo gehen im YouTube-Player", steuern.log.spieler.map((x) => x.tun).join() === "lautstaerke,stelle,tempo", JSON.stringify(steuern.log.spieler));
+  await sag(steuern, "nächste Folge");
+  pruefe("'Naechste Folge' ist auf YouTube das naechste Video", steuern.yt.at(-1)?.aktion === "naechstes_video");
+  await sag(steuern, "welcher Kanal ist das");
+  pruefe("'Welcher Kanal ist das' antwortet nur", steuern.yt.length === 1 && /von Domtendo/.test(letzte(steuern.log.antworten)?.text || ""), JSON.stringify(letzte(steuern.log.antworten)));
+  const konto = ytBuehne([plan([{ tool: "youtube", aktion: "abos" }])], { video: true });
+  await sag(konto, "abonnier den Kanal");
+  pruefe("Das YouTube-Konto wird nicht per Sprache geaendert", !konto.yt.length && /nicht per Sprache/.test(letzte(konto.log.antworten)?.text || ""));
 
   // --- Vollsteuerung: Sicherheit und Zahlen (E2E, 22.12.2026) ---------------------------------
   const loeschfrage = buehne({ plaene: [plan([{ tool: "watchlist", aktion: "entfernen", titel: "Bleach" }]), plan([{ tool: "lautstaerke", aktion: "lauter" }])],

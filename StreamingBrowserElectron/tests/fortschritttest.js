@@ -471,6 +471,24 @@ pruefe("Kurze Folgen koennen trotzdem enden",
   pruefe("Und derselbe Zeitpunkt auch nicht",
     fortschritt.watchpartyEintragAbgleichen(
       { ...erst.eintrag, watchpartyAt: fertig.updatedAt }, fertig).art === "nichts");
+
+  // Raumzustand und Meldung tragen denselben Stand; der zweite speicherte
+  // die ganze favorites.json noch einmal (23.12.2026, alle fuenf Sekunden).
+  const laufend = { ...stand, completed: false, episodeCompleted: false, position: 300, progress: 21,
+    updatedAt: "2026-08-28T21:00:00.000Z" };
+  const einmal = fortschritt.watchpartyStandUebernehmen(alt, laufend);
+  const danach = { ...alt, ...einmal.aenderung };
+  pruefe("Derselbe Stand ein zweites Mal aendert nichts",
+    einmal.art === "aendern" && fortschritt.watchpartyStandUebernehmen(danach, laufend).art === "nichts");
+  pruefe("Fuenf Sekunden weiter gilt er wieder",
+    fortschritt.watchpartyStandUebernehmen(danach, { ...laufend, position: 305,
+      updatedAt: "2026-08-28T21:00:05.000Z" }).art === "aendern");
+  pruefe("Steht hier inzwischen etwas anderes, greift er auch bei gleicher Zeit",
+    fortschritt.watchpartyStandUebernehmen({ ...danach, position: 20 }, laufend).art === "aendern");
+  const folgeFertig = { ...laufend, episodeCompleted: true };
+  pruefe("Eine abgehakte Folge stoesst die Nachsorge weiter an",
+    fortschritt.watchpartyStandUebernehmen(
+      { ...alt, ...fortschritt.watchpartyStandUebernehmen(alt, folgeFertig).aenderung }, folgeFertig).folgestaendePruefen === true);
   pruefe("Ohne Zeitpunkt im Stand geschieht nichts",
     fortschritt.watchpartyEintragAbgleichen(alt, { ...fertig, updatedAt: "" }).art === "nichts");
 }

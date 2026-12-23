@@ -90,6 +90,24 @@ const istEvent = (aktion) => (m) => m.type === "ytevent" && m.action === aktion;
     Boolean(zuZweit) && zuZweit.members.some((p) => p.id === "geraet-b"),
     zuZweit ? zuZweit.members.map((p) => p.name).join(", ") : "keine Antwort");
 
+  // Angemeldet ist nicht dasselbe wie dabei (23.12.2026).
+  pruefe("1d. Wer nur angemeldet ist, gilt nicht als zuschauend",
+    zuZweit?.presence === true && zuZweit.members.every((p) => p.videoId === ""));
+  a.leeren();
+  b.send({ type: "ytwatch", videoId: VIDEO_X });
+  const benSchaut = await a.erwarte((m) => m.type === "ytstate" && m.reason === "watch");
+  pruefe("1e. Oeffnet Ben ein Video, erfaehrt Anna, welches - ohne dass sich die Runde bewegt",
+    benSchaut?.members.find((p) => p.id === "geraet-b")?.videoId === VIDEO_X && benSchaut.rev === zuZweit.rev && benSchaut.videoId === "");
+  a.leeren();
+  b.send({ type: "ytwatch", videoId: "<script>" });
+  const benWeg = await a.erwarte((m) => m.type === "ytstate" && m.reason === "watch");
+  pruefe("1f. Schliesst er es, gilt er nicht mehr als zuschauend (Unfug zaehlt als keines)",
+    benWeg?.members.find((p) => p.id === "geraet-b")?.videoId === "");
+  a.leeren();
+  c.send({ type: "ytwatch", videoId: VIDEO_X });
+  pruefe("1g. Von draussen meldet sich niemand als zuschauend",
+    await a.erwarte((m) => m.type === "ytstate" && m.reason === "watch", 400) === null);
+
   // Wer nicht beigetreten ist, steuert auch nichts.
   a.leeren();
   c.send({ type: "ytevent", action: "video", videoId: VIDEO_Y });

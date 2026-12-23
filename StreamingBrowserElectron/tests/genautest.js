@@ -277,6 +277,31 @@ function spielerKontext(bild) {
   }
 
   {
+    // Protokoll 22.12.2026, 23:44: Einstieg in die laufende Runde, die Quelle
+    // braucht laenger als 2,5 s, und das Relay reicht das Play noch einmal nach.
+    const bild = videoBauen(0);
+    const { c, aktionen } = spielerKontext(bild);
+    vm.runInContext("inRunde = true", c);
+    bild.readyState = 2;
+    const los = Date.now();
+    const play = (stelle) => c.steuernAusRunde({ tun: "stelle", stelle, laufen: true, springen: true, wartenMs: 100, nachzuegler: true });
+    play(70);
+    await schlaf(3000);
+    const spruenge = bild.spuren.spruenge;
+    play(73);
+    await schlaf(50);
+    pruefe("Das nachgereichte Play stoert das Laden nicht", bild.spuren.spruenge === spruenge);
+    pruefe("Der Nachzuegler meldet der Runde keine Pause", !aktionen.some(([tat]) => tat === "pause"), JSON.stringify(aktionen));
+    await schlaf(350);
+    bild.readyState = 4;
+    await schlaf(150);
+    const soll = 70 + (Date.now() - los) / 1000 - 0.1;
+    pruefe("Geladen laeuft er und steht, wo die Runde steht", !bild.paused && Math.abs(bild.currentTime - soll) < 0.3,
+      `${bild.currentTime.toFixed(2)} statt ${soll.toFixed(2)}`);
+    pruefe("Auch das Aufholen meldet nichts an die Runde", aktionen.length === 0, JSON.stringify(aktionen));
+  }
+
+  {
     const bild = videoBauen(0);
     const { c } = spielerKontext(bild);
     const frist = Date.now() + 200;

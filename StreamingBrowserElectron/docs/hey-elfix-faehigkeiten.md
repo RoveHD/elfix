@@ -60,7 +60,7 @@ Jede Funktion läuft über den vorhandenen Handler der App, nie über simulierte
 | Datenordner öffnen | nein |  | – |
 | Sicherung speichern | nein |  | – |
 
-## Einstellungen (89)
+## Einstellungen (90)
 
 Jeder Wert jeder Einstellung wurde einmal in der echten App gesetzt und zurückgelesen (233 Werte, 0 falsch). Ausgenommen sind die mit „–“: Sie bauen Verbindungen nach außen auf oder starten Dienste, und der Test läuft bewusst abgeschottet.
 
@@ -146,9 +146,11 @@ Dass ein Wert annehmbar ist, heißt nicht, dass jede Formulierung dafür geteste
 | Seitenleiste automatisch einklappen | an / aus | ja |
 | Kompakte Kopfzeile | an / aus | ja |
 | Anbieterleiste | an / aus | ja |
+| „Noch N Folgen“ auf den Karten | an / aus | noch nicht |
 | „Hey ELFIX“ hört zu | an / aus | – |
 | Antworten vorlesen | an / aus | ja |
 | Gesprächsmodus | an / aus | ja |
+| Chatfenster | an / aus | ja |
 | Film leiser beim Reden | an / aus | ja |
 | Gedächtnis | an / aus | ja |
 | Genaue Erkennung | an / aus | ja |

@@ -3418,6 +3418,26 @@ h1 {
   display: none;
 }
 
+/* "Noch 98 Folgen · durch ~4. März" unter dem Fortschritt. */
+.favorite-card .favorite-prognose {
+  position: relative;
+  z-index: 1;
+  display: block;
+  margin-top: 4px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 650;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.88);
+}
+
+.favorite-card .favorite-prognose[hidden],
+.app-shell.hide-prognose .favorite-card .favorite-prognose {
+  display: none;
+}
+
 /* Der Durchlauf-Hinweis. Er steht ueber dem Fortschrittsbalken und beantwortet
    die Frage, die eine Karte in "Weiterschauen" sonst offen laesst: warum steht
    diese Serie hier, ich habe sie doch gesehen?
@@ -9369,9 +9389,95 @@ button:focus-visible,
   margin: 0 0 16px;
 }
 
+/* Die Leiste zeigt alle Bereiche auf einen Blick: eine Zeile je Bereich
+   (23.12.2026). Mit Hinweiszeilen und drei Knoepfen darunter passten acht von
+   fuenfzehn hinein, der Rest lag hinter einem Scrollbalken. */
+.settings-modal .settings-tabs {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+.settings-modal .settings-nav {
+  gap: 2px;
+}
+
+.settings-modal .settings-nav .tab {
+  min-height: 36px;
+  padding: 6px 12px;
+  grid-template-rows: max-content;
+}
+
+.settings-modal .settings-nav .tab > span {
+  grid-row: 1;
+}
+
+.settings-modal .design-sichern {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Niedrige Fenster: enger, damit trotzdem alles hineinpasst. */
+@media (max-height: 860px) {
+  .settings-modal .settings-tabs { padding-top: 12px; gap: 8px; }
+  .settings-modal .settings-nav { gap: 0; }
+  .settings-modal .settings-nav .tab { min-height: 31px; padding-block: 4px; }
+  .settings-modal .settings-nav-section { margin: 7px 0 1px; }
+  .settings-modal .settings-sidebar-status { grid-auto-flow: column; justify-content: space-between; padding-top: 8px; }
+}
+
+/* Das Schliessen-Kreuz lag auf dem Suchfeld. */
+.settings-modal .settings-shell:not(.is-appearance-editor) .settings-topbar {
+  padding-right: 68px;
+}
+
+.settings-modal .settings-home-gruppen {
+  display: grid;
+  gap: 22px;
+}
+
+.settings-modal .settings-home-gruppen h4 {
+  margin: 0 0 10px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.settings-modal .settings-home-card,
+.settings-modal .settings-result {
+  border-radius: 14px;
+  padding: 14px 16px;
+}
+
+.settings-modal .settings-home-card strong {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 4px;
+}
+
+.settings-modal .settings-home-card i {
+  width: 18px;
+  color: var(--accent);
+  font-style: normal;
+  text-align: center;
+}
+
+.settings-modal .settings-page .is-gefunden {
+  border-radius: 8px;
+  outline: 2px solid var(--accent) !important;
+  outline-offset: 4px;
+}
+
+.settings-modal .settings-group .setting-row > .danger-action {
+  flex: none;
+  width: auto;
+}
+
 /* Die Uebersicht: gleichmaessige Kacheln statt einer langen Spalte. */
 .settings-modal .settings-home-grid {
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
   gap: 12px;
 }
 
@@ -9440,7 +9546,7 @@ button:focus-visible,
    Der Fluss sitzt in .settings-spalten und nicht in der Seite selbst: die
    Seite ist der Scrollbereich mit fester Hoehe, Spalten liefen dort
    seitwaerts aus dem Bild. Die Huelle hat keine feste Hoehe und waechst. */
-.settings-modal .settings-page.is-active:not([data-page="appearance"]):not([data-page="providers"]):not([data-page="settingsHome"]):not([data-page="data"]) {
+.settings-modal .settings-page.is-active:not([data-page="appearance"]):not([data-page="providers"]):not([data-page="settingsHome"]) {
   max-width: none;
 }
 
@@ -9467,7 +9573,7 @@ button:focus-visible,
 }
 
 /* Die Uebersicht ebenso breit wie der Rest. */
-.settings-modal .settings-page[data-page="settingsHome"] {
+.settings-modal .settings-page[data-page="settingsHome"]:not([data-page="appearance"]):not([data-page="providers"]) {
   max-width: 1500px;
 }
 
@@ -9827,3 +9933,150 @@ button:focus-visible,
   align-self: flex-start;
 }
 
+/* --- Hey-ELFIX-Chat unten rechts (elfix-chat.js) ------------------------------ */
+.elfix-chat[hidden],
+.elfix-chat [hidden] { display: none; }
+.elfix-chat {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 9000;
+  color: var(--text);
+}
+.elfix-chat-knopf {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  color: white;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  transition: transform calc(0.16s * var(--animation-speed, 1)) ease;
+}
+.elfix-chat-knopf:hover { transform: scale(1.06); }
+.elfix-chat.is-offen .elfix-chat-knopf { display: none; }
+.elfix-chat-punkt {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--red);
+  border: 2px solid var(--bg-card);
+}
+.elfix-chat-fenster {
+  display: flex;
+  flex-direction: column;
+  width: min(370px, calc(100vw - 48px));
+  height: min(540px, calc(100vh - 130px));
+  border-radius: 18px;
+  overflow: hidden;
+  background: var(--bg-card);
+  border: 1px solid color-mix(in srgb, var(--text), transparent 88%);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  transform-origin: bottom right;
+  animation: elfix-chat-auf calc(0.18s * var(--animation-speed, 1)) ease both;
+}
+@keyframes elfix-chat-auf { from { opacity: 0; transform: translateY(14px) scale(0.96); } }
+.elfix-chat header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 12px 10px 12px 16px;
+  border-bottom: 1px solid color-mix(in srgb, var(--text), transparent 92%);
+}
+.elfix-chat-name { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.elfix-chat-name strong { font-size: 15px; }
+.elfix-chat-name small { font-size: 12px; color: var(--text-secondary); }
+.elfix-chat header button,
+.elfix-chat form button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 17px;
+  cursor: pointer;
+}
+.elfix-chat header button:hover,
+.elfix-chat form button:hover { background: color-mix(in srgb, var(--text), transparent 90%); color: var(--text); }
+.elfix-chat-verlauf {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  user-select: text;
+}
+.elfix-chat-blase {
+  max-width: 84%;
+  padding: 9px 13px;
+  border-radius: 16px;
+  font-size: 14px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.elfix-chat-blase.von-mir { align-self: flex-end; background: var(--accent); color: white; border-bottom-right-radius: 5px; }
+.elfix-chat-blase.von-elfix { align-self: flex-start; background: color-mix(in srgb, var(--text), transparent 91%); border-bottom-left-radius: 5px; }
+.elfix-chat-tippt { display: flex; gap: 5px; padding: 13px; }
+.elfix-chat-tippt i { width: 7px; height: 7px; border-radius: 50%; background: var(--text-secondary); animation: assistent-puls 1.1s ease-in-out infinite; }
+.elfix-chat-tippt i:nth-child(2) { animation-delay: 0.15s; }
+.elfix-chat-tippt i:nth-child(3) { animation-delay: 0.3s; }
+.elfix-chat-start { color: var(--text-secondary); font-size: 14px; line-height: 1.45; }
+.elfix-chat-beispiele,
+.elfix-chat-wahl { display: flex; flex-direction: column; align-items: flex-start; gap: 7px; margin-top: 12px; }
+.elfix-chat-wahl { margin: 0; }
+.elfix-chat-beispiele button,
+.elfix-chat-wahl button {
+  max-width: 100%;
+  padding: 8px 13px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--accent), transparent 45%);
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.elfix-chat-beispiele button:hover,
+.elfix-chat-wahl button:hover { background: color-mix(in srgb, var(--accent), transparent 78%); }
+.elfix-chat-wahl small { margin-left: 7px; color: var(--text-secondary); }
+.elfix-chat form {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 10px;
+  border-top: 1px solid color-mix(in srgb, var(--text), transparent 92%);
+}
+.elfix-chat form input {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 19px;
+  border: 1px solid color-mix(in srgb, var(--text), transparent 86%);
+  background: color-mix(in srgb, var(--text), transparent 95%);
+  color: var(--text);
+  font-size: 14px;
+}
+.elfix-chat form button[type="submit"] { background: var(--accent); color: white; }
+.elfix-chat form button:disabled { opacity: 0.45; cursor: default; }
+/* Hinweise stehen ueber dem Knopf bzw. neben dem offenen Chat. */
+body.hat-elfix-chat .toast-stack { bottom: 92px; }
+body.hat-elfix-chat:has(.elfix-chat.is-offen) .toast-stack { right: 410px; bottom: 24px; }
+/* Die Karussellpunkte liegen sonst unter dem Knopf. */
+body.hat-elfix-chat .hero-dots { margin-right: 64px; }

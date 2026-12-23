@@ -395,6 +395,27 @@ async function propose(who, item) {
       && ytCommittedA?.url === newUrl && ytCommittedB?.url === newUrl,
     JSON.stringify({ a: ytCommittedA, b: ytCommittedB, expected: newUrl }));
 
+    // Ben hat nur noch ELFIX offen, kein Video (23.12.2026). Seine App kann
+    // nichts vorbereiten; frueher brach ihre Absage den Start fuer alle ab.
+    b.send({ type: "ytwatch", videoId: newVideo });
+    b.send({ type: "ytwatch", videoId: "" });
+    a.send({ type: "ytwatch", videoId: newVideo });
+    await b.wait(message => message.type === "ytstate" && message.reason === "watch"
+      && message.members.some(p => p.id === "queue-a" && p.videoId === newVideo), "YT presence");
+    atA = a.mark();
+    a.send({ type: "ytqueue:propose", item: { videoId: oldVideo, url: oldUrl, title: "Old YT" } });
+    const ytDritter = await a.wait(message => ytQueueState(message) && message.items?.some(item => item.videoId === oldVideo),
+      "YT third proposal", 1600, atA);
+    atA = a.mark(); atB = b.mark();
+    a.send({ type: "ytqueue:advance", expectedId: ytDritter?.items.find(item => item.videoId === oldVideo)?.id, fromVideoId: newVideo });
+    const ytAllein = await a.wait(message => message.type === "ytqueue:start", "YT start without idle member", 1600, atA);
+    a.send({ type: "ytqueue:started", startId: ytAllein?.startId, ok: true });
+    const ytBeiA = await a.wait(message => message.type === "ytevent" && message.reason === "queue-change", "YT commit A", 1600, atA);
+    const ytBeiB = await b.wait(message => message.type === "ytevent" && message.reason === "queue-change", "YT commit idle B", 1600, atB);
+    check("a member without an open video neither blocks the start nor misses the new state",
+      ytBeiA?.videoId === oldVideo && ytBeiB?.videoId === oldVideo
+      && await b.absent(message => message.type === "ytqueue:start", 200, atB));
+
     // The fresh join must not reuse B's preceding opt-in from the socket
     // which has gone away.
     b.close();

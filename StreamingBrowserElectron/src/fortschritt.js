@@ -2224,6 +2224,15 @@ function watchpartyStandUebernehmen(lokal, stand) {
     aenderung.hideFromContinueWatching = false;
   }
 
+  // Derselbe Stand kommt zweimal: im Raumzustand und gleich darauf als Meldung.
+  // Steht schon alles da, gibt es nichts zu speichern (gemessen 23.12.2026:
+  // alle fuenf Sekunden eine zweite, gleiche favorites.json mit 1,15 MB). Eine
+  // abgehakte Folge laeuft weiter durch - sie stoesst die Nachsorge an.
+  const folgeFertig = aenderung.episodeCompleted && !aenderung.completed;
+  if (!folgeFertig && Object.keys(aenderung).every((feld) => Object.is(aenderung[feld], lokal[feld]))) {
+    return { art: "nichts" };
+  }
+
   return {
     art: "aendern",
     aenderung,

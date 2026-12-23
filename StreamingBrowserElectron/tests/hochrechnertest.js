@@ -393,8 +393,8 @@ pruefe("Einstellung: Verfahren und Stufe ueberstehen das Speichern",
 }
 
 /* ------------------------- "Automatisch" ueber den Hochrechner (10.12.2026) */
-pruefe("Automatisch: AnimeJaNai bei Anime, sonst Real-ESRGAN",
-  main.includes('return spielerUpscalingAnimation() ? "animejanai" : "realesrgan";'));
+pruefe("Automatisch: Real-ESRGAN fuer alles, AnimeJaNai nur als Ersatz bei Anime",
+  main.includes('return spielerUpscalingAnimation() && realesrganFuerAnimeZuSchwach() ? "animejanai" : "realesrgan";'));
 pruefe("Automatisch lädt beim Start der installierten App und in der Entwicklungsfassung nie",
   /function hochrechnerDarfLaden\(laden\) \{\s*if \(settings\.playback\?\.videoUpscalingMethod !== "auto"\) return true;\s*return laden === true && app\.isPackaged;/.test(main)
   && main.includes("syncFern();\n  syncHochrechner({ laden: true });")
@@ -423,6 +423,40 @@ pruefe("Upscaling an/aus in der Runde lädt weder Original noch Raum neu",
   toggleStart > 0 && toggleEnde > toggleStart && !/\b(starten|pauseAnfordern|startAnfordern|stelleSetzen)\(/.test(toggleCode)
   && toggleCode.includes("ueberVerbergen();") && toggleCode.includes("if (gleicheAusgabe) {"));
 
+// Ein gescheiterter Lauf beendet nicht das KI-Bild der ganzen Folge (23.12.2026).
+const neuAnsetzen = (async () => {
+  const { Hochrechner } = require("../src/hochrechner-dienst");
+  const ordner = fs.mkdtempSync(path.join(require("os").tmpdir(), "elfix-kette-"));
+  const lauf = async (fehlerText, wannGut, extra = {}) => {
+    const h = new Hochrechner({ ordner: "x", zugang: () => "", log: () => {} });
+    const s = { ordner: fs.mkdtempSync(path.join(ordner, "s")), quelle: { dauer: 1400 }, lauf: null };
+    let starts = 0;
+    h.laufStarten = (sitzung, ab) => {
+      starts += 1;
+      sitzung.lauf = { ab, fehler: fehlerText, ende: starts < wannGut, code: starts < wannGut ? 1 : 0, bilder: 0, bilderAm: Date.now(), ...extra };
+      if (starts >= wannGut) fs.writeFileSync(h.stueckDatei(sitzung, ab), "bild");
+    };
+    let status = 0;
+    for (let anfrage = 0; anfrage < 7 && status !== 200; anfrage++) {
+      const antwort = new (require("node:stream").PassThrough)();
+      antwort.writeHead = (code) => { status = code; };
+      antwort.resume();
+      await h.stueckSenden(s, 12, antwort);
+    }
+    return { status, starts };
+  };
+  const einmal = await lauf("animejanai: Invalid data found when processing input", 2);
+  pruefe("Scheitert die Kette einmal, setzt die naechste Anfrage neu an", einmal.status === 200 && einmal.starts === 2, JSON.stringify(einmal));
+  const immer = await lauf("quelle: 404", 99);
+  pruefe("Scheitert sie immer, ist nach drei Neuansaetzen Schluss", immer.status === 502 && immer.starts === 4, JSON.stringify(immer));
+  const voll = await lauf("stuecke: No space left on device", 99);
+  const start = await lauf("start: ENOENT", 99, { fehlerhaft: true });
+  pruefe("Volle Platte und Startfehler werden nicht wiederholt", voll.starts === 1 && start.starts === 1);
+  fs.rmSync(ordner, { recursive: true, force: true });
+})();
+
+neuAnsetzen.then(() => {
 const fehler = pruefungen.filter((ok) => !ok).length;
 console.log(`\n${pruefungen.length - fehler}/${pruefungen.length} bestanden`);
 process.exit(fehler ? 1 : 0);
+}).catch((fehler) => { console.error(fehler); process.exit(1); });
