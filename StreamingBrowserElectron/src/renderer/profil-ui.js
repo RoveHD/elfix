@@ -692,13 +692,57 @@
     const amTag = (at) => (at ? new Date(at).toLocaleDateString("de-DE") : "");
     const viele = (n) => Number(n).toLocaleString("de-DE");
     let erfolgAuf = "";
+    const gruppenAuf = new Set(["Schauen"]);
+
+    /** Ein aufklappbarer Bereich. Bei tausend Erfolgen entsteht der Inhalt erst beim Aufklappen. */
+    function erfolgGruppe(name, da, gesamt, fuellen) {
+      const k = el("details", "erfolg-gruppe", null, { open: gruppenAuf.has(name) });
+      const kopfzeile = el("summary", "");
+      kopfzeile.append(el("strong", "", name), el("progress", "", null, { max: gesamt, value: da, "aria-label": `${da} von ${gesamt}` }), el("small", "", `${da} / ${gesamt}`));
+      k.append(kopfzeile);
+      const bauen = () => { if (k.children.length === 1) k.append(...fuellen()); };
+      if (k.open) bauen();
+      k.addEventListener("toggle", () => { if (k.open) { gruppenAuf.add(name); bauen(); } else gruppenAuf.delete(name); });
+      return k;
+    }
+
+    function erfolgMeister(m) {
+      const k = el("details", `erfolg-meister erfolg-rang-${Math.max(0, m.rang)}${m.stufe ? " ist-da" : ""}${m.ziel ? "" : " ist-voll"}`, null, { open: erfolgAuf === m.id });
+      const zusammen = el("summary", "");
+      const text = el("span", "erfolg-text");
+      text.append(el("small", "", m.stufe ? `${m.name} · ${RAENGE[m.rang]}` : m.name), el("strong", "", m.titel || "Noch offen"),
+        el("span", "", m.naechste ? `${m.stufe ? "Als Nächstes: " : ""}${m.naechste.text}` : `${m.text} – alles geschafft`));
+      const punkte = el("span", "erfolg-stufen", null, { "aria-label": `Stufe ${m.stufe} von ${m.stufen}` });
+      for (const st of m.alle) punkte.append(el("i", `erfolg-rang-${st.rang}${st.da ? " ist-da" : ""}`));
+      zusammen.append(el("span", "erfolg-bild", m.zeichen), text, punkte);
+      if (m.ziel) zusammen.append(el("progress", "", null, { max: m.ziel - m.von, value: Math.max(0, m.wert - m.von), "aria-label": `${m.wert} von ${m.ziel}` }), el("small", "erfolg-wert", `${viele(m.wert)} / ${viele(m.ziel)}`));
+      k.append(zusammen);
+      const leiterBauen = () => {
+        if (k.querySelector("ol")) return;
+        const leiter = el("ol", "");
+        for (const st of m.alle) {
+          const zeile = el("li", `erfolg-rang-${st.rang}${st.da ? " ist-da" : ""}`);
+          zeile.append(el("b", "", RAENGE[st.rang]), el("span", "", `${st.titel} – ${st.text}`), el("small", "", st.da ? amTag(st.at) || "✓" : ""));
+          leiter.append(zeile);
+        }
+        k.append(leiter);
+      };
+      if (k.open) leiterBauen();
+      k.addEventListener("toggle", () => {
+        if (!k.open) { if (erfolgAuf === m.id) erfolgAuf = ""; return; }
+        erfolgAuf = m.id;
+        leiterBauen();
+        for (const andere of teile.erfolge.querySelectorAll(".erfolg-meister[open]")) if (andere !== k) andere.open = false;
+      });
+      return k;
+    }
 
     function erfolgeBauen({ stand: s, meisterungen, geheime, wahl }) {
       const kopfteil = el("div", "erfolg-kopf");
       const zahl = el("div", "erfolg-level");
       zahl.append(el("small", "", "Level"), el("strong", "", String(s.level)));
       const daneben = el("div", "erfolg-kopf-text");
-      daneben.append(el("strong", "", `${s.erreicht} von ${s.gesamt} Erfolgen`),
+      daneben.append(el("strong", "", `${viele(s.erreicht)} von ${viele(s.gesamt)} Erfolgen`),
         el("progress", "", null, { max: s.bis, value: s.seit, "aria-label": `Bis Level ${s.level + 1}` }),
         el("small", "", `Noch ${viele(s.bis - s.seit)} Punkte bis Level ${s.level + 1} · ${viele(s.punkte)} insgesamt`));
       kopfteil.append(zahl, daneben);
@@ -723,7 +767,7 @@
       const kinder = [el("h4", "", "Deine Erfolge"), kopfteil, schalter];
       // Was fast geschafft ist, steht oben: das ist der Grund, noch eine Folge zu schauen.
       const anteil = (m) => (m.ziel ? (m.wert - m.von) / (m.ziel - m.von) : 0);
-      const nah = meisterungen.filter((m) => m.ziel && m.wert > 0 && !["sammler", "vollendet"].includes(m.id)).sort((a, b) => anteil(b) - anteil(a)).slice(0, 3);
+      const nah = meisterungen.filter((m) => m.ziel && m.wert > 0 && m.nah).sort((a, b) => anteil(b) - anteil(a)).slice(0, 5);
       if (nah.length) {
         const liste = el("div", "erfolg-nah");
         for (const m of nah) {
@@ -735,45 +779,27 @@
         }
         kinder.push(el("h5", "", "Fast geschafft"), liste);
       }
+      kinder.push(el("h5", "", "Alle Erfolge"));
       for (const gruppe of [...new Set(meisterungen.map((m) => m.gruppe))]) {
-        const feld = el("div", "erfolg-gitter");
-        for (const m of meisterungen.filter((x) => x.gruppe === gruppe)) {
-          const k = el("details", `erfolg-meister erfolg-rang-${Math.max(0, m.rang)}${m.stufe ? " ist-da" : ""}${m.ziel ? "" : " ist-voll"}`, null, { open: erfolgAuf === m.id });
-          k.addEventListener("toggle", () => {
-            if (!k.open) { if (erfolgAuf === m.id) erfolgAuf = ""; return; }
-            erfolgAuf = m.id;
-            for (const andere of teile.erfolge.querySelectorAll("details[open]")) if (andere !== k) andere.open = false;
-          });
-          const zusammen = el("summary", "");
-          const text = el("span", "erfolg-text");
-          text.append(el("small", "", m.stufe ? `${m.name} · ${RAENGE[m.rang]}` : m.name), el("strong", "", m.titel || "Noch offen"),
-            el("span", "", m.naechste ? `${m.stufe ? "Als Nächstes: " : ""}${m.naechste.text}` : `${m.text} – alles geschafft`));
-          const punkte = el("span", "erfolg-stufen", null, { "aria-label": `Stufe ${m.stufe} von ${m.stufen}` });
-          for (const st of m.alle) punkte.append(el("i", `erfolg-rang-${st.rang}${st.da ? " ist-da" : ""}`));
-          zusammen.append(el("span", "erfolg-bild", m.zeichen), text, punkte);
-          if (m.ziel) zusammen.append(el("progress", "", null, { max: m.ziel - m.von, value: Math.max(0, m.wert - m.von), "aria-label": `${m.wert} von ${m.ziel}` }), el("small", "erfolg-wert", `${viele(m.wert)} / ${viele(m.ziel)}`));
-          const leiter = el("ol", "");
-          for (const st of m.alle) {
-            const zeile = el("li", `erfolg-rang-${st.rang}${st.da ? " ist-da" : ""}`);
-            zeile.append(el("b", "", RAENGE[st.rang]), el("span", "", `${st.titel} – ${st.text}`), el("small", "", st.da ? amTag(st.at) || "✓" : ""));
-            leiter.append(zeile);
-          }
-          k.append(zusammen, leiter);
-          feld.append(k);
-        }
-        kinder.push(el("h5", "", gruppe), feld);
+        const drin = meisterungen.filter((m) => m.gruppe === gruppe);
+        kinder.push(erfolgGruppe(gruppe, drin.reduce((n, m) => n + m.stufe, 0), drin.reduce((n, m) => n + m.stufen, 0), () => {
+          const feld = el("div", "erfolg-gitter");
+          feld.append(...drin.map(erfolgMeister));
+          return [feld];
+        }));
       }
       const offen = geheime.filter((g) => !g.da).length;
-      const feld = el("div", "erfolg-gitter ist-klein");
-      for (const g of geheime.filter((x) => x.da)) {
-        const k = el("div", "erfolg-geheimnis erfolg-rang-geheim");
-        const text = el("span", "erfolg-text");
-        text.append(el("strong", "", g.name), el("span", "", g.text), el("small", "", amTag(g.at)));
-        k.append(el("span", "erfolg-bild", g.zeichen), text);
-        feld.append(k);
-      }
-      kinder.push(el("h5", "", `Geheim · ${geheime.length - offen} von ${geheime.length}`), feld,
-        el("p", "profil-hinweis", offen ? `${offen} sind noch verborgen. Wie man sie bekommt, steht erst da, wenn du sie hast.` : "Alle Geheimnisse gelüftet."));
+      kinder.push(erfolgGruppe("Geheim", geheime.length - offen, geheime.length, () => {
+        const feld = el("div", "erfolg-gitter");
+        for (const g of geheime.filter((x) => x.da)) {
+          const k = el("div", "erfolg-geheimnis erfolg-rang-geheim");
+          const text = el("span", "erfolg-text");
+          text.append(el("strong", "", g.name), el("span", "", g.text), el("small", "", amTag(g.at)));
+          k.append(el("span", "erfolg-bild", g.zeichen), text);
+          feld.append(k);
+        }
+        return [feld, el("p", "profil-hinweis", offen ? `${offen} sind noch verborgen. Wie man sie bekommt, steht erst da, wenn du sie hast.` : "Alle Geheimnisse gelüftet.")];
+      }));
       return kinder;
     }
 

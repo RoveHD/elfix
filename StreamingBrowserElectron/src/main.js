@@ -10159,14 +10159,14 @@ function folgeGesehen(key, staffel, folge) {
 
 let erfolgeStand = null;
 function erfolgeRechnen(alles = watchStatistik("alles")) {
-  const messung = erfolge.messen({ sitzungen: loadSitzungen(), alles, favoriten: favorites, zaehler: freundeApp.zaehler,
+  const messung = erfolge.messen({ sitzungen: loadSitzungen(), info: sitzungInfoFinden(), alles, favoriten: favorites, zaehler: freundeApp.zaehler,
     freunde: (freunde.stand?.freunde || []).length, titelVon: (f) => cleanBaseMediaTitle(f.title, f.url) || f.title });
   const ergebnis = erfolge.auswerten(messung, freundeApp.erfolge);
   erfolgeStand = ergebnis;
   if (ergebnis.neu.length) erfolgeZeigen(erfolge.meldungen(ergebnis.neu));
   else if (ergebnis.uebernommen) {
-    erfolgeZeigen([{ id: "anfang", zeichen: "🏆", name: `${ergebnis.uebernommen} ${ergebnis.uebernommen === 1 ? "Erfolg" : "Erfolge"} zum Start`, rang: 5, rangName: "", stufen: 1, meisterung: "",
-      kopf: `Level ${ergebnis.stand.level}`, text: "Schon verdient mit allem, was du bisher geschaut hast.", punkte: ergebnis.stand.punkte }]);
+    erfolgeZeigen([{ id: "anfang", zeichen: "🏆", name: `${ergebnis.uebernommen} ${ergebnis.uebernommen === 1 ? "Erfolg" : "Erfolge"} ${ergebnis.erstesMal ? "zum Start" : "dazu"}`, rang: 5, rangName: "", stufen: 1, meisterung: "",
+      kopf: `Level ${ergebnis.stand.level}`, text: ergebnis.erstesMal ? "Schon verdient mit allem, was du bisher geschaut hast." : `Es gibt jetzt ${ergebnis.stand.gesamt.toLocaleString("de-DE")} Erfolge. Diese hattest du schon verdient.`, punkte: ergebnis.uebernommenPunkte }]);
   }
   if (JSON.stringify(ergebnis.bekannt) !== JSON.stringify(freundeApp.erfolge)) {
     freundeApp.erfolge = ergebnis.bekannt;
@@ -18838,7 +18838,24 @@ function sitzungTitelSchluessel(quelle) {
   return `${typ}|${titel}`;
 }
 
-function sitzungTitelInfo(sitzung, seiten = {}, nachId = null, nachTitel = null) {
+/** Pfad des Titels ohne Folge und ohne Anbieterhost - der wechselt gelegentlich. */
+function werkPfad(url) {
+  const schluessel = taste.urlSchluessel(url);
+  const ab = schluessel.indexOf("/");
+  return ab > 0 ? schluessel.slice(ab) : "";
+}
+
+/** Alle gemerkten Seiten mit Genres nach ihrem Titelpfad. Einmal je Auswertung. */
+function seitenNachWerk(seiten) {
+  const karte = new Map();
+  for (const [adresse, seite] of Object.entries(seiten)) {
+    const pfad = seite?.genres?.length ? werkPfad(adresse) : "";
+    if (pfad.length > 1) karte.set(pfad, seite);
+  }
+  return karte;
+}
+
+function sitzungTitelInfo(sitzung, seiten = {}, nachId = null, nachTitel = null, nachWerk = null) {
   const genau = nachId
     ? nachId.get(sitzung?.favoriteId)
     : favorites.find((eintrag) => eintrag.id === sitzung?.favoriteId);
@@ -18849,7 +18866,11 @@ function sitzungTitelInfo(sitzung, seiten = {}, nachId = null, nachTitel = null)
   // Nachgesehen wird unter der Adresse des Titels, nicht der der Folge: der
   // Geschmack-Cache kennt Serienseiten, und eine Folgenadresse steht dort nie.
   // Genau daran fielen anfangs alle Genres aus.
-  const seite = seiten[String(favorite?.url || "")] || seiten[String(sitzung?.url || "")];
+  // Der Favorit steht aber meist auf einer Folge und mitunter auf einer frueheren
+  // Adresse des Anbieters: bis 2.1.32 fanden so nur 91 von 1599 Sitzungen ihre
+  // Genres. Deshalb danach ueber das Werk.
+  const seite = seiten[String(favorite?.url || "")] || seiten[String(sitzung?.url || "")]
+    || nachWerk?.get(werkPfad(favorite?.url)) || nachWerk?.get(werkPfad(sitzung?.url));
   // Genres kommen vom Anbieter, aus dem Geschmack-Cache. Der Metadaten-Cache
   // haette ebenfalls welche, ist aber nur ueber den asynchronen Client
   // erreichbar - und eine Auswertung soll keine Abrufe ausloesen.
@@ -19100,9 +19121,8 @@ function zeitraumGrenzen(name, jetzt = Date.now()) {
 // Die eine Stelle, an der Statistiken entstehen. Alles, was die Oberflaeche
 // zeigt, kommt hier heraus - damit es keine zweite Rechenart gibt, die
 // irgendwann andere Zahlen liefert.
-function watchStatistik(zeitraum = "alles") {
-  const sitzungen = loadSitzungen();
-  const grenzen = zeitraumGrenzen(zeitraum);
+/** Was ueber den Titel einer Sitzung bekannt ist: Genres, Bild, Raum. */
+function sitzungInfoFinden() {
   let seiten = {};
   try { seiten = loadTasteCache()?.pages || {}; } catch { seiten = {}; }
   // Einmal je Auswertung statt einer linearen Suche je Sitzung - siehe
@@ -19125,10 +19145,17 @@ function watchStatistik(zeitraum = "alles") {
       nachTitel.set(schluessel, favorite);
     }
   }
+  const nachWerk = seitenNachWerk(seiten);
+  return (sitzung) => sitzungTitelInfo(sitzung, seiten, nachId, nachTitel, nachWerk);
+}
+
+function watchStatistik(zeitraum = "alles", titelInfo = sitzungInfoFinden()) {
+  const sitzungen = loadSitzungen();
+  const grenzen = zeitraumGrenzen(zeitraum);
   return statistik.auswerten(sitzungen, {
     von: grenzen.von,
     bis: grenzen.bis,
-    titel: (sitzung) => sitzungTitelInfo(sitzung, seiten, nachId, nachTitel)
+    titel: titelInfo
   });
 }
 

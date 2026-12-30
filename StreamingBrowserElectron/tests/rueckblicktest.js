@@ -784,6 +784,7 @@ pruefe("Die Favoriten werden ueber eine Karte nachgeschlagen",
   });
   vm.runInContext([
     abschnitt("function sitzungTitelSchluessel("), abschnitt("function sitzungTitelInfo("),
+    abschnitt("function werkPfad("), abschnitt("function seitenNachWerk("), abschnitt("function sitzungInfoFinden("),
     abschnitt("function zeitraumGrenzen("), abschnitt("function watchStatistik(")
   ].join("\n"), kontext);
   // Einzeln auswerten: die Filmbestenliste zeigt hoechstens fuenf Titel.
@@ -796,6 +797,16 @@ pruefe("Die Favoriten werden ueber eine Karte nachgeschlagen",
     filme.get(favorites[0].title)?.bild === favorites[0].thumbnail
     && filme.get(favorites[1].title)?.bild === favorites[1].thumbnail
     && filme.get(favorites[2].title)?.bild === favorites[2].thumbnail);
+  {
+    // Bis 2.1.32 fand eine Folgenadresse die gemerkte Serienseite nicht.
+    const seiten = { "https://s.to/serie/stream/beispiel": { genres: [{ key: "krimi", label: "Krimi" }] } };
+    kontext.loadTasteCache = () => ({ pages: seiten });
+    const genres = (url) => kontext.sitzungInfoFinden()({ url, titel: "Beispiel" }).genres.map((g) => g.key).join();
+    pruefe("Genres kommen auch ueber Folgenadresse und umgezogenen Anbieter an",
+      genres("https://s.to/serie/stream/beispiel/staffel-2/episode-4") === "krimi" && genres("http://186.2.175.5/serie/stream/beispiel/staffel-1/episode-1") === "krimi"
+      && genres("https://s.to/serie/stream/anderes/staffel-1/episode-1") === "");
+    kontext.loadTasteCache = () => ({ pages: {} });
+  }
   pruefe("Gleichnamige verschiedene Filme bleiben ohne geratenes Cover", !filme.get("Dune")?.bild);
   pruefe("Eine gleichnamige Serie liefert kein Filmcover", !filme.get("Nur eine Serie")?.bild);
   pruefe("Doppelte Eintraege derselben Adresse liefern das vorhandene Bild",

@@ -3,6 +3,13 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.1.33 — 30. Dezember 2026
+
+- **1000 Erfolge statt 260:** 92 Meisterungen mit je zehn Stufen und 80 geheime. Neu sind eigene Meisterungen für 19 Genres, jeden Wochentag, jeden Monat und jede Tageszeit, dazu Staffeln, Filmabende, Binge-Tage, Wochen- und Jahresrekorde, Watchparty-Tage und geheime Erfolge für bestimmte Serien, Feiertage und Uhrzeiten.
+- Was du davon schon verdient hast, kommt in einer einzigen Meldung dazu. Bereits Erreichtes bleibt.
+- Die Seite ist nach Bereichen aufklappbar und zeigt oben, was du durch Weiterschauen als Nächstes schaffst.
+- **Behoben:** Der Rückblick kannte die Genres nur von wenigen Folgen, weil er die Serienseite über die Adresse der einzelnen Folge suchte. Lieblingsgenres und Genrezeiten stimmen jetzt, auch auf der Vergleichskarte für Freunde.
+
 ## 2.1.32 — 30. Dezember 2026
 
 - **260 Erfolge mit Meisterstufen:** 39 Meisterungen steigen Stufe für Stufe von Bronze bis Unendlich auf und werden dabei immer schwerer, dazu 24 geheime Erfolge. Jede Stufe gibt Punkte, Punkte geben Level.

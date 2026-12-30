@@ -75,3 +75,12 @@ button.erfolg-karte { cursor: pointer; pointer-events: auto; }
 .erfolg-meister li.ist-da b::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: linear-gradient(145deg, var(--rang), var(--rang2)); }
 .erfolg-meister li small { color: var(--text-secondary); }
 .erfolg-geheimnis { display: grid; grid-template-columns: 46px minmax(0, 1fr); align-items: center; gap: 12px; padding: 11px 13px; border-radius: 16px; background: var(--bg-card); }
+.erfolg-gruppe { border-top: 1px solid color-mix(in srgb, var(--text), transparent 90%); }
+.erfolg-gruppe > summary { display: grid; grid-template-columns: minmax(0, 1fr) 110px 74px 14px; align-items: center; gap: 12px; padding: 13px 4px; list-style: none; cursor: pointer; border-radius: 12px; font-size: 15px; }
+.erfolg-gruppe > summary::-webkit-details-marker { display: none; }
+.erfolg-gruppe > summary::after { content: ""; width: 7px; height: 7px; border: solid var(--text-secondary); border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform 0.15s ease; }
+.erfolg-gruppe[open] > summary::after { transform: rotate(225deg); }
+.erfolg-gruppe > summary:hover strong { color: var(--accent); }
+.erfolg-gruppe > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.erfolg-gruppe > summary small { color: var(--text-secondary); font-size: 12.5px; font-variant-numeric: tabular-nums; text-align: right; }
+.erfolg-gruppe > .erfolg-gitter { padding-bottom: 12px; }
