@@ -46,6 +46,17 @@ app.whenReady().then(async () => {
     active: true, connected: true, room: "raum-a",
     messages: [{ id: "a1", name: "Anna", text: "<b>Nur Text</b>", at: 1735732800000, deviceId: "anna" }]
   }));
+  const freundeTaten = [];
+  const freundeStand = (mehr = {}) => ({ an: true, fragen: [], einladungen: [], gefragt: [], freunde: [
+    { id: "d", name: "<b>David</b>", farbe: "#ef4444", kuerzel: "D", online: true, schaut: true, stoeren: false, post: true, ungelesen: 2, letzte: 1, lage: "Schaut Bleach · S1 F3" },
+    { id: "m", name: "Mia", farbe: "", kuerzel: "M", online: false, schaut: false, stoeren: false, post: true, ungelesen: 0, letzte: 0, lage: "Offline" }], ...mehr });
+  ipcMain.handle("spieler:freunde", async () => freundeStand());
+  ipcMain.handle("spieler:freunde-tun", async (_ereignis, art, id, wert) => {
+    freundeTaten.push([art, id, wert]);
+    if (art === "verlauf") return { ok: true, text: "", verlauf: [{ eigen: false, text: "<i>na</i>" }] };
+    if (art === "schreiben") return { ok: true, text: "", verlauf: [{ eigen: false, text: "<i>na</i>" }, { eigen: true, text: wert }] };
+    return { ok: art !== "einladen", text: art === "einladen" ? "Der Raum ist gerade nicht erreichbar." : "Gefragt." };
+  });
   ipcMain.handle("spieler:chat-senden", async (_ereignis, text) => {
     gesendet.push(text);
     if (sendenVerzoegern) return new Promise(fertig => { sendenAbschliessen = fertig; });
@@ -136,6 +147,39 @@ app.whenReady().then(async () => {
   fenster.webContents.send("spieler:chat", { type: "status", active: false, connected: false, room: "", messages: [] });
   await warten(() => lesen("chatEingabe.disabled"));
   pruefe("Ohne aktive Runde bleibt der Pfeil erreichbar und erklaert den Chatstatus", await lesen("[chatKnopf.hidden, chatSenden.disabled, chatStatus.textContent.includes('keine Watchparty')]"), [false, true, true]);
+
+  // Rechts dasselbe fuer die Freunde.
+  await lesen("if (!chatPanel.hidden) chatZu.click()");
+  pruefe("Der Pfeil rechts zeigt, dass etwas wartet, das Feld ist zu", await lesen("[freundeKnopf.dataset.ungelesen, freundePanel.hidden, freundeKnopf.getBoundingClientRect().right === innerWidth]"), ["2", true, true]);
+  await lesen("freundeKnopf.click()");
+  const zeilen = "[...freundeListe.querySelectorAll('.freundKarte')].map((k) => [k.querySelector('strong').textContent, k.querySelector('small').textContent, [...k.querySelectorAll('.freundKnoepfe button')].map((b) => b.textContent).join('/')])";
+  pruefe("Wer da ist, was er schaut und was geht; Namen bleiben Text", await lesen(`[freundePanel.hidden, freundeListe.querySelectorAll('b').length, ${zeilen}]`),
+    [false, 0, [["<b>David</b>", "Schaut Bleach · S1 F3", "Mitschauen/Einladen/Nachrichten (2)"], ["Mia", "Offline", "Schreiben"]]]);
+  const druecken = (text) => lesen(`[...freundeListe.querySelectorAll('button')].find((b) => b.textContent.startsWith(${JSON.stringify(text)})).click()`);
+  await druecken("Einladen");
+  await warten(() => lesen("freundeMeldung.textContent.includes('nicht erreichbar')"));
+  await druecken("Mitschauen");
+  await warten(() => lesen("freundeMeldung.textContent === 'Gefragt.'"));
+  await druecken("Nachrichten");
+  await warten(() => lesen("Boolean(freundeListe.querySelector('.freundVerlauf p'))"));
+  await lesen("(() => { const f = freundeListe.querySelector('textarea'); f.value = 'halb getippt'; f.dispatchEvent(new Event('input')); f.focus(); f.setSelectionRange(4, 4); })()");
+  fenster.webContents.send("spieler:freunde", freundeStand({ fragen: [{ id: "m", name: "Mia", farbe: "", kuerzel: "M", online: true }] }));
+  await warten(() => lesen("[...freundeListe.querySelectorAll('small')].some((s) => s.textContent === 'möchte mitschauen')"));
+  pruefe("Eine Anfrage steht oben, das halb Getippte bleibt samt Schreibmarke", await lesen("(() => { const f = freundeListe.querySelector('textarea'); return [f.value, f === document.activeElement, f.selectionStart, freundeKnopf.dataset.ungelesen]; })()"), ["halb getippt", true, 4, "3"]);
+  await lesen("freundeListe.querySelector('.freundSchreiben form').requestSubmit()");
+  await warten(() => lesen("freundeListe.querySelectorAll('.freundVerlauf p').length === 2 && freundeListe.querySelector('textarea').value === ''"));
+  await druecken("Annehmen");
+  await warten(() => freundeTaten.length >= 5);
+  pruefe("Jeder Knopf schickt genau seinen Auftrag", freundeTaten, [["einladen", "d", ""], ["mitschauen", "d", ""], ["verlauf", "d", ""], ["schreiben", "d", "halb getippt"], ["annehmen", "m", ""]]);
+  await lesen("schichtenZeigen()");
+  await pause(3000);
+  pruefe("Bei offenem Feld bleibt die Bedienung stehen", await lesen("leiste.classList.contains('weg')"), false);
+  const zusammen = freundeStand(); Object.assign(zusammen.freunde[0], { zusammen: true, lage: "Ihr schaut zusammen" });
+  fenster.webContents.send("spieler:freunde", zusammen);
+  await warten(() => lesen("freundeListe.textContent.includes('Ihr schaut zusammen')"));
+  pruefe("Wer schon mitschaut, wird nicht noch einmal gefragt", await lesen("[...freundeListe.querySelector('.freundKarte').querySelectorAll('.freundKnoepfe button')].some((b) => /Mitschauen|Einladen/.test(b.textContent))"), false);
+  await lesen("freundeZu.click()");
+  pruefe("Und es geht wieder zu", await lesen("[freundePanel.hidden, document.activeElement === freundeKnopf]"), [true, true]);
 
   console.log(`${anzahl}/${anzahl} bestanden`);
 }).then(() => beenden(0), (fehler) => beenden(1, fehler));

@@ -114,7 +114,7 @@ function vergleichen(ich, freund) {
   const seine = new Map(freund.serien.map((s) => [s.key, s]));
   const gemeinsame = ich.serien.filter((s) => seine.has(s.key)).map((s) => {
     const er = seine.get(s.key);
-    return { titel: s.titel, ich: { staffel: s.staffel, folge: s.folge, fertig: s.fertig }, er: { staffel: er.staffel, folge: er.folge, fertig: er.fertig },
+    return { key: s.key, titel: s.titel, ich: { staffel: s.staffel, folge: s.folge, fertig: s.fertig }, er: { staffel: er.staffel, folge: er.folge, fertig: er.fertig },
       vorn: weiter(s, er), at: Math.max(s.at, er.at) };
   // Zuerst, was noch laeuft: "wer ist weiter" ist bei Beendetem keine Frage.
   }).sort((a, b) => Number(a.ich.fertig && a.er.fertig) - Number(b.ich.fertig && b.er.fertig) || b.at - a.at);

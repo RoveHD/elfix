@@ -779,7 +779,7 @@ pruefe("Die Favoriten werden ueber eine Karte nachgeschlagen",
     sitzung("Abweichender alter Titel", "avatar")
   ];
   const kontext = vm.createContext({
-    statistik, taste: require("../src/taste"), favorites,
+    statistik, taste: require("../src/taste"), favorites, raumName: require("../shared/raumname").raumName,
     loadSitzungen: () => sitzungen, loadTasteCache: () => ({ pages: {} })
   });
   vm.runInContext([

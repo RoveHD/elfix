@@ -33,7 +33,7 @@ app.whenReady().then(async () => {
     const watchpartyRaumcodes=()=>raeume;
     const wrappedPartyOeffnen=async(jahr,raum)=>wechsel.push({jahr,raum});
     const api={wrappedPartyShare:async(jahr)=>{geteilt.push(jahr);return true},wrappedPartyWithdraw:async()=>zurueck++};
-    const showToast=()=>{};
+    const showToast=()=>{}; const raumName=(code)=>code;
     ${funktionen}
     const zeichnen=(liste,raum,geteilt=false)=>{raeume=liste;stage.replaceChildren(wrappedPartyKnoepfe({room:raum,geteilt}))};
     stage.addEventListener('click',()=>blaettern++);

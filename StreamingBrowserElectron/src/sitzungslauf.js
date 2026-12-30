@@ -42,6 +42,12 @@ function istWiederholung(entry, url) {
   return Boolean(entry.completed);
 }
 
+/** Wie `raumName` in shared/raumname.js, das der Android-Kern nicht mitnimmt. */
+function raumOhneZufall(code) {
+  const treffer = /^((?:[\p{L}\p{N}]+-){1,2})[0-9a-f]{12}$/u.exec(String(code || ""));
+  return treffer ? treffer[1].split("-").filter(Boolean).join(" & ") : String(code || "");
+}
+
 /**
  * Die Meldung, wie `statistik.meldungEinarbeiten` sie erwartet.
  *
@@ -64,6 +70,9 @@ function meldungBauen(angaben = {}, vorher = null) {
     sekunden: Number(fortschritt.playedSeconds) || 0,
     position: Number(fortschritt.currentTime) || 0,
     laufzeit: Number(fortschritt.duration) || 0,
+    // Gemeinsam geschaut bleibt gemeinsam geschaut, auch wenn der Raum laengst
+    // weg ist. Raeume mit Freunden tragen einen Zufallsteil, der hier entfaellt.
+    raum: raumOhneZufall(entry && entry.watchpartyRoom),
     abgeschlossen: Boolean(fortschritt.ended)
       || mediaProgressPercent(fortschritt.currentTime, fortschritt.duration) >= COMPLETED_PROGRESS_PERCENT,
     // Zum Zeitpunkt des Beginns gefragt, nicht am Ende: waehrend dieser Sitzung

@@ -174,6 +174,7 @@ function sitzungBeginnen(meldung, jetzt) {
     startPosition: zahl(meldung?.position),
     endPosition: zahl(meldung?.position),
     laufzeit: zahl(meldung?.laufzeit),
+    ...(text(meldung?.raum) ? { raum: text(meldung.raum) } : {}),
     abgeschlossen: Boolean(meldung?.abgeschlossen),
     wiederholung: Boolean(meldung?.wiederholung),
     qualitaet: GEMESSEN,
@@ -186,6 +187,8 @@ function sitzungFortschreiben(offen, meldung, jetzt) {
   return {
     ...offen,
     gemeldet,
+    // Mitten in der Folge dazugekommen: ab da ist es eine gemeinsame.
+    ...(!offen.raum && text(meldung?.raum) ? { raum: text(meldung.raum) } : {}),
     // Nie kleiner werden: ein zwischenzeitlich verlorener Takt darf die
     // gemessene Zeit nicht wieder abschmelzen.
     sekunden: Math.max(zahl(offen.sekunden), Math.max(0, gemeldet - zahl(offen.versatz))),
@@ -518,9 +521,9 @@ function titelNachschlag(eintraege) {
     const ausId = nachId.get(text(sitzung?.favoriteId));
     // Der Raum gehoert zum Eintrag, nicht zum Titel: denselben Titel gibt es
     // privat und je Runde einmal. Er kommt deshalb nur ueber die Kennung.
-    const raum = ausId?.raum || "";
+    const raum = text(sitzung?.raum) || ausId?.raum || "";
     if (ausTitel?.bild) return { ...ausTitel, raum };
-    if (ausId?.bild) return ausId;
+    if (ausId?.bild) return { ...ausId, raum };
     return { ...(ausTitel || ausId || {}), raum };
   };
 }

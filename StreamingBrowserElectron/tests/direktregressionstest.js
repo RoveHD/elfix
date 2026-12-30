@@ -583,6 +583,19 @@ pruefe("Fernbedienung pausiert, spult und aendert den Ton im echten Player-Skrip
   assert.equal(meldungen.at(-1).laeuft, false);
 });
 
+pruefe("\"Abspielen\" bricht einen verabredeten Start der Runde nicht ab", () => {
+  const { c, element } = playerKontext();
+  const bild = element("bild"); bild.duration = 1000; bild.currentTime = 12; bild.paused = true;
+  const gemeldet = [];
+  c.aktionMelden = (art) => gemeldet.push(art);
+  vm.runInContext("inRunde = true; startAusstehend = true; rundeWarten = null", c);
+  c.steuernAusRunde({ tun: "fern", befehl: "abspielen" });
+  assert.deepEqual(gemeldet, []);
+  vm.runInContext("startAusstehend = false", c);
+  c.steuernAusRunde({ tun: "fern", befehl: "abspielen" });
+  assert.deepEqual(gemeldet, ["play"]);
+});
+
 pruefe("Auch ein einzelner Hoster ist im Fehlerfall waehlbar", () => {
   const { c, element } = playerKontext();
   c.hosterSetzen([{ adresse: "eins", hoster: "VOE", fassung: "Deutsch" }], "");

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, Tray, WebContentsView, ipcMain: nativeIpcMain, net, session, shell, dialog, webFrameMain, Notification } = require("electron");
+const { app, BrowserWindow, Menu, Tray, WebContentsView, ipcMain: nativeIpcMain, clipboard, net, session, shell, dialog, webFrameMain, Notification } = require("electron");
 const { autoUpdater } = require("electron-updater");
 const fs = require("fs");
 const path = require("path");
@@ -40,6 +40,8 @@ const kalender = require("./kalender");
 // Der Schritt von der Messung zur Sitzung. Eigenes Modul, damit das Telefon
 // dieselbe Wiedergabezeit zaehlt und nicht gar keine.
 const sitzungslauf = require("./sitzungslauf");
+const { TempRaeume } = require("./temp-raeume");
+const { istFreundeRaum, raumName } = require("../shared/raumname");
 const { WatchpartyRaeume, raumcodesAufraeumen } = require("./watchparty-raeume");
 const watchpartySync = require("./watchparty-sync");
 const watchpartyAbfrage = require("./watchparty-abfrage").erstellen();
@@ -415,6 +417,10 @@ const mediaConsoleLogState = new Map();
 const seasonInfoCache = new Map();
 let watchpartyShared = [];
 let watchpartyLokal = { shared: [], joined: [] };
+// Raeume mit Freunden: nur im Speicher, nach dem Schauen wieder weg.
+const tempRaeume = new TempRaeume();
+const istTempRaum = (raum) => istFreundeRaum(raum) || (tempRaeume.hat(raum) && !(settings.watchparty?.rooms || []).includes(raum));
+const ohneTemp = (liste) => (liste || []).filter((eintrag) => !istTempRaum(String(eintrag?.room || "")));
 const watchpartyWiederhergestellt = new Set();
 // Ein Raum darf die lokale Wiederherstellungsvorlage erst ersetzen, wenn sein
 // Relay-Zustand wirklich angekommen ist. "Wiederhergestellt" bedeutet nur,
@@ -713,6 +719,7 @@ app.whenReady().then(async () => {
   sitzungenKennungenAngleichen();
   sitzungenNachtragen();
   watchpartyLokal = loadWatchpartyLocal();
+  alteFreundeRaeumeEntfernen();
 
   browserSession = session.fromPartition(SESSION_PARTITION, { cache: true });
   configureBrowserSession();
@@ -3922,6 +3929,7 @@ ipcMain.handle("data:backup-import", async () => {
     }
     favorites = loadFavorites();
     watchpartyLokal = loadWatchpartyLocal();
+    alteFreundeRaeumeEntfernen();
     // Der Zwischenspeicher der Sitzungen muss weg, sonst schreibt der naechste
     // Takt den alten Stand ueber den eben eingelesenen.
     sitzungenSpeicher = null;
@@ -8062,7 +8070,8 @@ function watchpartyOperationenLesen(liste, art) {
 function saveWatchpartyLocal() {
   try {
     ensureDataDir();
-    nutzerdatenSchreiben(WATCHPARTY_FILE, JSON.stringify(watchpartyLokal));
+    nutzerdatenSchreiben(WATCHPARTY_FILE, JSON.stringify({ ...watchpartyLokal,
+      shared: ohneTemp(watchpartyLokal.shared), joined: ohneTemp(watchpartyLokal.joined), left: ohneTemp(watchpartyLokal.left) }));
   } catch {
     // Ohne die Datei geht nur die Wiederherstellung verloren, sonst nichts.
   }
@@ -9500,30 +9509,30 @@ async function assistentWatchparty({ aktion, raum = "", titel = "" } = {}) {
   if (settings.watchparty?.enabled !== true) return { ok: false, grund: "aus" };
   const raeume = watchparty.codes || [];
   if (!raeume.length) return { ok: false, grund: "kein-raum" };
-  const raumGewaehlt = raeume.find((r) => r.toLowerCase() === String(raum).trim().toLowerCase()) || (raeume.length === 1 ? raeume[0] : "");
+  const raumGewaehlt = raeume.find((r) => [r, raumName(r)].some((n) => n.toLowerCase() === String(raum).trim().toLowerCase())) || (raeume.length === 1 ? raeume[0] : "");
   const befehle = require("../shared/sprachbefehle");
   if (aktion === "status") {
     const uebersicht = watchpartyRaumUebersicht();
     const items = watchpartyItems();
     const text = uebersicht.map((r) => {
       const titelImRaum = items.filter((i) => i.room === r.room).map((i) => `${i.title} (${(i.members || []).length} dabei${i.joined ? ", du auch" : ""})`);
-      return `Raum ${r.room}: ${r.connected ? `${r.peers} online` : "nicht verbunden"}${titelImRaum.length ? `; ${titelImRaum.join(", ")}` : ""}`;
+      return `Raum ${raumName(r.room)}: ${r.connected ? `${r.peers} online` : "nicht verbunden"}${titelImRaum.length ? `; ${titelImRaum.join(", ")}` : ""}`;
     }).join(". ");
     return { ok: true, text };
   }
   if (aktion === "teilen") {
-    if (!raumGewaehlt) return { ok: false, grund: "raum-waehlen", raeume };
+    if (!raumGewaehlt) return { ok: false, grund: "raum-waehlen", raeume: raeume.map(raumName) };
     const r = await watchpartyAktuellesTeilen(raumGewaehlt);
     if (r?.reason === "Kein Titel geöffnet") return { ok: false, grund: "nichts-offen" };
-    return { ok: r?.shared === true, raum: raumGewaehlt, titel: r?.title || r?.item?.title || "", text: r?.reason || "" };
+    return { ok: r?.shared === true, raum: raumName(raumGewaehlt), titel: r?.title || r?.item?.title || "", text: r?.reason || "" };
   }
   const items = watchpartyItems().filter((i) => !raumGewaehlt || i.room === raumGewaehlt);
   if (aktion === "beitreten") {
     const kandidaten = items.filter((i) => i.openable);
     const eintrag = titel ? kandidaten.find((i) => befehle.titelPunkte(titel, i.title) >= 0.7) : kandidaten.length === 1 ? kandidaten[0] : kandidaten.find((i) => i.joined);
-    if (!eintrag) return { ok: false, grund: "kein-titel", raum: raumGewaehlt || raeume.join(", ") };
+    if (!eintrag) return { ok: false, grund: "kein-titel", raum: raumName(raumGewaehlt) || raeume.map(raumName).join(", ") };
     await openWatchpartyItem(eintrag.key, eintrag.room);
-    return { ok: true, raum: eintrag.room, titel: eintrag.title };
+    return { ok: true, raum: raumName(eintrag.room), titel: eintrag.title };
   }
   if (aktion === "verlassen") {
     const laufend = spielerRunde?.() || null;
@@ -9937,9 +9946,10 @@ function watchpartyKonto() {
 function syncWatchparty() {
   const konfiguration = watchpartySettings();
   watchparty.konfigurieren({
-    enabled: konfiguration.enabled === true,
+    enabled: konfiguration.enabled === true || tempRaeume.codes.length > 0,
     serverUrl: konfiguration.serverUrl || "",
-    rooms: Array.isArray(konfiguration.rooms) ? konfiguration.rooms : [],
+    // Wer die Watchparty ausgeschaltet hat, ist nur im Raum mit seinem Freund.
+    rooms: [...(konfiguration.enabled === true && Array.isArray(konfiguration.rooms) ? konfiguration.rooms : []), ...tempRaeume.codes],
     name: konfiguration.deviceName || "ELFIX",
     deviceId: konfiguration.deviceId || "",
     deviceSecret: konfiguration.deviceSecret || "",
@@ -10253,13 +10263,21 @@ function mitschauFrageWeg(id) {
   if (spielerView && !spielerView.webContents.isDestroyed()) spielerView.webContents.send("spieler:anfrage", { id, weg: true });
 }
 
-/** In diesem Raum sein - und warten, bis er steht. */
-async function raumBetreten(raum) {
+/**
+ * In diesem Raum sein - und warten, bis er steht. Raeume mit Freunden (und alles,
+ * wohin nur das Mitschauen fuehrt) kommen nie in die Einstellungen.
+ */
+async function raumBetreten(raum, { temporaer = false, freundId = "" } = {}) {
   const raeume = settings.watchparty?.rooms || [];
-  if (!raeume.includes(raum) && raeume.length >= WATCHPARTY_MAX_RAEUME) {
+  const dabei = settings.watchparty?.enabled === true && raeume.includes(raum);
+  if (!dabei && (temporaer || istFreundeRaum(raum))) {
+    tempRaeume.betreten(raum, freundId);
+    for (const alt of tempRaeume.ueberzaehlig(raum)) tempRaumVerlassen(alt);
+    syncWatchparty();
+  } else if (!raeume.includes(raum) && raeume.length >= WATCHPARTY_MAX_RAEUME) {
     throw new Error("Du bist schon in so vielen Räumen, wie gehen. Verlasse zuerst einen.");
   }
-  if (!raeume.includes(raum) || !settings.watchparty.enabled) {
+  else if (!dabei) {
     einstellungenAnwenden({ ...settings, watchparty: { ...settings.watchparty, enabled: true, rooms: raeume.includes(raum) ? raeume : [...raeume, raum] } });
     meldeEinstellungen();
   }
@@ -10274,14 +10292,76 @@ async function wartenBis(pruefen, frist, text) {
   }
 }
 
-/** Der private Raum mit diesem Freund: einmal angelegt, danach immer derselbe. */
+/** Der Raum fuer heute mit diesem Freund. Steht schon einer, ist es derselbe. */
 function raumFuerFreund(freund) {
-  const bekannt = profilAblage.aktives()?.notizen?.[freund.id]?.raum;
-  if (bekannt) return bekannt;
+  const offen = tempRaeume.mit(freund.id);
+  if (offen) return offen;
   const teil = (name) => (String(name).normalize("NFC").match(/[\p{L}\p{N}]+/u)?.[0] || "").slice(0, 12);
-  const raum = [teil(profilAblage.aktives().name), teil(freund.name), require("crypto").randomBytes(6).toString("hex")].filter(Boolean).join("-");
-  freundNotieren(freund.id, { raum });
-  return raum;
+  return [teil(profilAblage.aktives().name) || "ELFIX", teil(freund.name), require("crypto").randomBytes(6).toString("hex")].filter(Boolean).join("-");
+}
+
+/** Gerade darin schauen - im eigenen Player oder auf der Seite des Anbieters. */
+let seiteSpielteImRaum = "";
+function tempRaumBenutzt(raum) {
+  if (spielerLauf) { seiteSpielteImRaum = ""; return watchpartyRaumForUrl(spielerLauf.url) === raum; }
+  // Hinter dem geschlossenen Player steht weiter die Seite der Folge. Sie zaehlt
+  // erst, wenn dort selbst etwas lief - dann aber auch waehrend einer Pause.
+  const seite = activeView?.webContents;
+  if (!seite || seite.isDestroyed() || watchpartyRaumForUrl(seite.getURL()) !== raum) {
+    if (seiteSpielteImRaum === raum) seiteSpielteImRaum = "";
+    return false;
+  }
+  if (seite.isCurrentlyAudible()) seiteSpielteImRaum = raum;
+  return seiteSpielteImRaum === raum;
+}
+
+/** Der Abend ist vorbei: austragen, der Titel gehoert wieder nur einem selbst. */
+function tempRaumVerlassen(raum) {
+  if (!tempRaeume.hat(raum)) return;
+  const andere = (watchparty.status().rooms || []).find((r) => r.room === raum)?.peers?.length > 1;
+  for (const eintrag of [...watchpartyShared]) {
+    if (eintrag.room !== raum) continue;
+    if (eintrag.joined) setWatchpartyLive(eintrag.key, false, raum);
+    // Der Letzte raeumt den Titel weg, sonst bliebe er beim Relay liegen.
+    if (!andere && eintrag.mine) watchparty.entfernen(eintrag.key, raum);
+    else if (eintrag.joined) watchparty.verlassen(eintrag.key, raum);
+  }
+  tempRaeume.verlassen(raum);
+  for (const feld of ["shared", "joined", "left"]) watchpartyLokal[feld] = (watchpartyLokal[feld] || []).filter((e) => String(e.room || "") !== raum);
+  saveWatchpartyLocal();
+  if (freundeBindungenLoesen(favorites, (r) => r === raum)) { saveFavorites(); sendActiveState(); }
+  // Einen Augenblick spaeter trennen, damit das Verlassen noch hinausgeht.
+  setTimeout(syncWatchparty, 400).unref?.();
+  console.log(`[ELFIX WATCHPARTY] Raum mit Freund verlassen: ${raumName(raum)}`);
+}
+setInterval(() => { for (const raum of tempRaeume.faellig(tempRaumBenutzt)) tempRaumVerlassen(raum); }, 10000).unref?.();
+
+/**
+ * Eintraege eines vergangenen Raums werden wieder private - und wo es den Titel
+ * privat schon gibt, wird einer daraus. Was gemeinsam geschaut wurde, bleibt an
+ * den Sitzungen vermerkt: die Statistik zaehlt es weiter als gemeinsam.
+ */
+function freundeBindungenLoesen(liste, trifft) {
+  const betroffen = liste.filter((f) => f.watchpartyRoom && trifft(String(f.watchpartyRoom)));
+  if (!betroffen.length) return 0;
+  for (const f of betroffen) {
+    sitzungenRaumMerken(f.id, f.watchpartyRoom);
+    Object.assign(f, { watchpartyRoom: "", watchpartyFrom: "", watchpartyAt: "", watchpartyArchived: false });
+  }
+  const aktiv = liste.find((f) => f.id === activeFavoriteId);
+  const { berichte } = watchlist.doppelteZusammenfuehren(liste);
+  if (aktiv && !liste.includes(aktiv)) activeFavoriteId = berichte.find((b) => b.entfernt.includes(aktiv.id))?.behalten || null;
+  return betroffen.length;
+}
+
+/** Beim Start: Raeume mit Freunden aus 2.1.31 bis 2.1.33 und vom letzten Mal. */
+function alteFreundeRaeumeEntfernen() {
+  const alte = [...new Set([...(watchpartyLokal.roomOps || []).filter((op) => op.present).map((op) => op.room),
+    ...["joined", "shared"].flatMap((feld) => (watchpartyLokal[feld] || []).map((e) => String(e.room || "")))])].filter(istFreundeRaum);
+  if (alte.length && watchpartyRaeumeLokalSetzen(alte, [])) saveWatchpartyLocal();
+  const geloest = freundeBindungenLoesen(favorites, (raum) => istFreundeRaum(raum) && !tempRaeume.hat(raum));
+  if (geloest) { saveFavorites(); saveSitzungen(); }
+  if (alte.length || geloest) console.log(`[ELFIX WATCHPARTY] ${alte.length} alte Raeume mit Freunden entfernt, ${geloest} Eintraege wieder privat`);
 }
 
 function freundNotieren(id, felder) {
@@ -10319,7 +10399,7 @@ async function mitschauAnnehmen(id) {
   let key = runde?.key;
   if (!raum) {
     raum = raumFuerFreund(freund);
-    await raumBetreten(raum);
+    await raumBetreten(raum, { temporaer: true, freundId: freund.id });
     key = await laufendesInRunde(raum);
   }
   const antwort = await freunde.mitschauenAntwort(id, { ja: true, raum, key, titel: frage.titel });
@@ -10332,10 +10412,27 @@ async function mitschauAnnehmen(id) {
 async function mitschauBeitreten({ von, raum, key }, name) {
   if (!istGueltigerRaumcode(raum) || !key) throw new Error("Die Antwort war unvollständig.");
   freundeMelden(`${name} hat angenommen. Einen Moment …`);
-  await raumBetreten(raum);
-  if (raum !== profilAblage.aktives()?.notizen?.[von.id]?.raum && raum.length > 20) freundNotieren(von.id, { raum });
+  await raumBetreten(raum, { temporaer: true, freundId: von.id });
   await titelImRaumOeffnen(key, raum);
   freundeApp.zaehlen("mitgeschaut");
+}
+
+/**
+ * Wer angenommen wurde, will schauen und nicht vor einem Standbild sitzen: steht
+ * die Runde beim Beitritt auf Pause, faehrt sie jetzt los - fuer beide zugleich.
+ * Laeuft sie bei einem anderen, bleibt sie in Ruhe: dann holt der normale
+ * Beitritt auf, und ein eigener Start zoege alle an die falsche Stelle.
+ */
+let rundeZuletzt = { raum: "", laeuft: false };
+async function rundeAnschieben(raum) {
+  const hier = () => spielerRunde()?.raum === raum;
+  await wartenBis(() => hier() && spielerTakt.at > 0, 60000, "");
+  const bis = Date.now() + 4000;
+  while (Date.now() < bis) {
+    if (!hier() || spielerTakt.laeuft || (rundeZuletzt.raum === raum && rundeZuletzt.laeuft)) return;
+    await new Promise((fertig) => { setTimeout(fertig, 250); });
+  }
+  spielerBefehl({ tun: "fern", befehl: "abspielen" });
 }
 
 async function titelImRaumOeffnen(key, raum) {
@@ -10343,7 +10440,10 @@ async function titelImRaumOeffnen(key, raum) {
   ipcMain.intern("watchparty:enter", key, raum);
   await wartenBis(() => watchpartyEintrag(key, raum)?.joined, 8000, "Der Beitritt hat nicht geklappt.");
   fensterAusDemHintergrund();
+  // Das Freunde-Fenster laege sonst ueber dem Player.
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("profil:zu");
   await openWatchpartyItem(key, raum);
+  rundeAnschieben(raum).catch(() => {});
 }
 
 // --- Schutz: Freigabe beim Start, PIN, Kinderprofil, Zeitlimit -------------------
@@ -10551,6 +10651,37 @@ function profilStand() {
 
 function profilStandSenden() {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("profil:stand", profilStand());
+  if (spielerView && !spielerView.webContents.isDestroyed()) spielerView.webContents.send("spieler:freunde", spielerFreundeStand());
+}
+
+/** Was die Freunde-Schublade im Player zeigt - nur Fertiges, keine Kennungen ausser der des Freundes. */
+function spielerFreundeStand() {
+  const an = Boolean(profilAblage.aktives()?.freunde);
+  const kurz = (name) => ([...String(name || "?").trim()][0] || "?").toUpperCase();
+  const person = (f) => ({ id: f.id, name: freundeApp.name(f), farbe: f.farbe || "", kuerzel: f.zeichen || kurz(freundeApp.name(f)), online: f.online === true });
+  const gast = (id, von) => person(freundeApp.freund(id) || von);
+  const folge = (s) => (s.folge ? ` · S${s.staffel || 1} F${s.folge}` : "");
+  const rang = (f) => (f.spielt ? 0 : f.online ? 1 : 2);
+  // Wer schon mit in der Runde sitzt, braucht weder Frage noch Einladung.
+  const raum = spielerRunde()?.raum || "";
+  const zusammen = (f) => Boolean(raum && f.online && f.spielt && tempRaeume.mit(f.id) === raum);
+  return {
+    an,
+    freunde: an ? freundeApp.liste().sort((a, b) => rang(a) - rang(b) || Number(b.favorit) - Number(a.favorit) || b.letzte - a.letzte).map((f) => ({
+      ...person(f), schaut: Boolean(f.online && f.spielt), stoeren: Boolean(f.stoeren), post: f.post, ungelesen: f.ungelesen, letzte: f.letzte, zusammen: zusammen(f),
+      lage: !f.online ? "Offline" : zusammen(f) ? "Ihr schaut zusammen" : f.spielt ? `Schaut ${f.spielt.titel}${folge(f.spielt)}` : f.stoeren ? "Nicht stören" : "Online"
+    })) : [],
+    fragen: [...mitschauFragen.values()].map((e) => gast(e.id, e.von)),
+    einladungen: [...freundeEinladungen.values()].map((e) => ({ ...gast(e.id, e.von), titel: e.titel })),
+    gefragt: [...mitschauGefragt.keys()]
+  };
+}
+
+function spielerFreundVerlauf(id) {
+  freundeApp.lesen(id);
+  return freundeApp.verlauf(id).slice(-30).map((n) => ({ eigen: Boolean(n.eigen), text: n.art === "text" ? n.text
+    : n.art === "empfehlung" ? `Empfehlung: ${n.titel}${n.text ? ` – ${n.text}` : ""}`
+      : `${n.titel}${n.folge ? ` S${n.staffel || 1} F${n.folge}` : ""}: ${n.verdeckt ? "🙈 erst nach der Folge zu sehen" : [n.zeichen, n.text].filter(Boolean).join(" ")}` }));
 }
 
 function profilGeaendert() {
@@ -10758,7 +10889,7 @@ profilHandler("freunde:vergleichen", (an) => {
 const FREUNDE_AUFTRAEGE = new Set(["hinzufuegen", "annehmen", "entfernen", "blockieren", "freigeben", "neuerCode", "statusSetzen"]);
 profilHandler("freunde:auftrag", async (art, wert) => {
   if (!FREUNDE_AUFTRAEGE.has(art)) throw new Error("Das geht nicht.");
-  const antwort = await freunde[art](String(wert || "").slice(0, 60));
+  const antwort = await freunde[art](String(wert || "").slice(0, 200));
   if (!antwort.ok) throw new Error(antwort.text);
   return { text: antwort.text };
 });
@@ -10805,7 +10936,7 @@ async function freundEinladen(id, raum = "") {
   if (!freund) throw new Error("Das geht nur bei Freunden.");
   const ziel = raum || spielerRunde()?.raum || raumFuerFreund(freund);
   if (raum && !(settings.watchparty?.rooms || []).includes(raum)) throw new Error("In diesem Raum bist du nicht.");
-  await raumBetreten(ziel);
+  await raumBetreten(ziel, { freundId: freund.id });
   let titel = "";
   if (spielerLauf || activeView) {
     const key = spielerRunde()?.raum === ziel ? spielerRunde().key : await laufendesInRunde(ziel).catch(() => "");
@@ -10816,12 +10947,12 @@ async function freundEinladen(id, raum = "") {
   return { text: antwort.text, raum: ziel };
 }
 profilHandler("freunde:einladen", (id, raum) => freundEinladen(id, String(raum || "")));
-profilHandler("freunde:einladung", async (id, annehmen) => {
+async function einladungBeantworten(id, annehmen) {
   const einladung = freundeEinladungen.get(String(id));
   freundeEinladungen.delete(String(id));
   if (annehmen !== true) return {};
   if (!einladung) throw new Error("Diese Einladung gilt nicht mehr.");
-  await raumBetreten(einladung.raum);
+  await raumBetreten(einladung.raum, { freundId: einladung.id });
   if (einladung.titel) {
     // Laeuft dort schon etwas, geht es gleich dorthin. Sonst bleibt es beim Raum.
     const gemeint = () => watchpartyItems().find((e) => e.room === einladung.raum && e.title === einladung.titel);
@@ -10831,8 +10962,9 @@ profilHandler("freunde:einladung", async (id, annehmen) => {
       return { text: `„${einladung.titel}“ geht gleich auf.`, raum: einladung.raum };
     }
   }
-  return { text: `Du bist im Raum „${einladung.raum}“`, raum: einladung.raum };
-});
+  return { text: `Du bist im Raum „${raumName(einladung.raum)}“`, raum: einladung.raum };
+}
+profilHandler("freunde:einladung", einladungBeantworten);
 async function mitschauenFragen(id) {
   const antwort = await freunde.mitschauen(String(id));
   if (!antwort.ok) throw new Error(antwort.text);
@@ -10847,6 +10979,32 @@ async function mitschauAntworten(id, ja) {
   return {};
 }
 profilHandler("freunde:mitantwort", mitschauAntworten);
+ipcMain.handle("spieler:freunde", (ereignis) => (vomSpieler(ereignis) ? spielerFreundeStand() : null));
+ipcMain.handle("spieler:freunde-tun", async (ereignis, art, id, wert) => {
+  if (!vomSpieler(ereignis)) return { ok: false, text: "Kein aktiver Player." };
+  const wege = {
+    mitschauen: () => mitschauenFragen(id),
+    einladen: () => freundEinladen(id),
+    annehmen: () => mitschauAntworten(id, true),
+    ablehnen: () => mitschauAntworten(id, false),
+    "einladung-ja": () => einladungBeantworten(id, true),
+    "einladung-nein": () => einladungBeantworten(id, false),
+    verlauf: () => ({ verlauf: spielerFreundVerlauf(id) }),
+    schreiben: async () => {
+      const antwort = await freundeApp.schicken(id, "text", { text: String(wert || "").slice(0, 500) });
+      if (!antwort.ok) throw new Error(antwort.text);
+      return { verlauf: spielerFreundVerlauf(id) };
+    }
+  };
+  try {
+    if (!Object.hasOwn(wege, art) || !profilFrei) throw new Error("Das geht hier nicht.");
+    return { ok: true, text: "", ...(await wege[art]()) };
+  } catch (fehler) {
+    return { ok: false, text: String(fehler?.message || fehler) };
+  } finally {
+    if (art !== "verlauf") profilStandSenden();
+  }
+});
 ipcMain.on("spieler:anfrage-antwort", (_event, id, ja) => {
   mitschauAntworten(id, ja).then(({ text }) => { if (text) spielerHinweis(text, "👥"); })
     .catch((fehler) => spielerHinweis(String(fehler?.message || fehler), "👥")).finally(profilStandSenden);
@@ -10901,7 +11059,10 @@ profilHandler("freunde:seite", (id) => {
     const ich = eigeneKarte();
     const seiten = loadTasteCache()?.pages || {};
     const vorschlaege = tasteCache?.personal?.items || [];
-    vergleich = { ...freundeKarte.vergleichen(ich, karte), ich: { woche: ich.woche, gesamt: ich.gesamt, genres: ich.genres, erfolge: ich.erfolgeZahl, level: ich.level },
+    const verglichen = freundeKarte.vergleichen(ich, karte);
+    // Das Titelbild kommt aus der eigenen Ablage: beide haben den Titel ja.
+    const bilder = new Map(favorites.map((x) => [taste.titelSchluessel(cleanBaseMediaTitle(x.title, x.url) || x.title), x.customThumbnail || x.thumbnail || ""]).filter(([, b]) => b));
+    vergleich = { ...verglichen, gemeinsame: verglichen.gemeinsame.map((x) => ({ ...x, bild: bilder.get(x.key) || "" })), ich: { woche: ich.woche, gesamt: ich.gesamt, genres: ich.genres, erfolge: ich.erfolgeZahl, level: ich.level },
       er: { woche: karte.woche, gesamt: karte.gesamt, genres: karte.genres, erfolge: karte.erfolgeZahl, level: karte.level },
       beide: fuerKind(freundeKarte.fuerBeide(vorschlaege, (v) => seiten[v.url]?.genres, ich, karte)) };
   }
@@ -10939,6 +11100,12 @@ function freundLink() {
     return code && /^https?:$/.test(url.protocol) ? `${url.origin}/freund/${code}` : "";
   } catch { return ""; }
 }
+// navigator.clipboard scheitert im Hauptfenster: es bekommt keine einzige
+// Berechtigung. Deshalb schreibt der Hauptprozess - gelesen wird nie.
+ipcMain.handle("ablage:kopieren", (_ereignis, text) => {
+  if (typeof text !== "string" || !text || text.length > 2000) return false;
+  try { clipboard.writeText(text); return true; } catch { return false; }
+});
 ipcMain.handle("freunde:link", () => {
   const adresse = freundLink();
   return { adresse, svg: adresse ? qr.alsSvg(adresse, { hell: "#ffffff", dunkel: "#0b0f16" }) : "" };
@@ -11548,12 +11715,12 @@ function geraeteWatchparty() {
   return {
     version: 2,
     rooms: raeume.map((code) => String(code || "").trim()).filter(Boolean).sort(),
-    joined: (watchpartyLokal.joined || []).map((eintrag) => ({
+    joined: ohneTemp(watchpartyLokal.joined).map((eintrag) => ({
       key: String(eintrag?.key || ""),
       room: String(eintrag?.room || ""),
       ...(watchpartyOperationsZeit(eintrag?.at) ? { at: Number(eintrag.at) } : {})
     })).filter((eintrag) => eintrag.key && eintrag.room).sort(nachRaumKey),
-    left: watchpartyOperationenLesen(watchpartyLokal.left, "left").sort(nachRaumKey),
+    left: watchpartyOperationenLesen(ohneTemp(watchpartyLokal.left), "left").sort(nachRaumKey),
     roomOps: watchpartyOperationenLesen(watchpartyLokal.roomOps, "room")
       .sort((a, b) => a.room.localeCompare(b.room))
   };
@@ -11620,7 +11787,8 @@ function watchpartyKontostaendeVereinen(lokal, fremd) {
   }
   // Ohne Raum gibt es keine wirksame Mitgliedschaft. Die Operation bleibt als
   // Tombstone erhalten und verhindert bei einem spaeteren Readd alte Joins.
-  const rooms = [...raumLegacy].sort();
+  // Ein Geraet mit 2.1.31 bis 2.1.33 fuehrt die Raeume mit Freunden noch als feste.
+  const rooms = [...raumLegacy].filter((room) => !istFreundeRaum(room)).sort();
   const roomSet = new Set(rooms);
   const dabei = new Map(legacy);
   for (const [id, op] of mitglied) {
@@ -11647,12 +11815,14 @@ function uebernimmGeraeteWatchparty(satz, at) {
   if (!satz || typeof satz !== "object") return false;
   let geaendert = false;
   const bisherRaeume = Array.isArray(settings.watchparty?.rooms) ? settings.watchparty.rooms : [];
-  const bisherBeitritte = watchpartyLokal.joined || [];
+  const bisherBeitritte = ohneTemp(watchpartyLokal.joined);
+  const bisherVerlassen = ohneTemp(watchpartyLokal.left);
+  const temp = (liste) => (liste || []).filter((e) => istTempRaum(String(e.room || "")));
   const vereinigt = watchpartyKontostaendeVereinen({
     rooms: bisherRaeume,
     roomOps: watchpartyLokal.roomOps,
     joined: bisherBeitritte,
-    left: watchpartyLokal.left
+    left: bisherVerlassen
   }, satz);
   const zeile = (liste) => liste.map((e) => `${e.room}|${e.key}`).sort().join(";");
   const raumZeile = (liste) => [...liste].sort().join(";");
@@ -11676,13 +11846,14 @@ function uebernimmGeraeteWatchparty(satz, at) {
     ...watchpartyOperationenLesen(left, "left").map((op) => `L|${op.room}|${op.key}|${op.at}`),
     ...watchpartyOperationenLesen(roomOps, "room").map((op) => `R|${op.room}|${op.present}|${op.at}`)
   ].sort().join(";");
-  const operationenVorher = operationenZeile(watchpartyLokal.left, watchpartyLokal.roomOps);
+  const operationenVorher = operationenZeile(bisherVerlassen, watchpartyLokal.roomOps);
   const operationenNeu = operationenZeile(vereinigt.left, vereinigt.roomOps);
   if (zeile(bisherBeitritte) !== zeile(vereinigt.joined) || operationenVorher !== operationenNeu) {
     watchpartyLokal = {
       ...watchpartyLokal,
-      joined: vereinigt.joined,
-      left: vereinigt.left,
+      // Der Abend mit einem Freund gehoert nur diesem Geraet und laeuft weiter.
+      joined: [...vereinigt.joined, ...temp(watchpartyLokal.joined)],
+      left: [...vereinigt.left, ...temp(watchpartyLokal.left)],
       roomOps: vereinigt.roomOps
     };
     saveWatchpartyLocal();
@@ -11835,8 +12006,8 @@ function frageWatchpartyRaum(punkt, nurDiese = null, optionen = {}) {
       ...privatEintrag,
       ...uebersicht.map((raum) => ({
         label: raum.connected && !raum.error
-          ? `${raum.room}   (${raum.items === 1 ? "1 Titel" : `${raum.items} Titel`}, ${raum.peers} verbunden)`
-          : `${raum.room}   (${raum.error || "nicht verbunden"})`,
+          ? `${raumName(raum.room)}   (${raum.items === 1 ? "1 Titel" : `${raum.items} Titel`}, ${raum.peers} verbunden)`
+          : `${raumName(raum.room)}   (${raum.error || "nicht verbunden"})`,
         enabled: raum.connected && !raum.error,
         click: () => {
           gewaehlt = raum.room;
@@ -17983,6 +18154,7 @@ function sendWatchpartyWatchstate(nachricht) {
   // Dieselben Angaben dreifach: Kopfzeile, Player und Karten.
   if (istOffen) {
     zeigeLeisteImPlayer(mitglieder);
+    rundeZuletzt = { raum: String(nachricht.room || raum || ""), laeuft: mitglieder.some((m) => !m.me && !m.paused) };
     spielerVorbereitungsAnzeige = nachricht.preparation
       ? { ...nachricht.preparation, key: nachricht.key, room: nachricht.room || raum,
         myId: watchparty.geraetId } : null;
@@ -18744,6 +18916,16 @@ function loadSitzungen() {
   return sitzungenSpeicher;
 }
 
+/** Der Eintrag verliert gleich seinen Raum - die Sitzungen darin behalten ihn. */
+function sitzungenRaumMerken(favoriteId, raum) {
+  const name = raumName(raum);
+  for (const sitzung of name ? [...loadSitzungen(), ...offeneSitzungen.values()] : []) {
+    if (sitzung?.favoriteId !== favoriteId || sitzung.raum) continue;
+    sitzung.raum = name;
+    sitzungenSchmutzig = true;
+  }
+}
+
 function saveSitzungen() {
   if (!sitzungenSchmutzig) return;
   ensureDataDir();
@@ -18883,7 +19065,7 @@ function sitzungTitelInfo(sitzung, seiten = {}, nachId = null, nachTitel = null,
     jahr: Number(seite?.meta?.jahr) || 0,
     // Gehoert die Sitzung zu einem Raum-Eintrag, zaehlt sie im Rueckblick als
     // gemeinsam geschaut.
-    raum: String(genau?.watchpartyRoom || "")
+    raum: String(sitzung?.raum || "") || raumName(genau?.watchpartyRoom)
   };
 }
 
@@ -21891,7 +22073,7 @@ function normalizeSettings(raw) {
         ...(Array.isArray(raw?.watchparty?.rooms) ? raw.watchparty.rooms : []),
         raw?.watchparty?.room,
         ...defaults.watchparty.rooms
-      ]).slice(0, WATCHPARTY_MAX_RAEUME),
+      ]).filter((code) => !istFreundeRaum(code)).slice(0, WATCHPARTY_MAX_RAEUME),
       deviceName: String(raw?.watchparty?.deviceName || defaults.watchparty.deviceName).slice(0, 40).trim(),
       microphoneId: String(raw?.watchparty?.microphoneId ?? settings?.watchparty?.microphoneId ?? "").slice(0, 512),
       noiseSuppression: (raw?.watchparty?.noiseSuppression ?? settings?.watchparty?.noiseSuppression) !== false,

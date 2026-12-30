@@ -38,6 +38,7 @@ const kontext = {
   SPRACHSUCHE_SPRACHEN: JSON.parse(MAIN.match(/^const SPRACHSUCHE_SPRACHEN = (\[[^\]]*\]);$/m)[1]),
   WATCHPARTY_MAX_RAEUME: Number(MAIN.match(/^const WATCHPARTY_MAX_RAEUME = (\d+);$/m)[1]),
   crypto, sponsorblock, youtubeDislikes: require("../src/youtube-dislikes"), untertitelwahl, geraeteSchluessel, raumcodesAufraeumen,
+  istFreundeRaum: require("../shared/raumname").istFreundeRaum,
   settings: {},
   Boolean, String, Number, Array, Object, JSON, Math, Date,
   ipcMain: { handle: (kanal, handler) => { registriert[kanal] = handler; } },

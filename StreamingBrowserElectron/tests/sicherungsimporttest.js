@@ -45,7 +45,7 @@ function buehne(backup, { bestaetigt = true, warm = true } = {}) {
     fassungSpeicher: null, fassungSchmutzig: false,
     fassungWartet: new Map([["anbieter", 123]]), fassungGemeldet: new Map([["anbieter", "alt"]]),
     sitzungenSpeicher: null, sitzungenSchmutzig: false,
-    ensureDataDir() {}, selbstSichern() {}, loadSettings: () => ({}), loadFavorites: () => [],
+    ensureDataDir() {}, selbstSichern() {}, alteFreundeRaeumeEntfernen() {}, loadSettings: () => ({}), loadFavorites: () => [],
     loadWatchpartyLocal: () => ({}), loadSitzungen: () => [],
     watchpartyWiederhergestellt: new Set(), watchpartyZustandBestaetigt: new Set(),
     geraete: { ablageSetzen() {} }, syncWatchparty() {}, syncGeraete() {}, syncFern() {},

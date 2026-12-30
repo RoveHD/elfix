@@ -38,6 +38,32 @@ const WARTEN_MAX = 2;
  */
 const istGeweckt = (text) => textModul.weckwortGenau(String(text || "").replace(/netfl[iy]\S*/gi, "netz"));
 
+// Beide Pruefungen kennen den Namen aus dem Hinweis - und wer ihn erwartet, hoert
+// ihn auch: aus "Felix, komm sofort her!" wurde zweimal "Elfix, komm sofort her!",
+// und nachts weckten Nebengespraeche. Die dritte hoert deshalb ohne den Namen.
+// Sie schreibt ihn dann selten richtig ("Hey Elfex", "Hey Netflix", "Helix"),
+// aber aehnlich genug. Gemessen am 30.12.2026 an 121 erkannten Weckrufen: 120
+// bleiben, der eine falsche faellt weg.
+const KONTEXT_OHNE_NAMEN = "Das ist ein Gespräch zwischen Freunden.";
+const ANREDE = /^(?:hey|he|hei|hi|herr|harry|har|hallo|ey)$/;
+const NACH_BEFEHL = /\b(?:öffne|open|spiel|start|mach|pause|stopp?|skip|überspring|leiser|lauter|nächste|next|play|such|zeig|schalt|wechsel|spring|was habe|weiter|vollbild|untertitel)/i;
+function klingtNachElfix(text) {
+  const worte = String(text || "").toLowerCase().split(/[\s,.!?;:]+/).filter(Boolean);
+  const laute = (wort) => textModul.koelner(wort);
+  for (let i = 0; i < Math.min(5, worte.length); i += 1) {
+    // "elfix", "hellfix", "jelfix", auch zerlegt: "help fix", "l fix".
+    const gruppen = [1, 2, 3].map((n) => worte.slice(i, i + n).join(""));
+    if (gruppen.some((g) => /^\d?5\d?3\d?48/.test(laute(g)))) return true;
+    const code = laute(worte[i]);
+    const endetWieElfix = code.length <= 6 && /[53]\d*48$/.test(code);
+    // "Hey Netflix", "Hey Alex", "Hey Elfi" - mit Anrede davor reicht das Aehnliche.
+    if (i > 0 && ANREDE.test(worte[i - 1]) && (endetWieElfix || (code.length <= 6 && /^0?53/.test(code)))) return true;
+    // Ohne Anrede nur mit einem Befehl dahinter. "Felix, komm her!" ist keiner.
+    if (i < 2 && endetWieElfix && (NACH_BEFEHL.test(worte.slice(i + 1).join(" ")) || (worte.length === 1 && !/^(?:f|v|al)/.test(worte[0])))) return true;
+  }
+  return false;
+}
+
 /** Eine 16-kHz-Mono-WAV ohne die ersten und letzten Sekunden. */
 function ohneRand(wav, vorn = RAND_S, hinten = vorn) {
   const a = Math.round(vorn * 16000) * 2;
@@ -68,7 +94,8 @@ function erstellen({ transkribieren, gewecktMit, abgelehnt = () => {} }) {
     }
     if (!istGeweckt(await hoeren(ohneRand(wav)))) return "";
     const text = await hoeren(wav);
-    return istGeweckt(text) ? text : "";
+    if (!istGeweckt(text)) return "";
+    return klingtNachElfix((await transkribieren(wav, { frist: 3000, kontext: KONTEXT_OHNE_NAMEN }))?.text) ? text : "";
   }
 
   async function abarbeiten() {
@@ -96,7 +123,8 @@ function erstellen({ transkribieren, gewecktMit, abgelehnt = () => {} }) {
         const wav = Buffer.from(audio, "base64");
         const kopf = wav.length > 44 + 3.2 * 32000 ? ohneRand(wav, 0, (wav.length - 44) / 32000 - 3.2) : wav;
         const { text } = await transkribieren(kopf, { frist: 1500, kontext: KONTEXT });
-        return istGeweckt(text);
+        if (!istGeweckt(text)) return false;
+        return klingtNachElfix((await transkribieren(kopf, { frist: 1500, kontext: KONTEXT_OHNE_NAMEN }))?.text);
       } catch { return true; }
     },
     /** Kommt die Erkennung nicht nach, zaehlt das Neueste. */
@@ -108,4 +136,4 @@ function erstellen({ transkribieren, gewecktMit, abgelehnt = () => {} }) {
   };
 }
 
-module.exports = { erstellen, ohneRand, befehlKontext, hinweisEcho, istGeweckt, KONTEXT };
+module.exports = { erstellen, ohneRand, befehlKontext, hinweisEcho, istGeweckt, klingtNachElfix, KONTEXT };

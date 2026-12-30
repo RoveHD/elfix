@@ -79,6 +79,7 @@ function leiste(route, ytStatus, direktModus = true, spieler = null) {
   const bannerText = element();
   const kontext = {
     currentRoute: route,
+    raumName: require("../shared/raumname").raumName,
     // Was im eigenen Player offen ist. Ausdruecklich gesetzt und nicht dem
     // Auffangnetz des Sandkastens ueberlassen: davon haengt der ⇄ Knopf ab.
     spielerLage: spieler,

@@ -61,7 +61,7 @@ app.whenReady().then(async () => {
     assert.deepEqual(await js("rufe.at(-1)"), ["freundeAuftrag", "annehmen", "x"]);
   });
   await pruefe("Ein neuer Stand nimmt niemandem den halb getippten Code weg", async () => {
-    await js("knopf('Freunde', '.profil-reiter').click(); q('.profil-hinzufuegen input').value='7K3'; q('.profil-hinzufuegen input').focus(); neu((s) => { s.freunde.freunde[1].spielt = null; })");
+    await js("knopf('Freunde', '.profil-reiter').click(); q('.profil-klappe').open = true; q('.profil-hinzufuegen input').value='7K3'; q('.profil-hinzufuegen input').focus(); neu((s) => { s.freunde.freunde[1].spielt = null; })");
     assert.deepEqual(await js("[q('.profil-hinzufuegen input').value, document.activeElement === q('.profil-hinzufuegen input')]"), ["7K3", true]);
     await js("antwort = { ok: false, text: 'Diesen Freundescode gibt es nicht.' }; q('.profil-hinzufuegen').requestSubmit(); ruhe()");
     assert.deepEqual(await js("[q('.profil-meldung').textContent, q('.profil-meldung').classList.contains('ist-fehler'), q('.profil-hinzufuegen input').value]"), ["Diesen Freundescode gibt es nicht.", true, "7K3"]);
@@ -80,7 +80,7 @@ app.whenReady().then(async () => {
   await pruefe("Seite eines Freundes: Nachrichten sind Text, eine Reaktion bleibt verdeckt", async () => {
     await js(`antwort = { ok: true, verlauf: [{ id: '1', art: 'text', text: '<b>hi</b>', at: 1, eigen: false }, { id: '2', art: 'reaktion', titel: 'Bleach', staffel: 1, folge: 9, at: 2, verdeckt: true },
       { id: '3', art: 'empfehlung', titel: 'Naruto', url: 'https://aniworld.to/x', text: 'gut', at: 3 }], folgen: [{ titel: 'Bleach', staffel: 1, folge: 3 }], zeichen: ['🔥'], vergleich: null };
-      knopf('Öffnen', '.teil-liste').click(); ruhe()`);
+      knopf('Ben', '.teil-liste').click(); ruhe()`);
     assert.deepEqual(await js("[document.querySelectorAll('#d .profil-verlauf b').length, q('.profil-verlauf p').textContent, q('.profil-verdeckt').textContent.includes('sobald'), q('.teil-vergleich').textContent.includes('noch nicht')]"), [0, "<b>hi</b>", true, true]);
     await js("knopf('Auf die Watchlist').click(); ruhe()");
     assert.deepEqual(await js("rufe.at(-1)"), ["freundeEmpfehlungNehmen", "f", "3", false]);
@@ -88,6 +88,39 @@ app.whenReady().then(async () => {
     assert.deepEqual(await js("rufe.at(-1)"), ["freundeReagieren", "f", { titel: "Bleach", staffel: 1, folge: 3 }, "🔥", ""]);
     await js("q('.profil-schreiben textarea').value = 'na?'; q('.profil-schreiben').requestSubmit(); ruhe()");
     assert.deepEqual(await js("[rufe.at(-1), q('.profil-schreiben textarea').value]"), [["freundeSchreiben", "f", "na?"], ""]);
+  });
+  await pruefe("Freunde stehen oben, der Code laesst sich ausblenden, die ganze Karte fuehrt zum Freund", async () => {
+    await js("fenster.oeffnen().then(() => { knopf('Freunde', '.profil-reiter').click(); }).then(() => ruhe())");
+    await js("neu((s) => { s.freunde.ich.code = '1111-2222'; })");
+    const lage = await js("['.teil-liste', '.teil-code', '.teil-freunde'].map((s) => q(s).getBoundingClientRect().top)");
+    assert.deepEqual([...lage].sort((a, b) => a - b), lage);
+    const sichtbar = "q('.profil-code').checkVisibility()";
+    assert.equal(await js(`q('.profil-klappe').open`), false, "mit Freunden zu");
+    await js("q('.profil-klappe > summary').click(); ruhe()");
+    assert.deepEqual(await js(`[q('.profil-klappe').open, ${sichtbar}]`), [true, true], await js("[q('.profil-klappe').outerHTML.slice(0, 300), document.querySelector('#d').open, q('.teil-code').parentNode.hidden].join(' | ')"));
+    await js("fenster.oeffnen({ code: '7K3M-9QXP' }); ruhe()");
+    assert.deepEqual(await js("[q('.profil-klappe').open, q('.profil-hinzufuegen input').value]"), [true, "7K3M-9QXP"]);
+    assert.equal(await js("knopf('Öffnen', '.teil-liste') === undefined"), true);
+  });
+  await pruefe("Chat, Vergleich und Einstellungen einzeln; Verlauf nach Tagen; der Vergleich nach Vorsprung", async () => {
+    await js(`(() => { const jetzt = Date.now(); const wer = (n) => ({ woche: { folgen: n, sekunden: n * 1400 }, gesamt: { folgen: n * 10, sekunden: n * 9000, fertig: n }, genres: [], erfolge: n, level: n });
+      const serie = (titel, vorn, ich, er) => ({ titel, vorn, bild: '', ich, er }); const f = (folge) => ({ staffel: 1, folge });
+      window.altAntwort = antwort;
+      antwort = (name) => name !== 'freundeSeite' ? { ok: true } : { ok: true, folgen: [], zeichen: [], verlauf: [
+        { id: '1', art: 'text', text: 'Gestern', at: jetzt - 86400000 }, { id: '2', art: 'text', text: 'Eins', eigen: true, at: jetzt - 2000 }, { id: '3', art: 'text', text: '<b>Zwei</b>', eigen: true, at: jetzt - 1000 }],
+        vergleich: { ich: wer(3), er: wer(9), genres: [], beide: [], gemeinsamGesamt: 7, gemeinsame: [serie('Bleach', -1, f(3), f(7)), ...[1, 2, 3, 4, 5].map((i) => serie('Naruto ' + i, 1, f(9), f(i))), serie('Loki', 0, { fertig: true }, { fertig: true })] } }; })()`);
+    await js("neu((s) => { s.freunde.freunde[0].letzte = Date.now(); s.freunde.freunde[1].letzte = Date.now(); }); [...document.querySelectorAll('#d .teil-liste .profil-mensch-auf')].find((k) => k.textContent.startsWith('Ben')).click(); ruhe()");
+    const da = "['.teil-gespraech', '.teil-vergleich', '.teil-notizen'].map((s) => !q(s).hidden)";
+    assert.deepEqual(await js(da), [true, false, false]);
+    assert.deepEqual(await js("[document.querySelectorAll('#d .profil-tag').length, document.querySelectorAll('#d .profil-uhr').length, document.querySelectorAll('#d .profil-nachricht.ist-weiter').length, document.querySelectorAll('#d .profil-verlauf b').length]"), [2, 2, 1, 0]);
+    await js("q('[data-ansicht=vergleich]').click(); ruhe()");
+    assert.deepEqual(await js(da), [false, true, false]);
+    assert.deepEqual(await js("[...document.querySelectorAll('#d .profil-gruppe h5')].map((e) => e.textContent)"), ["Ben ist weiter · 1", "Du bist weiter · 5", "Habt ihr beide fertig · 1"]);
+    assert.equal(await js("document.querySelectorAll('#d .profil-serie').length"), 6);
+    await js("knopf('1 weitere zeigen').click(); ruhe()");
+    assert.equal(await js("document.querySelectorAll('#d .profil-serie').length"), 7);
+    assert.deepEqual(await js("[...q('.profil-duell-werte').querySelectorAll('strong')].map((e) => e.textContent + e.classList.contains('ist-vorn'))"), ["3false", "9true"]);
+    await js("antwort = altAntwort; q('[data-ansicht=notizen]').click(); ruhe()");
   });
   await pruefe("Entfernen und Blockieren brauchen zwei Klicks", async () => {
     await js("window.vorher = rufe.length; knopf('Freund entfernen').click(); ruhe()");

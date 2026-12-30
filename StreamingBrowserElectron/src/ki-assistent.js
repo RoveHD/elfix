@@ -26,6 +26,7 @@ const befehle = require("../shared/sprachbefehle");
 const klassisch = require("./sprachassistent");
 const folgenadresse = require("../shared/folgenadresse");
 const titelklang = require("../shared/titelklang");
+const { raumName } = require("../shared/raumname");
 const youtubeSteuern = require("./youtube-steuern");
 const katalog = require("./ki-einstellungen");
 
@@ -589,6 +590,12 @@ function kurzeSuche(satz, absicht) {
 // Nur ein Satz, der ganz aus Zustimmung besteht. Vorher zaehlte jeder, der mit
 // "mach" begann: "mach lauter" haette eine offene Loeschfrage bejaht.
 const JA = /^(?:(?:ja|jo|jawohl|jep|genau|passt|mach|machs|das|es|bitte|mal|ruhig|doch|ok|okay|sicher|klar|freilich|eh|gerne|yes|yeah|yep|sure|do|it|please|oui|si)(?:\s+|$))+$/;
+// Ein Satz, den niemand an ELFIX gerichtet hat: keine Frage, kein Gruss, nichts
+// zu tun. Kam er nur mit, weil das Mikrofon nach einem Weckwort offen war, bleibt
+// ELFIX still ("Ah, 15 Minuten Aufwand fuer sechs Stunden ist ganz okay" wurde am
+// 30.12.2026 beantwortet, samt Rueckfrage und wieder offenem Mikrofon).
+const GERICHTET = /^(?:hallo|hi|hey|servus|moin|guten \w+|gute nacht|danke|vielen dank|tschuss|bye|hello|thanks|thank you)\b|\b(?:elfix|du|dir|dich|dein\w*|bitte|kannst|konntest|will|mochte|you|please|can|want)\b/;
+const FRAGT = /^(?:(?:und|aber|also|sag|sag mal|ok|okay) )*(?:was|wer|wie|wo|wann|warum|wieso|weshalb|welche\w*|wieviel|wie viele|gibt|ist|sind|hat|habe|kann|soll|lauft|what|who|how|where|when|why|which|is|are|does|do)\b/;
 const NEIN = /^(?:nein|na|naa|nö|noe|nicht|lieber nicht|abbrechen|stopp|halt|no|nope|cancel|non|nessuno)(?:\s|$)/;
 
 // --- Sprache des Satzes ---------------------------------------------------------------
@@ -1263,6 +1270,7 @@ function erstellen(wege) {
   let zuletztZug = 0;
   let bestaetigung = null; // { schritt, sprache, bis }
   let kiKandidaten = null; // { liste: [{ titel, url, providerId, anbieter }], zeit }
+  let kiFrageVorher = null; // worauf der laufende Satz antwortet
   let kiFrage = null;      // die KI hat zurueckgefragt: der naechste Satz ist die Antwort
 
   // Die Titel der eigenen Ablage (Watchlist, Verlauf, Runden) - fuer die
@@ -1476,7 +1484,7 @@ function erstellen(wege) {
       case "verlauf": {
         const eintraege = (verlauf() || []).slice(0, schritt.anzahl || 3);
         if (!eintraege.length) return ergebnis(true, "verlaufLeer", s, {}, { auskunft: true });
-        const teile = eintraege.map((e) => `${e.titel}${folgeText(e)}${e.raum ? ` (Watchparty ${e.raum})` : ""}, ${wannText(e.zeit, jetzt())}`);
+        const teile = eintraege.map((e) => `${e.titel}${folgeText(e)}${e.raum ? ` (Watchparty ${raumName(e.raum)})` : ""}, ${wannText(e.zeit, jetzt())}`);
         if (eintraege[0]) fokus = { titel: eintraege[0].titel, staffel: eintraege[0].staffel, folge: eintraege[0].folge };
         return ergebnis(true, "verlauf", s, { liste: teile.join("; ") }, { auskunft: true });
       }
@@ -1928,6 +1936,15 @@ function erstellen(wege) {
     // Eine Bestaetigung des Modells in der falschen Sprache wird nicht
     // gesagt - dann sprechen die Ergebnisse der Schritte fuer sich.
     if (plan.antwort && plan.sprache !== s) plan = { ...plan, antwort: "" };
+    const flachSatz = befehle.flach(satz);
+    const nebenbei = ["weckwort", "nachfrage"].includes(quelle) && !plan.schritte.length && (plan.antwort || plan.frage || quelle === "nachfrage") && !(kiFrageVorher && !kiFrageVorher.plauderei)
+      && !/\?\s*$/.test(satz) && !GERICHTET.test(flachSatz) && !FRAGT.test(flachSatz) && !START_VERB.test(flachSatz)
+      && !aktionImSatz(satz) && !MAG_NICHT.test(flachSatz) && !titelklang.finden(satz, bibliothek().eintraege);
+    if (nebenbei) {
+      protokoll("Nicht an ELFIX gerichtet - keine Antwort");
+      zustand("bereit");
+      return { getan: "nichts" };
+    }
     if (plan.frage) {
       kiFrage = { bis: jetzt() + 20000 };
       zugMerken(satz, [], plan.frage);
@@ -1972,7 +1989,7 @@ function erstellen(wege) {
       const gespraech = Boolean(plan.antwort) && !/kann elfix nicht|elfix can.?t|kann ich nicht/i.test(plan.antwort);
       const rueckfrage = gespraech && /\?\s*$/.test(plan.antwort);
       antworten(satzAntwort, { art: rueckfrage ? "frage" : gespraech ? "gespraech" : "hinweis", sprache: s, quelle });
-      if (rueckfrage) { kiFrage = { bis: jetzt() + 20000 }; nachfragen(); }
+      if (rueckfrage) { kiFrage = { bis: jetzt() + 20000, plauderei: true }; nachfragen(); }
       return { getan: gespraech ? "ki-gespraech" : "ki-nichts", antwort: satzAntwort };
     }
     const geordnet = planOrdnen(plan.schritte);
@@ -2220,6 +2237,7 @@ function erstellen(wege) {
 
       // Mit KI geht jeder Satz zuerst durch die KI (Wunsch des Nutzers,
       // 15.12.2026: "immer zuerst durch KI laufen lassen").
+      kiFrageVorher = kiFrage && jetzt() <= kiFrage.bis ? kiFrage : null;
       kiFrage = null;
       zustand("verarbeiten", { satz });
       let ergebnisKi;

@@ -482,6 +482,17 @@ const plan = (schritte, antwort = "", mehr = {}) => ({ sprache: "de", schritte, 
   pruefe("Grammatik: Schalter nur mit an, Auswahlen nur mit wert", formen.length === 2 && formen[0].required.includes("an") && formen[1].required.includes("wert")
     && !formen[1].properties.name.enum.includes("werbeblocker"));
 
+  // Nach einem falschen Weckruf ist das Mikrofon offen: Gerede bleibt unbeantwortet.
+  const gerede = buehne({ plaene: [plan([], "Das ist effizient! Soll ich dir etwas anmachen?"), plan([], "Hallo! Was darf es sein?"), plan([], "Rund 384.000 Kilometer."), plan([], "Schoen!")] });
+  await sag(gerede, "Ah, 15 Minuten Aufwand für sechs Stunden ist ganz okay.");
+  pruefe("Gerede nach dem Weckwort: keine Antwort", gerede.log.antworten.length === 0, JSON.stringify(gerede.log.antworten));
+  await sag(gerede, "Hallo");
+  pruefe("Ein Gruss wird beantwortet", /Hallo/.test(letzte(gerede.log.antworten)?.text || ""));
+  await gerede.a.verarbeiten({ text: "wie weit ist der Mond weg", roh: "wie weit ist der Mond weg", quelle: "nachfrage" });
+  pruefe("Eine Frage auch", /384/.test(letzte(gerede.log.antworten)?.text || ""));
+  await gerede.a.verarbeiten({ text: "das Essen war gut gestern", roh: "das Essen war gut gestern", quelle: "chat" });
+  pruefe("Im Chat getippt gilt alles ELFIX", /Schoen/.test(letzte(gerede.log.antworten)?.text || ""));
+
   const frageTon = buehne({ plaene: [plan([{ tool: "einstellung", name: "lautstaerke_angleichen", an: true }])] });
   await sag(frageTon, "lohnt sich attack on titan");
   pruefe("Eine Frage aendert keine Einstellung und wird beantwortet", !frageTon.log.einstellung.length && /Attack on Titan/i.test(letzte(frageTon.log.antworten)?.text || ""), JSON.stringify(frageTon.log.antworten));

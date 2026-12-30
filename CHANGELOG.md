@@ -3,6 +3,19 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.1.34 — 30. Dezember 2026
+
+- **Behoben:** „Kopieren ging nicht.“ beim Freundescode und beim Freundes-Link. Das Hauptfenster darf selbst nicht in die Zwischenablage schreiben, jetzt erledigt das die App. Derselbe Fehler steckte in „Schlüssel kopieren“ für deine Geräte und im Code für die Handy-Fernbedienung – dort passierte bisher einfach nichts.
+- **Bei deinen Freunden** steht von jedem Freund nur noch das Neueste statt des ganzen Verlaufs.
+- **Freunde direkt anklicken:** Ein Klick auf die Karte öffnet den Freund, auch in der Wochenrangliste und bei den Neuigkeiten.
+- Der Reiter „Freunde“ beginnt jetzt mit deinen Freunden. Freundescode und Schalter stehen darunter, der Code lässt sich ausblenden, und ELFIX merkt sich das.
+- **Freundescode:** Groß, klein, mit oder ohne Bindestrich oder gleich der ganze Link – alles geht. Tippfehler, der eigene Code und schon Befreundete zählen nicht mehr zur Sperre „Zu viele Versuche“; die ist außerdem großzügiger und sagt, wie lange sie noch dauert (dafür braucht das Relay das Update).
+- **Behoben: Mitschauen.** Nach dem Annehmen lag das Freunde-Fenster über dem Player, und war die Folge gerade pausiert, passierte nichts weiter. Jetzt geht das Fenster zu, und ihr startet zusammen. „Spiel weiter“ per Stimme oder Handy bricht einen gerade beginnenden gemeinsamen Start außerdem nicht mehr ab.
+- **Räume mit Freunden sind nur noch vorübergehend.** Sie heißen „Elias & David“ statt nach einem langen Code, stehen nicht mehr in deiner Raumliste und verschwinden etwa anderthalb Minuten, nachdem du den Player geschlossen hast. Übrig gebliebene alte werden aufgeräumt. In der Statistik zählt alles weiter, auch als gemeinsam geschaut.
+- **Freunde im Player:** Der Pfeil rechts öffnet deine Freunde – wer da ist, was er schaut, mitschauen, einladen, Anfragen annehmen und schreiben, ohne die Folge zu verlassen.
+- **Chat und Vergleich** haben je eine eigene Ansicht. Der Chat zeigt Tage und Uhrzeiten und fasst Nachrichten zusammen; der Vergleich stellt euch mit Balken gegenüber und sortiert die gemeinsamen Serien danach, wer weiter ist.
+- **Hey ELFIX wacht seltener von allein auf:** Eine dritte Prüfung hört noch einmal hin, ohne den Namen zu kennen. Gerede, das nicht an ELFIX gerichtet ist, beantwortet es nicht mehr.
+
 ## 2.1.33 — 30. Dezember 2026
 
 - **1000 Erfolge statt 260:** 92 Meisterungen mit je zehn Stufen und 80 geheime. Neu sind eigene Meisterungen für 19 Genres, jeden Wochentag, jeden Monat und jede Tageszeit, dazu Staffeln, Filmabende, Binge-Tage, Wochen- und Jahresrekorde, Watchparty-Tage und geheime Erfolge für bestimmte Serien, Feiertage und Uhrzeiten.

@@ -342,6 +342,7 @@ const showHomePersonal = document.querySelector("#showHomePersonal");
 const showHomeCategories = document.querySelector("#showHomeCategories");
 const watchpartyEnabled = document.querySelector("#watchpartyEnabled");
 const watchpartyServer = document.querySelector("#watchpartyServer");
+const { raumName } = window.ELFIX_RAUMNAME;
 const watchpartyRoom = document.querySelector("#watchpartyRoom");
 const watchpartyRoomAdd = document.querySelector("#watchpartyRoomAdd");
 const watchpartyStatusseite = document.querySelector("#watchpartyStatusseite");
@@ -2162,12 +2163,12 @@ function renderWatchpartyStatus(state) {
   // Bei mehreren Raeumen zaehlt jeder fuer sich - einer kann stehen, waehrend
   // ein anderer noch verbindet.
   watchpartyStatus.textContent = raeume.map((raum) => {
-    if (!raum.connected) return `„${raum.room}“: ${raum.error ? raum.error : "verbinde …"}`;
+    if (!raum.connected) return `„${raumName(raum.room)}“: ${raum.error ? raum.error : "verbinde …"}`;
     const andere = Math.max(0, (raum.peers?.length || 1) - 1);
     const geraete = andere === 0
       ? "noch niemand sonst"
       : `${andere} weiteres Gerät${andere === 1 ? "" : "e"}`;
-    return `„${raum.room}“: verbunden, ${geraete}`;
+    return `„${raumName(raum.room)}“: verbunden, ${geraete}`;
   }).join(" · ");
 }
 
@@ -2288,12 +2289,12 @@ async function fernNeuerCode() {
 async function fernCodeKopieren() {
   const code = (fernCode?.textContent || "").replace(/\s/g, "");
   if (!code || code.startsWith("–")) return;
-  try {
-    await navigator.clipboard.writeText(code);
-    showToast("Code kopiert");
-  } catch {
-    // Ohne Zwischenablage bleibt das Feld - abtippen geht immer.
-  }
+  // Ohne Zwischenablage bleibt das Feld - abtippen geht immer.
+  showToast(await textKopieren(code) ? "Code kopiert" : "Kopieren ging nicht.");
+}
+
+async function textKopieren(text) {
+  try { return await api.textKopieren(text) === true; } catch { return false; }
 }
 
 // --- Meine Geraete ----------------------------------------------------------
@@ -2421,13 +2422,10 @@ async function geraeteSchluesselUebernehmen() {
 async function geraeteSchluesselKopieren() {
   const wert = geraeteKey ? geraeteKey.value.trim() : "";
   if (!wert) return;
-  try {
-    await navigator.clipboard.writeText(wert);
-    showToast("Schlüssel kopiert");
-  } catch {
-    // Ohne Zwischenablage bleibt das Feld - abtippen geht immer.
-    geraeteKey?.select?.();
-  }
+  if (await textKopieren(wert)) { showToast("Schlüssel kopiert"); return; }
+  // Ohne Zwischenablage bleibt das Feld - abtippen geht immer.
+  showToast("Kopieren ging nicht.");
+  geraeteKey?.select?.();
 }
 
 async function geraeteTrennen() {
@@ -3294,9 +3292,11 @@ const profilFenster = window.ProfilUi?.erstellen(document.querySelector("#profil
   hinweis: (text) => { if (text) showToast(text); },
   erfolgZeigen: (meldungen) => erfolgAnzeige?.zeigen(meldungen),
   titel: () => favorites.filter((f) => f.customThumbnail || f.thumbnail).map((f) => ({ id: f.id, titel: displayFavoriteTitle(f), bild: f.customThumbnail || f.thumbnail })),
-  kopieren: (text) => navigator.clipboard.writeText(text).then(() => true, () => false),
+  kopieren: textKopieren,
   aufStand: profilStandZeigen
 });
+
+api.onProfilZu?.(() => { const d = document.querySelector("#profilFenster"); if (d?.open) d.close(); });
 
 /** Die Punkte im Kartenmenue: empfehlen, weitergeben, verstecken. */
 function profilEintraege(titel, item, favorit = null) {
@@ -4498,8 +4498,8 @@ function renderWatchpartyViewStatus(state) {
   const andere = Math.max(0, (state.peers?.length || 1) - 1);
   const geraete = andere === 0 ? "noch niemand sonst" : `${andere} weiteres Gerät${andere === 1 ? "" : "e"}`;
   const wo = stehen.length > 1
-    ? `${stehen.length} Räume (${stehen.map((raum) => raum.room).join(", ")})`
-    : `Raum „${stehen[0]?.room || state.room}“`;
+    ? `${stehen.length} Räume (${stehen.map((raum) => raumName(raum.room)).join(", ")})`
+    : `Raum „${raumName(stehen[0]?.room || state.room)}“`;
   watchpartyViewStatus.textContent = `${wo} — ${geraete}. ${grund}`;
 }
 
@@ -4533,7 +4533,7 @@ function renderYoutubeParty(state) {
       for (const raum of raeume) {
         const option = document.createElement("option");
         option.value = raum;
-        option.textContent = raum;
+        option.textContent = raumName(raum);
         eintraege.push(option);
       }
       youtubePartyRoom.replaceChildren(...eintraege);
@@ -4567,9 +4567,9 @@ function youtubePartyText(state, raeume) {
   if (!raeume.length) return "Noch kein Raum eingetragen. Der YouTube-Modus läuft in einem der Watchparty-Räume.";
   if (!state.enabled) return "Aus. Wähle einen Raum, und ab dann seht ihr alle dasselbe YouTube-Video.";
   if (state.error) return state.error;
-  if (!state.connected) return `Raum „${state.room}“ — keine Verbindung. Sobald sie zurück ist, wird der Stand neu geholt.`;
-  if (!state.joined) return `Raum „${state.room}“ — wird angemeldet …`;
-  if (!state.video?.videoId) return `Raum „${state.room}“ — noch kein Video. Öffne eines auf YouTube, dann sehen es alle anderen auch.`;
+  if (!state.connected) return `Raum „${raumName(state.room)}“ — keine Verbindung. Sobald sie zurück ist, wird der Stand neu geholt.`;
+  if (!state.joined) return `Raum „${raumName(state.room)}“ — wird angemeldet …`;
+  if (!state.video?.videoId) return `Raum „${raumName(state.room)}“ — noch kein Video. Öffne eines auf YouTube, dann sehen es alle anderen auch.`;
 
   const titel = state.video.title || state.video.videoId;
   const wo = formatClock(Number(state.video.position) || 0);
@@ -4600,7 +4600,7 @@ function renderYoutubePartyBanner() {
   youtubePartyBanner.classList.toggle("is-private", !state?.enabled);
   youtubePartyBanner.classList.toggle("is-offline", Boolean(state?.enabled) && !state.connected);
   youtubePartyBanner.title = state?.enabled
-    ? `YouTube-Runde „${state.room}“ — klicken, um privat zu schauen oder den Raum zu wechseln`
+    ? `YouTube-Runde „${raumName(state.room)}“ — klicken, um privat zu schauen oder den Raum zu wechseln`
     : "Zählt nur für dich — klicken, um in eine YouTube-Runde zu wechseln";
   if (!youtubePartyBannerText) return;
   if (!state?.enabled) {
@@ -4612,7 +4612,7 @@ function renderYoutubePartyBanner() {
     return;
   }
   if (!state.video?.videoId) {
-    youtubePartyBannerText.textContent = `YouTube-Runde: ${state.room}`;
+    youtubePartyBannerText.textContent = `YouTube-Runde: ${raumName(state.room)}`;
     return;
   }
   if (state.browsing) {
@@ -4634,7 +4634,7 @@ async function youtubePartyKontextWechseln() {
   if (antwort?.status) renderYoutubeParty(antwort.status);
   if (!antwort?.switched) return;
   showToast(antwort.room
-    ? `YouTube zählt jetzt für „${antwort.room}“ — ihr schaut gemeinsam`
+    ? `YouTube zählt jetzt für „${raumName(antwort.room)}“ — ihr schaut gemeinsam`
     : "YouTube zählt jetzt nur für dich");
 }
 
@@ -4739,7 +4739,7 @@ function watchpartyKarten() {
 
     const ueberschrift = document.createElement("h2");
     ueberschrift.className = "watchparty-room-heading";
-    ueberschrift.textContent = raum || "Ohne Raum";
+    ueberschrift.textContent = raumName(raum) || "Ohne Raum";
     const hinweis = document.createElement("small");
     if (stand && !stand.connected) {
       hinweis.textContent = stand.error || "nicht verbunden";
@@ -5606,7 +5606,7 @@ function wrappedPartyKnoepfe(stand) {
     for (const code of raeume) {
       const option = document.createElement("option");
       option.value = code;
-      option.textContent = `Raum ${code}`;
+      option.textContent = `Raum ${raumName(code)}`;
       option.selected = code === stand.room;
       auswahl.append(option);
     }
@@ -5619,7 +5619,7 @@ function wrappedPartyKnoepfe(stand) {
     // Bei zwei Raeumen bleibt der bisherige direkte Wechselknopf erhalten.
     for (const code of raeume) {
       if (code === stand.room) continue;
-      leiste.append(wrappedPartyKnopf(`Raum ${code}`, () => {
+      leiste.append(wrappedPartyKnopf(`Raum ${raumName(code)}`, () => {
         wrappedPartyOeffnen(wrappedJahr, code).catch(() => {});
       }));
     }
@@ -5663,7 +5663,7 @@ function wrappedPartySeite(karte, stand) {
 function wrappedPartyWarten(stand) {
   const namen = Array.isArray(stand.namen) ? stand.namen : [];
   return wrappedSeite("party-warten", "is-gemeinsam", [
-    wrappedText("wrapped-eyebrow", `Rückblick-Party · Raum ${stand.room}`),
+    wrappedText("wrapped-eyebrow", `Rückblick-Party · Raum ${raumName(stand.room)}`),
     wrappedText("wrapped-title", namen.length ? "Fast da …" : "Wer macht mit?"),
     wrappedText("wrapped-lead", namen.length
       ? `${namen.join(", ")} ${namen.length === 1 ? "hat" : "haben"} geteilt. Ab zwei geht es los.`
@@ -8723,7 +8723,7 @@ function verlaufListeBauen(modell) {
       if (satz.raum) {
         const raum = document.createElement("span");
         raum.className = "verlauf-raum";
-        raum.textContent = `Mit Raum „${satz.raum}“ angesehen`;
+        raum.textContent = `Mit Raum „${raumName(satz.raum)}“ angesehen`;
         zeile.append(raum);
       }
 
@@ -12991,7 +12991,7 @@ async function eigenesBildEntfernen(favorite) {
 function favoriteHerkunft(favorite) {
   const anbieter = favorite?.providerName || "Provider";
   const raum = String(favorite?.watchpartyRoom || "");
-  return raum ? `${anbieter} · ⇄ ${raum}` : anbieter;
+  return raum ? `${anbieter} · ⇄ ${raumName(raum)}` : anbieter;
 }
 
 function displayFavoriteTitle(favorite) {
@@ -13145,7 +13145,7 @@ async function shareCurrentToWatchparty() {
     return;
   }
   showToast(ergebnis.room
-    ? `Zu „${ergebnis.room}“ hinzugefügt — die anderen können jetzt beitreten`
+    ? `Zu „${raumName(ergebnis.room)}“ hinzugefügt — die anderen können jetzt beitreten`
     : "Zur Watchparty hinzugefügt — die anderen können jetzt beitreten");
 }
 

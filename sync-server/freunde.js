@@ -54,9 +54,9 @@ const MITSCHAUEN_MS = 3 * 60 * 1000;
 const LEER_LEBENSDAUER_MS = 365 * 24 * 60 * 60 * 1000;
 // Codes durchprobieren soll sich nicht lohnen: 40 Bit und hoechstens so viele.
 const GRENZEN = {
-  fradd: { anzahl: 15, fenster: 10 * 60 * 1000 },
+  fradd: { anzahl: 30, fenster: 10 * 60 * 1000 },
   freinladen: { anzahl: 20, fenster: 5 * 60 * 1000 },
-  frcode: { anzahl: 5, fenster: 60 * 60 * 1000 },
+  frcode: { anzahl: 20, fenster: 60 * 60 * 1000 },
   frmit: { anzahl: 10, fenster: 5 * 60 * 1000 },
   frpost: { anzahl: 60, fenster: 5 * 60 * 1000 },
   frkarte: { anzahl: 60, fenster: 10 * 60 * 1000 }
@@ -161,6 +161,15 @@ function erlaubt(kennung, art, jetzt = Date.now()) {
   if (frei) zeiten.push(jetzt);
   zaehler.set(schluessel, zeiten);
   return frei;
+}
+
+/** Der letzte Versuch war kein Raten - er zaehlt nicht. */
+function erlassen(kennung, art) { zaehler.get(`${art}:${kennung}`)?.pop(); }
+
+/** Wie lange die Sperre noch gilt, in vollen Minuten. */
+function sperreMinuten(kennung, art, jetzt = Date.now()) {
+  const erster = zaehler.get(`${art}:${kennung}`)?.[0] || jetzt;
+  return Math.max(1, Math.ceil((erster + GRENZEN[art].fenster - jetzt) / 60000));
 }
 
 function istOnline(kennung) {
@@ -387,17 +396,17 @@ const AUFTRAEGE = {
   fradd(ich, nachricht) {
     const konto = konten.get(ich);
     const code = codeNormalisieren(nachricht.code);
-    if (!code) return { fehler: "Das ist kein Freundescode. Er hat acht Zeichen, zum Beispiel 7K3M-9QXP." };
+    if (!code) return { fehler: "Das ist kein Freundescode. Er hat acht Zeichen, zum Beispiel 7K3M-9QXP.", umsonst: true };
     const andere = nachCode.get(code);
     if (!andere) return { fehler: "Diesen Freundescode gibt es nicht." };
-    if (andere === ich) return { fehler: "Das ist dein eigener Code." };
+    if (andere === ich) return { fehler: "Das ist dein eigener Code.", umsonst: true };
     const anderes = konten.get(andere);
-    if (konto.freunde.has(andere)) return { fehler: `Du und ${anderes.name} seid schon befreundet.` };
+    if (konto.freunde.has(andere)) return { fehler: `Du und ${anderes.name} seid schon befreundet.`, umsonst: true };
     if (konto.blockiert.has(andere)) return { fehler: `Du hast ${anderes.name} blockiert.` };
     if (konto.freunde.size >= MAX_FREUNDE) return { fehler: "Deine Freundesliste ist voll." };
     // Die andere Seite hat schon gefragt: dann ist das die Zusage.
     if (konto.anfragen.has(andere)) return annehmen(ich, andere);
-    if (anderes.anfragen.has(ich)) return { ok: true, text: `Deine Anfrage an ${anderes.name} läuft schon` };
+    if (anderes.anfragen.has(ich)) return { ok: true, text: `Deine Anfrage an ${anderes.name} läuft schon`, umsonst: true };
     if (anderes.anfragen.size >= MAX_ANFRAGEN) return { fehler: `${anderes.name} hat gerade zu viele offene Anfragen.` };
     anderes.anfragen.set(ich, Date.now());
     // Wer blockiert ist, erfaehrt es nicht: seine Anfrage sieht fuer ihn aus wie
@@ -594,7 +603,8 @@ function behandeln({ nachricht, socket, senden }) {
   const nr = zahl(nachricht.nr, Number.MAX_SAFE_INTEGER);
   const antworten = (antwort) => senden({ type: "frantwort", nr, ok: Boolean(antwort.ok), text: antwort.text || antwort.fehler || "" });
   if (!erlaubt(ich, nachricht.type)) {
-    antworten({ fehler: "Zu viele Versuche. Bitte warte ein paar Minuten." });
+    const minuten = sperreMinuten(ich, nachricht.type);
+    antworten({ fehler: `Zu viele Versuche. Bitte warte noch ${minuten} ${minuten === 1 ? "Minute" : "Minuten"}.` });
     return false;
   }
   let andere = "";
@@ -606,6 +616,7 @@ function behandeln({ nachricht, socket, senden }) {
     }
   }
   const ergebnis = auftrag(ich, nachricht, andere, socket);
+  if (ergebnis.umsonst) erlassen(ich, nachricht.type);
   antworten(ergebnis);
   return Boolean(ergebnis.geaendert);
 }

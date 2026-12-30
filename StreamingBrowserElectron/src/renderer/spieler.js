@@ -1702,7 +1702,7 @@ function schichtenZeigen() {
   // bleibt die Leiste stehen: wer gerade etwas tut, will die Bedienung sehen.
   ruheUhr = setTimeout(() => {
     if (!bild.paused && fehlerKasten.hidden && folgenPanel.hidden && !wahlOffen()
-      && !window.ElfixSpielerChat?.istOffen()) {
+      && !window.ElfixSpielerChat?.istOffen() && !window.ElfixSpielerFreunde?.istOffen()) {
       for (const schicht of schichten) schicht.classList.add("weg");
     }
   }, 2800);
@@ -2451,7 +2451,9 @@ function fernSteuern(auftragFern) {
   }
   if (auftragFern.hinweis) sprachHinweisZeigen(auftragFern.hinweis);
   if (befehl === "pause") { if (inRunde) pauseAnfordern(); else bild.pause(); }
-  else if (befehl === "abspielen") { if (bild.paused) spielenUmschalten(); }
+  // Ein schon verabredeter Start laeuft gleich los - Umschalten braeche ihn ab
+  // und hielte die ganze Runde an (gemessen am 30.12.2026).
+  else if (befehl === "abspielen") { if (bild.paused && !startAusstehend) spielenUmschalten(); }
   else if (befehl === "umschalten") spielenUmschalten();
   else if (befehl === "stumm") tonUmschalten();
   else if (befehl === "vollbild") bruecke.vollbild(true);

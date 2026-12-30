@@ -8,6 +8,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const { Watchparty } = require("../src/watchparty");
+const { istFreundeRaum } = require("../shared/raumname");
 
 const main = fs.readFileSync(path.join(__dirname, "../src/main.js"), "utf8").replace(/\r\n/g, "\n");
 function funktion(name) {
@@ -244,7 +245,7 @@ assert.equal(quittiert, 1, "passende Relay-Barriere wurde nicht quittiert");
 // Der Geraeteabgleich ist ab Version 2 je Mitgliedschaft kausal. Alte
 // Gesamtschnappschuesse duerfen hinzufuegen, aber durch blosses Fehlen nichts
 // mehr entfernen. Explizite Tombstones und Rejoins gewinnen per Zeitstempel.
-const konto = vm.createContext({ Date });
+const konto = vm.createContext({ Date, istFreundeRaum });
 vm.runInContext([
   funktion("watchpartyOperationsZeit"),
   funktion("watchpartyOperationenLesen"),
@@ -328,7 +329,9 @@ assert.equal(monotonic.watchpartyLokal.left[0].at, basis + 11);
 // leeren Kontosatz nicht ersetzen. Er plant aber eine Gegenmeldung, damit der
 // Geraete-Spiegel den vereinigten Stand wieder zum alten Client traegt.
 const kontoMain = vm.createContext({
-  Date, JSON,
+  Date, JSON, istFreundeRaum,
+  istTempRaum: istFreundeRaum,
+  ohneTemp: (liste) => (liste || []).filter((e) => !istFreundeRaum(String(e?.room || ""))),
   settings: { watchparty: { rooms: ["Bangus"] } },
   watchpartyLokal: { ...lokalFuenf, shared: [] },
   watchpartyWiederhergestellt: new Set(["Bangus"]),

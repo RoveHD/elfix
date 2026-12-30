@@ -318,10 +318,23 @@ async function hauptteil() {
     assert.match((await cem.f.hinzufuegen(alt)).text, /gibt es nicht/);
     assert.equal(ben.f.status().freunde.length, 1);
   });
+  await pruefe("Tippfehler, der eigene Code und Bekannte zaehlen nicht als Raten", async () => {
+    const dora = geraet(schluessel.erzeugen(), "Dora");
+    await bis(() => dora.f.status().ich, "Dora");
+    for (let i = 0; i < 40; i += 1) assert.match((await dora.f.auftrag("fradd", { code: "abc" })).text, /kein Freundescode/);
+    for (let i = 0; i < 40; i += 1) assert.match((await dora.f.hinzufuegen(code(dora))).text, /eigener/);
+    // Klein, ohne Strich, mit Leerzeichen, als Link: immer derselbe Mensch.
+    const c = code(ben);
+    for (const wie of [c.toLowerCase(), c.replace("-", ""), c.replace("-", "").toLowerCase(), ` ${c.replace("-", " ")} `, c.replace("-", "–"), `https://relay.example/freund/${c.toLowerCase()}`, `elfix://freund/${c}/`]) {
+      assert.equal((await dora.f.hinzufuegen(wie)).ok, true, wie);
+    }
+    assert.equal(ben.f.status().anfragen.length, 1);
+    await dora.f.entfernen(dora.f.status().gesendet[0].id);
+  });
   await pruefe("Codes durchprobieren wird gebremst", async () => {
     let letzte;
-    for (let i = 0; i < 16; i += 1) letzte = await cem.f.hinzufuegen("ZZZZ-ZZZ0");
-    assert.match(letzte.text, /Zu viele Versuche/);
+    for (let i = 0; i < 31; i += 1) letzte = await cem.f.hinzufuegen("ZZZZ-ZZZ0");
+    assert.match(letzte.text, /^Zu viele Versuche\. Bitte warte noch (9|10) Minuten\.$/);
   });
   await pruefe("Kaputte Nachrichten werfen das Relay nicht um", async () => {
     const ws = new WS(`ws://127.0.0.1:${port}`);
@@ -510,7 +523,19 @@ async function ablagen() {
 }
 
 const uhr = setTimeout(() => { console.error("FAIL  Zeit abgelaufen"); relay?.kill(); process.exit(2); }, 120000);
-ablagen().then(regeln).then(hauptteil).then(() => { console.log(`\n${anzahl}/${anzahl} bestanden`); }, (fehler) => {
+/** "Bei deinen Freunden": je Freund das Neueste, nicht sein ganzer Verlauf. */
+async function neuestes() {
+  await pruefe("Neuigkeiten: von jedem Freund nur eine, die juengste zuerst", async () => {
+    const x = Object.create(FreundeApp.prototype);
+    x.karten = new Map(Object.entries({ jakob: [["Loki", 1], ["Hell's Paradise", 9], ["Avatar", 5]], mia: [["Dark", 12], ["Loki", 2]], neu: [], fremd: [["X", 99]] })
+      .map(([id, a]) => [id, { karte: { aktivitaeten: a.map(([titel, at]) => ({ art: "fertig", titel, at })) } }]));
+    x.freund = (id) => (id === "fremd" ? undefined : { id, name: id, farbe: "", zeichen: "" });
+    x.name = (f) => f.name;
+    assert.deepEqual(x.aktivitaeten().map((a) => [a.name, a.titel]), [["mia", "Dark"], ["jakob", "Hell's Paradise"]]);
+  });
+}
+
+ablagen().then(neuestes).then(regeln).then(hauptteil).then(() => { console.log(`\n${anzahl}/${anzahl} bestanden`); }, (fehler) => {
   console.error("FAIL ", fehler);
   process.exitCode = 1;
 }).finally(async () => {

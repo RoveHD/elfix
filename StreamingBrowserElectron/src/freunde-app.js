@@ -239,10 +239,12 @@ class FreundeApp {
 
   karteVon(id) { return this.karten.get(id)?.karte || null; }
 
+  /** Von jedem Freund nur das Neueste - der ganze Verlauf eines einzigen fuellte sonst die Seite. */
   aktivitaeten() {
     return [...this.karten].flatMap(([id, { karte }]) => {
       const freund = this.freund(id);
-      return freund ? karte.aktivitaeten.map((a) => ({ ...a, id, name: this.name(freund), farbe: freund.farbe, zeichen: freund.zeichen })) : [];
+      const neuestes = [...karte.aktivitaeten].sort((a, b) => b.at - a.at)[0];
+      return freund && neuestes ? [{ ...neuestes, id, name: this.name(freund), farbe: freund.farbe, zeichen: freund.zeichen }] : [];
     }).sort((a, b) => b.at - a.at).slice(0, 30);
   }
 }

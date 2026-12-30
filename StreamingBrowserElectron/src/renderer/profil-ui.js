@@ -89,7 +89,7 @@
     // Drei Reiter und die Seite eines einzelnen Freundes. Fragen von Freunden
     // stehen ueberall oben.
     const REITER = { profile: ["Profile", ["zeit", "profile", "geraet"]],
-      freunde: ["Freunde", ["freunde", "code", "anfragen", "liste", "blockiert", "versteckt", "fuss"]],
+      freunde: ["Freunde", ["lage", "anfragen", "liste", "code", "freunde", "blockiert", "versteckt", "fuss"]],
       erfolge: ["Erfolge", ["rangliste", "aktivitaeten", "erfolge"]], freund: ["", ["person", "gespraech", "vergleich", "notizen"]] };
     const teile = Object.fromEntries(["einladungen", ...Object.values(REITER).flatMap(([, namen]) => namen)]
       .map((name) => [name, el("section", `profil-teil teil-${name}`)]));
@@ -128,7 +128,7 @@
       for (const k of leiste.children) k.setAttribute("aria-current", String(k.dataset.reiter === (name === "freund" ? "freunde" : name)));
       melden("");
       rumpf.scrollTop = 0;
-      if (name === "freund") freundLaden();
+      if (name === "freund") { ansichtZeigen("gespraech"); freundLaden(); }
       if (name === "erfolge") uebersichtLaden();
     }
 
@@ -400,6 +400,16 @@
       const knoepfe = el("span", "profil-mensch-knoepfe");
       knoepfe.append(...rechts);
       zeile.append(bild(person), text, knoepfe);
+      if (person.stern) text.firstChild.prepend("★ ");
+      return zeile;
+    }
+
+    /** Die ganze Karte fuehrt zum Freund. Der Name ist der Knopf (auch fuer die Tastatur), seine Flaeche die Karte. */
+    function zumFreund(zeile, id) {
+      const name = zeile.querySelector(".profil-mensch-text strong");
+      const k = knopf(name.textContent, () => zeigen("freund", id), "profil-mensch-auf");
+      name.replaceChildren(k);
+      zeile.classList.add("ist-klickbar");
       return zeile;
     }
 
@@ -417,6 +427,9 @@
     }
 
     let vorCode = "";
+    const CODE_OFFEN = "elfix-freundescode-offen";
+    const codeOffen = () => { try { const wert = localStorage.getItem(CODE_OFFEN); return wert === null ? null : wert === "1"; } catch { return null; } };
+    const codeMerken = (offen) => { try { localStorage.setItem(CODE_OFFEN, offen ? "1" : "0"); } catch { /* dann gilt es bis zum Schliessen */ } };
     const auftrag = (art, wert, gelungen) => tun(() => api.freundeAuftrag(art, wert), gelungen);
 
     function freundeZeichnen() {
@@ -432,9 +445,12 @@
           knopf("Mitschauen", () => tun(() => api.freundeEinladung(e.id, true)), "primary-action"),
           knopf("Ablehnen", () => tun(() => api.freundeEinladung(e.id, false)))))]);
 
-      teilZeichnen("freunde", { an, teilen, vergleichen, fehler: freunde.fehler, verbunden: freunde.verbunden, status: freunde.ich?.status, gast: freunde.gast }, () => {
+      const problem = !an || freunde.gast ? "" : freunde.fehler || (freunde.verbunden ? "" : "Verbinde mit dem Relay …");
+      teilZeichnen("lage", problem, () => (problem ? [el("p", `profil-hinweis${freunde.fehler ? " ist-fehler" : ""}`, problem)] : []));
+
+      teilZeichnen("freunde", { an, teilen, vergleichen, status: freunde.ich?.status, gast: freunde.gast }, () => {
         if (freunde.gast) return [el("p", "profil-hinweis", "Als Gast gibt es keine Freunde.")];
-        const kinder = [
+        const kinder = [...(an ? [el("h4", "", "Einstellungen")] : []),
           schalter("Freunde einschalten", an ? "Freunde sehen deinen Namen und ob du da bist."
             : "Legt Name, Farbe und Freundescode dieses Profils auf dem Relay ab. Vorher wird nichts übertragen.", an, (wert) => tun(() => api.freundeSchalten(wert)))];
         if (!an) return kinder;
@@ -449,8 +465,6 @@
           }
           kinder.push(zeile);
         }
-        if (freunde.fehler) kinder.push(el("p", "profil-hinweis ist-fehler", freunde.fehler));
-        else if (!freunde.verbunden) kinder.push(el("p", "profil-hinweis", "Verbinde mit dem Relay …"));
         return kinder;
       });
 
@@ -471,7 +485,7 @@
             knopf("Link kopieren", async () => { const ok = await wege.kopieren(adresse); melden(ok === false ? "Kopieren ging nicht." : "Link kopiert.", ok === false); }));
         }), doppelt("Neuer Code", "Alten ungültig machen?", () => auftrag("neuerCode", "", "Du hast einen neuen Code. Deine Freunde bleiben.")));
         const form = el("form", "profil-hinzufuegen");
-        const feld = el("input", "", null, { type: "text", maxLength: 12, placeholder: "Code deines Freundes", autocomplete: "off", spellcheck: false, "aria-label": "Code deines Freundes" });
+        const feld = el("input", "", null, { type: "text", maxLength: 200, placeholder: "Code deines Freundes", autocomplete: "off", spellcheck: false, "aria-label": "Code deines Freundes" });
         form.append(feld, el("button", "primary-action", "Hinzufügen", { type: "submit" }));
         form.addEventListener("submit", async (ereignis) => {
           ereignis.preventDefault();
@@ -480,8 +494,13 @@
           if (antwort?.ok) feld.value = "";
         });
         eigen.append(qr);
-        if (vorCode) { feld.value = vorCode; vorCode = ""; setTimeout(() => feld.focus(), 0); }
-        return [eigen, form];
+        // Zugeklappt steht der Code nirgends. Ohne Freunde ist er das Erste, was man braucht.
+        const klappe = el("details", "profil-klappe", null, { open: Boolean(vorCode) || (codeOffen() ?? !freunde.freunde.length) });
+        const zeile = el("summary", "", "Freund hinzufügen · Dein Freundescode");
+        zeile.addEventListener("click", () => codeMerken(!klappe.open));
+        klappe.append(zeile, form, eigen);
+        if (vorCode) { feld.value = vorCode; vorCode = ""; setTimeout(() => { klappe.scrollIntoView({ block: "center" }); feld.focus(); }, 0); }
+        return [klappe];
       });
 
       teilZeichnen("anfragen", an ? [freunde.anfragen, freunde.gesendet] : null, () => {
@@ -500,11 +519,9 @@
         const da = freunde.freunde.filter((f) => f.online).length;
         return [el("h4", "", `Deine Freunde · ${da} von ${freunde.freunde.length} online`),
           ...[...freunde.freunde].sort((a, b) => Number(b.favorit) - Number(a.favorit) || Number(b.online) - Number(a.online) || rufname(a).localeCompare(rufname(b), "de")).map((f) => {
-            const zeile = mensch({ ...f, name: `${f.favorit ? "★ " : ""}${rufname(f)}` }, lage(f), ...(f.spielt ? [mitschauKnopf(f, gefragt)] : []));
-            if (f.ungelesen) zeile.append(el("b", "profil-zahl", String(f.ungelesen), { title: `${f.ungelesen} neue Nachrichten` }));
-            const auf = knopf("Öffnen", () => zeigen("freund", f.id), "soft-action", `${rufname(f)} öffnen`);
-            zeile.querySelector(".profil-mensch-knoepfe").append(auf);
-            return zeile;
+            const zeile = mensch({ ...f, name: rufname(f), stern: f.favorit }, lage(f), ...(f.spielt ? [mitschauKnopf(f, gefragt)] : []));
+            if (f.ungelesen) zeile.querySelector(".profil-mensch-knoepfe").prepend(el("b", "profil-zahl", String(f.ungelesen), { title: `${f.ungelesen} neue Nachrichten` }));
+            return zumFreund(zeile, f.id);
           })];
       });
 
@@ -543,34 +560,139 @@
       const neu = seite?.id !== id || seite.verlauf.length !== antwort.verlauf.length;
       seite = { ...antwort, id };
       freundZeichnen();
+      ansichtZeigen(ansicht);
       if (neu) { const liste = teile.gespraech.querySelector(".profil-verlauf"); if (liste) liste.scrollTop = liste.scrollHeight; }
     }
 
     const zeitText = (at) => new Date(at).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+    function tagText(at) {
+      const tag = new Date(at);
+      const abstand = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 86400000);
+      return abstand === 0 ? "Heute" : abstand === 1 ? "Gestern" : tag.toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long" });
+    }
 
     function nachricht(n, f) {
-      const zeile = el("div", `profil-nachricht${n.eigen ? " ist-eigen" : ""}`);
+      const zeile = el("div", `profil-nachricht${n.eigen ? " ist-eigen" : ""} art-${n.art}`);
       if (n.art === "text") zeile.append(el("p", "", n.text));
       if (n.art === "empfehlung") {
         const karte = el("div", "profil-empfehlung");
         if (n.bild) karte.append(el("img", "", null, { src: n.bild, alt: "", loading: "lazy", referrerPolicy: "no-referrer" }));
         const text = el("div", "");
-        text.append(el("small", "", n.eigen ? "Du empfiehlst" : "Empfiehlt dir"), el("strong", "", n.titel), ...(n.text ? [el("p", "", n.text)] : []));
-        if (!n.eigen) {
-          const knoepfe = el("div", "profil-knoepfe");
-          knoepfe.append(knopf("Auf die Watchlist", () => tun(() => api.freundeEmpfehlungNehmen(f.id, n.id, false)), "primary-action"),
-            knopf("Ansehen", async () => { const a = await tun(() => api.freundeEmpfehlungNehmen(f.id, n.id, true)); if (a?.ok) dialog.close(); }));
-          text.append(knoepfe);
-        }
+        text.append(el("small", "", n.eigen ? "Du empfiehlst" : `${rufname(f)} empfiehlt dir`), el("strong", "", n.titel), ...(n.text ? [el("p", "", `„${n.text}“`)] : []));
         karte.append(text);
         zeile.append(karte);
+        if (!n.eigen) {
+          const knoepfe = el("div", "profil-knoepfe");
+          knoepfe.append(knopf("Ansehen", async () => { const a = await tun(() => api.freundeEmpfehlungNehmen(f.id, n.id, true)); if (a?.ok) dialog.close(); }, "primary-action"),
+            knopf("Auf die Watchlist", () => tun(() => api.freundeEmpfehlungNehmen(f.id, n.id, false))));
+          zeile.append(knoepfe);
+        }
       }
       if (n.art === "reaktion") {
         zeile.append(el("small", "", `${n.titel}${n.folge ? ` · S${n.staffel || 1} F${n.folge}` : ""}`),
           n.verdeckt ? el("p", "profil-verdeckt", "🙈 Zu sehen, sobald du die Folge gesehen hast") : el("p", "", [n.zeichen, n.text].filter(Boolean).join(" ")));
       }
-      zeile.append(el("time", "", zeitText(n.at)));
       return zeile;
+    }
+
+    /**
+     * Der Verlauf, nach Tagen getrennt. Was jemand kurz hintereinander schreibt,
+     * steht dicht beisammen und traegt eine Uhrzeit - nicht jede Zeile ihre eigene.
+     */
+    function verlaufBauen(nachrichten, f) {
+      const zeilen = [];
+      let tag = "";
+      nachrichten.forEach((n, i) => {
+        const davor = nachrichten[i - 1];
+        const danach = nachrichten[i + 1];
+        const heute = tagText(n.at);
+        const neuerTag = heute !== tag;
+        if (neuerTag) zeilen.push(el("div", "profil-tag", heute));
+        tag = heute;
+        const folgt = (a, b) => a && b && Boolean(a.eigen) === Boolean(b.eigen) && b.at - a.at < 5 * 60000 && tagText(a.at) === tagText(b.at);
+        const zeile = nachricht(n, f);
+        zeile.classList.toggle("ist-weiter", Boolean(folgt(davor, n)) && !neuerTag);
+        zeilen.push(zeile);
+        if (!folgt(n, danach)) zeilen.push(el("time", `profil-uhr${n.eigen ? " ist-eigen" : ""}`, new Date(n.at).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })));
+      });
+      return zeilen;
+    }
+
+    /** Du links, der Freund rechts, dazwischen ein Balken: wer vorn liegt, sieht man ohne zu lesen. */
+    function tafelBauen(v, f) {
+      const tafel = el("div", "profil-tafel");
+      const kopf = el("div", "profil-tafel-kopf");
+      const ich = stand.profile.find((p) => p.aktiv) || stand.profile[0];
+      const seite = (wer, name) => { const s = el("span", ""); s.append(bild(wer), el("strong", "", name)); return s; };
+      kopf.append(seite(ich, "Du"), seite(f, rufname(f)));
+      tafel.append(kopf);
+      const reihe = (was, a, b, text = String) => {
+        const zeile = el("div", "profil-duell");
+        const werte = el("div", "profil-duell-werte");
+        werte.append(el("strong", a > b ? "ist-vorn" : "", text(a)), el("small", "", was), el("strong", b > a ? "ist-vorn" : "", text(b)));
+        const balken = el("div", "profil-duell-balken", null, { "aria-hidden": "true" });
+        const summe = a + b;
+        for (const [wert, wer] of [[a, "ich"], [b, "er"]]) {
+          const teil = el("i", `ist-${wer}`);
+          teil.style.flexGrow = String(summe ? Math.max(0.02, wert / summe) : 0.5);
+          balken.append(teil);
+        }
+        zeile.append(werte, balken);
+        tafel.append(zeile);
+      };
+      reihe("Folgen diese Woche", v.ich.woche.folgen, v.er.woche.folgen);
+      reihe("Folgen insgesamt", v.ich.gesamt.folgen, v.er.gesamt.folgen);
+      reihe("Zeit insgesamt", v.ich.gesamt.sekunden, v.er.gesamt.sekunden, stundenText);
+      reihe("zu Ende geschaut", v.ich.gesamt.fertig, v.er.gesamt.fertig);
+      reihe("Erfolge", v.ich.erfolge, v.er.erfolge);
+      if (v.er.level) reihe("Level", v.ich.level, v.er.level);
+      return tafel;
+    }
+
+    let alleGemeinsamen = "";
+    /** Was beide schauen, danach sortiert, wer weiter ist. */
+    function gemeinsameBauen(v, f) {
+      const alles = alleGemeinsamen === f.id;
+      const gruppen = [
+        [`${rufname(f)} ist weiter`, (s) => s.vorn < 0], ["Du bist weiter", (s) => s.vorn > 0],
+        ["Gleich weit", (s) => !s.vorn && !(s.ich.fertig && s.er.fertig)], ["Habt ihr beide fertig", (s) => !s.vorn && s.ich.fertig && s.er.fertig]
+      ];
+      const aus = [el("h4", "", `Schaut ihr beide · ${v.gemeinsamGesamt}`)];
+      let verborgen = 0;
+      for (const [name, passt] of gruppen) {
+        const serien = v.gemeinsame.filter(passt);
+        if (!serien.length) continue;
+        const gruppe = el("div", "profil-gruppe");
+        gruppe.append(el("h5", "", `${name} · ${serien.length}`));
+        for (const s of alles ? serien : serien.slice(0, 4)) {
+          const zeile = el("div", "profil-serie");
+          zeile.append(s.bild ? el("img", "", null, { src: s.bild, alt: "", loading: "lazy", referrerPolicy: "no-referrer" }) : el("span", "profil-serie-leer", "", { "aria-hidden": "true" }), el("strong", "", s.titel));
+          const gleich = !s.vorn;
+          const staende = el("span", "profil-staende");
+          if (gleich) staende.append(el("b", "", folgeText(s.ich)));
+          else for (const [wer, st, vorn] of [["Du", s.ich, s.vorn > 0], [rufname(f), s.er, s.vorn < 0]]) {
+            const b = el("b", vorn ? "ist-vorn" : "", folgeText(st));
+            b.prepend(el("small", "", `${wer} `));
+            staende.append(b);
+          }
+          zeile.append(staende);
+          gruppe.append(zeile);
+        }
+        verborgen += alles ? 0 : Math.max(0, serien.length - 4);
+        aus.push(gruppe);
+      }
+      if (verborgen) aus.push(knopf(`${verborgen} weitere zeigen`, () => { alleGemeinsamen = f.id; gezeichnet.delete("vergleich"); freundZeichnen(); }));
+      return aus;
+    }
+
+    // Chat, Vergleich und Einstellungen untereinander waren eine einzige lange
+    // Seite. Jetzt ist immer nur eines davon zu sehen.
+    let ansicht = "gespraech";
+    function ansichtZeigen(name) {
+      ansicht = name;
+      for (const n of ["gespraech", "vergleich", "notizen"]) teile[n].hidden = n !== name;
+      for (const k of teile.person.querySelectorAll("[data-ansicht]")) k.setAttribute("aria-pressed", String(k.dataset.ansicht === name));
+      if (name === "gespraech") { const liste = teile.gespraech.querySelector(".profil-verlauf"); if (liste) liste.scrollTop = liste.scrollHeight; }
     }
 
     function freundZeichnen() {
@@ -581,11 +703,19 @@
         const knoepfe = el("div", "profil-knoepfe");
         if (f.spielt) knoepfe.append(mitschauKnopf(f));
         if (f.online && !f.stoeren) knoepfe.append(knopf("Zu mir einladen", () => tun(() => api.freundeEinladen(f.id, "")), "soft-action", "Legt bei Bedarf einen Raum für euch beide an"));
-        return [knopf("← Alle Freunde", () => zeigen("freunde"), "profil-leise"), zeile, ...(knoepfe.childElementCount ? [knoepfe] : [])];
+        if (knoepfe.childElementCount) zeile.append(knoepfe);
+        const wahl = el("div", "profil-status");
+        for (const [name, text] of [["gespraech", "Chat"], ["vergleich", "Vergleich"], ["notizen", "Einstellungen"]]) {
+          const k = knopf(text, () => ansichtZeigen(name), "");
+          k.dataset.ansicht = name;
+          k.setAttribute("aria-pressed", String(name === ansicht));
+          wahl.append(k);
+        }
+        return [knopf("← Alle Freunde", () => zeigen("freunde"), "profil-leise"), zeile, wahl];
       });
       teilZeichnen("gespraech", [seite.verlauf, seite.folgen, f.post], () => {
         const liste = el("div", "profil-verlauf");
-        liste.append(...(seite.verlauf.length ? seite.verlauf.map((n) => nachricht(n, f)) : [el("p", "profil-hinweis", "Noch keine Nachrichten. Nur ihr beide könnt sie lesen; nach 30 Tagen löscht das Relay seine Kopie.")]));
+        liste.append(...(seite.verlauf.length ? verlaufBauen(seite.verlauf, f) : [el("p", "profil-hinweis", "Noch keine Nachrichten. Nur ihr beide könnt sie lesen; nach 30 Tagen löscht das Relay seine Kopie.")]));
         const alt = teile.gespraech.querySelector("textarea")?.value || "";
         const form = el("form", "profil-schreiben");
         const feld = el("textarea", "", null, { rows: 1, maxLength: 1000, placeholder: `Nachricht an ${rufname(f)}`, "aria-label": "Nachricht", value: alt });
@@ -600,7 +730,7 @@
           if (antwort?.ok) for (const t of teile.gespraech.querySelectorAll("textarea")) if (t.value.trim() === text) t.value = "";
         });
         const reagieren = el("details", "profil-reagieren");
-        reagieren.append(el("summary", "", "Auf eine Folge reagieren"));
+        reagieren.append(el("summary", "", "🎬 Auf eine Folge reagieren"));
         if (seite.folgen.length) {
           const wahl = el("select", "", null, { "aria-label": "Folge" });
           seite.folgen.forEach((x, i) => wahl.append(el("option", "", `${x.titel}${x.folge ? ` · S${x.staffel || 1} F${x.folge}` : ""}`, { value: String(i) })));
@@ -614,29 +744,12 @@
         } else reagieren.append(el("p", "profil-hinweis", "Dafür musst du erst eine Folge zu Ende schauen."));
         return [liste, form, reagieren];
       });
-      teilZeichnen("vergleich", [seite.vergleich, f.name, f.spitz], () => {
+      teilZeichnen("vergleich", [seite.vergleich, f.name, f.spitz, f.farbe, f.bild], () => {
         const v = seite.vergleich;
         if (!v) return [el("h4", "", "Vergleich"), el("p", "profil-hinweis", `${rufname(f)} hat „Mit Freunden vergleichen“ noch nicht eingeschaltet.`)];
-        const tafel = el("div", "profil-tafel");
-        const reihe = (was, ich, er) => tafel.append(el("span", "", ich), el("small", "", was), el("span", "", er));
-        tafel.append(el("strong", "", "Du"), el("small", ""), el("strong", "", rufname(f)));
-        reihe("diese Woche", `${v.ich.woche.folgen} Folgen`, `${v.er.woche.folgen} Folgen`);
-        reihe("Folgen gesamt", String(v.ich.gesamt.folgen), String(v.er.gesamt.folgen));
-        reihe("Zeit gesamt", stundenText(v.ich.gesamt.sekunden), stundenText(v.er.gesamt.sekunden));
-        reihe("beendet", String(v.ich.gesamt.fertig), String(v.er.gesamt.fertig));
-        reihe("Lieblingsgenre", v.ich.genres[0]?.label || "–", v.er.genres[0]?.label || "–");
-        reihe("Erfolge", String(v.ich.erfolge), String(v.er.erfolge));
-        if (v.er.level) reihe("Level", String(v.ich.level), String(v.er.level));
-        const kinder = [el("h4", "", "Vergleich"), tafel];
+        const kinder = [el("h4", "", "Vergleich"), tafelBauen(v, f)];
         if (v.genres.length) kinder.push(el("p", "profil-hinweis", `Beide mögen ${v.genres.slice(0, 4).join(", ")}.`));
-        if (v.gemeinsame.length) {
-          kinder.push(el("h4", "", `Schaut ihr beide · ${v.gemeinsamGesamt}`));
-          for (const s of v.gemeinsame.slice(0, 12)) {
-            const zeile = el("div", "profil-zeile");
-            zeile.append(el("strong", "", s.titel), el("small", "", `Du: ${folgeText(s.ich)} · ${rufname(f)}: ${folgeText(s.er)}${s.vorn > 0 ? " · du bist weiter" : s.vorn < 0 ? ` · ${rufname(f)} ist weiter` : ""}`));
-            kinder.push(zeile);
-          }
-        }
+        if (v.gemeinsame.length) kinder.push(...gemeinsameBauen(v, f));
         if (v.beide.length) {
           kinder.push(el("h4", "", "Das passt zu euch beiden"));
           const wand = el("div", "profil-wand ist-gross");
@@ -681,10 +794,10 @@
         const zeile = mensch(p, `${p.folgen} ${p.folgen === 1 ? "Folge" : "Folgen"} · ${stundenText(p.sekunden)}`);
         zeile.prepend(el("b", "profil-platz", ["🥇", "🥈", "🥉"][i] || String(i + 1)));
         zeile.classList.toggle("ist-ich", p.ich === true);
-        return zeile;
+        return p.ich ? zeile : zumFreund(zeile, p.id);
       })]));
       teilZeichnen("aktivitaeten", u.aktivitaeten, () => (!u.aktivitaeten.length ? [] : [el("h4", "", "Bei deinen Freunden"),
-        ...u.aktivitaeten.slice(0, 12).map((a) => mensch({ ...a }, `${a.art === "fertig" ? `Hat ${a.titel} beendet` : `Erfolg: ${a.titel}`} · ${zeitText(a.at)}`))]));
+        ...u.aktivitaeten.slice(0, 12).map((a) => zumFreund(mensch({ ...a }, `${a.art === "fertig" ? `Hat ${a.titel} beendet` : `Erfolg: ${a.titel}`} · ${zeitText(a.at)}`), a.id))]));
       teilZeichnen("erfolge", u.erfolge, () => erfolgeBauen(u.erfolge));
     }
 

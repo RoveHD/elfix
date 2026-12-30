@@ -12,6 +12,17 @@
 
 const { websocketAdresse } = require("./watchparty");
 
+/**
+ * Der Freundescode, wie er auch geschrieben ist: gross, klein, mit Strich,
+ * Leerzeichen oder ohne, oder als ganzer Link. Leer heisst: das ist keiner -
+ * dann wird das Relay gar nicht erst gefragt.
+ */
+function freundescode(wert) {
+  const roh = String(wert || "");
+  const code = (/freund\/([^/?#\s]+)/i.exec(roh)?.[1] ?? roh).toUpperCase().replace(/[^0-9A-Z]/g, "").replace(/[IL]/g, "1").replace(/O/g, "0");
+  return /^[0-9A-HJKMNP-TV-Z]{8}$/.test(code) ? code : "";
+}
+
 const RECONNECT_MIN_MS = 2000;
 const RECONNECT_MAX_MS = 60000;
 // Ein Relay ohne Freunde schweigt zu "frhello".
@@ -200,7 +211,10 @@ class Freunde {
     });
   }
 
-  hinzufuegen(code) { return this.auftrag("fradd", { code: String(code || "").slice(0, 40) }); }
+  async hinzufuegen(wert) {
+    const code = freundescode(wert);
+    return code ? this.auftrag("fradd", { code }) : { ok: false, text: "Das ist kein Freundescode. Er hat acht Zeichen, zum Beispiel 7K3M-9QXP." };
+  }
   annehmen(id) { return this.auftrag("frannehmen", { id }); }
   entfernen(id) { return this.auftrag("frweg", { id }); }
   blockieren(id) { return this.auftrag("frblock", { id }); }

@@ -30,10 +30,16 @@ const laenge = (b) => (b.length - 44) / 32000;
     await p.pruefen({ audio: wav(3.2).toString("base64"), ...ereignis });
     return { gehoert, geweckt, abgelehnt, kontexte };
   };
-  const ja = await lauf(["Hey Elfix, öffne", "Ja. Hey Elfix, öffne Bleach"], { fenster: true, ab: 5 });
-  pruefe("Steht der Name im Fenster und in der Gegenprobe: geweckt", ja.geweckt === 1 && ja.gehoert.length === 2 && ja.gehoert[0] < ja.gehoert[1]);
+  const ja = await lauf(["Hey Elfix, öffne", "Ja. Hey Elfix, öffne Bleach", "Ja. Hey Netflix, öffne Bleach"], { fenster: true, ab: 5 });
+  pruefe("Steht der Name im Fenster und in der Gegenprobe: geweckt", ja.geweckt === 1 && ja.gehoert.length === 3 && ja.kontexte.size === 2 && ja.gehoert[0] < ja.gehoert[1]);
   const felix = await lauf(["Elfix, komm sofort her!", "Herr Felix, komm sofort her!"], { fenster: true, ab: 5 });
   pruefe("\"Herr Felix\" weckt nicht (gemessen)", felix.geweckt === 0 && felix.abgelehnt === 1);
+  // Wer den Namen erwartet, hoert ihn: die dritte Pruefung kennt ihn nicht (30.12.2026).
+  const erwartet = await lauf(["Elfix, komm sofort her!", "Elfix, komm sofort her!", "Felix, komm sofort her!"], { fenster: true, ab: 5 });
+  pruefe("Steht der Name nur mit Hinweis da, weckt nichts", erwartet.geweckt === 0 && erwartet.abgelehnt === 1);
+  pruefe("Echte Weckrufe klingen auch ohne Hinweis so", ["Hey Elfex.", "Hey Netflix, öffne Black Clover.", "Helix.", "Help fix.", "Hey Alex.", "Herr L fix, überspring das Intro.", "Netflix, mach weiter", "Hilfiks macht Vollbild"].every(pruefung.klingtNachElfix));
+  pruefe("Gerede nicht", ["Felix, komm sofort her!", "Elmos.", "Ah, 15 Minuten Aufwand für sechs Stunden ist ganz okay.", "Alex war gestern hier.", "Ganz ruhig. Alles ist gut.", "Wir gucken das bei Netflix weiter.", ""].every((t) => !pruefung.klingtNachElfix(t)),
+    ["Felix, komm sofort her!", "Elmos.", "Alex war gestern hier.", "Wir gucken das bei Netflix weiter."].filter(pruefung.klingtNachElfix).join("|"));
   const nein = await lauf(["Wir müssen los."], { fenster: true, ab: 5 });
   pruefe("Gewoehnlicher Dialog kostet nur eine Pruefung", nein.gehoert.length === 1 && nein.geweckt === 0);
   pruefe("\"Hey, Netflix hat die Serie abgesetzt\" weckt nicht", !pruefung.istGeweckt("Hey, Netflix hat die Serie abgesetzt."));

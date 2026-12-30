@@ -143,5 +143,9 @@ contextBridge.exposeInMainWorld("elfixSpieler", {
   sprachchat: () => ipcRenderer.invoke("spieler:voice-open"),
   aufSprachchatDucking: (callback) => ipcRenderer.on("spieler:voice-duck", (_event, active) => callback(active === true)),
   chatSenden: (text) => ipcRenderer.invoke("spieler:chat-senden", String(text || "")),
-  aufChat: (rueckruf) => ipcRenderer.on("spieler:chat", (_ereignis, nachricht) => rueckruf(nachricht))
+  aufChat: (rueckruf) => ipcRenderer.on("spieler:chat", (_ereignis, nachricht) => rueckruf(nachricht)),
+  /** Freunde am rechten Rand: Stand, Auftrag, Neuigkeit. */
+  freundeStand: () => ipcRenderer.invoke("spieler:freunde"),
+  freundeTun: (art, id, wert) => ipcRenderer.invoke("spieler:freunde-tun", String(art || ""), String(id || ""), String(wert || "")),
+  aufFreunde: (rueckruf) => ipcRenderer.on("spieler:freunde", (_ereignis, stand) => rueckruf(stand))
 });

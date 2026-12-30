@@ -319,6 +319,15 @@ function aufraeumen() {
       }
     }
   }
+  // Raeume zwischen Freunden gibt es nur fuer einen Abend (Name-Name-Zufall).
+  // Nach einem Tag ohne jemanden darin duerfen genau diese verschwinden.
+  const abend = Date.now() - 24 * 60 * 60 * 1000;
+  for (const [code, raum] of raeume) {
+    if (!/^(?:[\p{L}\p{N}]+-){1,2}[0-9a-f]{12}$/u.test(code) || raum.at > abend) continue;
+    if ([...wss.clients].some((socket) => socket.raum === code)) continue;
+    raeume.delete(code);
+    entfernt = true;
+  }
   if (entfernt) zustandSpeichernSpaeter();
   // Die YouTube-Runden liegen nur im Speicher und raeumen sich nach eigener
   // Frist auf - hier haengt bloss der Zeitgeber.

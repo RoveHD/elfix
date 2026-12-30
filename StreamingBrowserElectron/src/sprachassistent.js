@@ -17,6 +17,7 @@
 //     schaut, will weiterschauen - nicht die Suche durch alle Anbieter.
 const befehle = require("../shared/sprachbefehle");
 const folgenadresse = require("../shared/folgenadresse");
+const { raumName } = require("../shared/raumname");
 
 // Wie lange eine Nachfrage als Kontext gilt. Die Erkennung hoert acht
 // Sekunden auf die Antwort; die Frist ist etwas laenger, damit auch eine
@@ -130,7 +131,7 @@ function erstellen(wege) {
       titel: eintrag.titel,
       url: eintrag.url,
       providerId: eintrag.providerId,
-      anbieter: eintrag.raum ? `Watchparty ${eintrag.raum}` : (eintrag.providerName || ""),
+      anbieter: eintrag.raum ? `Watchparty ${raumName(eintrag.raum)}` : (eintrag.providerName || ""),
       fortschritt: eintrag.fortschritt === true,
       raum: eintrag.raum || "",
       // Angefangene Serien gewinnen gegen aehnlich klingende ("Naruto" /
