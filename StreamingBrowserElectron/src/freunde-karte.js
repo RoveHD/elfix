@@ -11,10 +11,14 @@
  */
 
 const statistik = require("./statistik");
+const { NACH_ID } = require("./erfolge");
 const taste = require("./taste");
 
 const MAX_SERIEN = 220;
 const MAX_AKTIVITAETEN = 20;
+// Das Relay nimmt 48 KB, verschlossen und als Text. Davon ist ein Viertel Verpackung.
+const MAX_BYTES = 30 * 1024;
+const MAX_ERFOLGE = 24;
 
 const zahl = (wert, hoechstens = 1e9) => {
   const n = Math.floor(Number(wert));
@@ -30,61 +34,6 @@ function wochenbeginn(jetzt = new Date()) {
   return tag;
 }
 
-// --- Erfolge -------------------------------------------------------------------
-
-/** Meiste verschiedene Folgen einer Serie an einem Wochenende (Freitag bis Sonntag). */
-function wochenendRekord(sitzungen) {
-  const je = new Map();
-  let beste = 0;
-  for (const s of sitzungen || []) {
-    if (!s?.abgeschlossen || s.wiederholung || !zahl(s.episode) || statistik.istVideoQuelle(s)) continue;
-    const zeit = new Date(s.begonnenAm);
-    const tag = zeit.getDay();
-    if (!Number.isFinite(zeit.getTime()) || (tag > 0 && tag < 5)) continue;
-    const freitag = new Date(zeit.getFullYear(), zeit.getMonth(), zeit.getDate() - (tag === 0 ? 2 : tag - 5));
-    const schluessel = `${statistik.tagesschluessel(freitag)}|${taste.titelSchluessel(s.titel)}`;
-    const folgen = je.get(schluessel) || new Set();
-    folgen.add(`${s.season}|${s.episode}`);
-    je.set(schluessel, folgen);
-    beste = Math.max(beste, folgen.size);
-  }
-  return beste;
-}
-
-const stufen = (id, zeichen, ziele, name, wert) => ziele.map((ziel) => ({ id: `${id}-${ziel}`, zeichen, ziel, name: name(ziel), wert }));
-const ERFOLGE = [
-  ...stufen("folgen", "📺", [10, 100, 500, 1000, 2500], (n) => `${n} Folgen`, (d) => d.folgen),
-  ...stufen("stunden", "⏱️", [24, 100, 500, 1000], (n) => (n === 24 ? "Ein ganzer Tag" : `${n} Stunden`), (d) => Math.floor(zahl(d.sekunden) / 3600)),
-  ...stufen("fertig", "🏁", [1, 10, 50, 100], (n) => (n === 1 ? "Erster Titel beendet" : `${n} Titel beendet`), (d) => d.abschluesse?.gesamt),
-  ...stufen("binge", "🍿", [6, 12, 24], (n) => `${n} Folgen an einem Tag`, (d) => d.bingeRekord?.folgen),
-  ...stufen("wochenende", "🛋️", [12, 24], (n) => `${n} Folgen einer Serie an einem Wochenende`, (d) => d.wochenendRekord),
-  ...stufen("strecke", "🔥", [7, 30, 100], (n) => `${n} Tage in Folge`, (d) => d.strecke?.tage),
-  ...stufen("welten", "🌍", [25, 100, 250], (n) => `${n} verschiedene Titel`, (d) => d.welten),
-  ...stufen("zusammen", "🤝", [10, 100], (n) => `${n} Stunden Watchparty`, (d) => Math.floor(zahl(d.gemeinsam?.sekunden) / 3600)),
-  ...stufen("nochmal", "🔁", [10, 100], (n) => `${n} Folgen noch einmal gesehen`, (d) => d.wiederholungen)
-];
-
-/**
- * @param daten Auswertung ueber alles, samt wochenendRekord
- * @param bekannt { id: at } - was schon erreicht war
- * @returns {{ liste, neu, bekannt }} beim allerersten Mal ist nichts "neu"
- */
-function erfolge(daten, bekannt, jetzt = Date.now()) {
-  const merken = { ...(bekannt || {}) };
-  const neu = [];
-  const liste = ERFOLGE.map(({ id, zeichen, name, ziel, wert }) => {
-    const stand = Math.min(zahl(wert(daten || {})), ziel);
-    if (stand >= ziel && merken[id] === undefined) {
-      merken[id] = bekannt ? jetzt : 0;
-      if (bekannt) neu.push({ id, zeichen, name });
-    }
-    // Einmal erreicht bleibt erreicht, auch wenn der Verlauf geleert wird.
-    const da = merken[id] !== undefined;
-    return { id, zeichen, name, ziel, stand: da ? ziel : stand, erreicht: da, at: merken[id] || 0 };
-  });
-  return { liste, neu, bekannt: merken };
-}
-
 // --- Bauen und lesen --------------------------------------------------------------
 
 function serieAus(favorit, key) {
@@ -95,7 +44,7 @@ function serieAus(favorit, key) {
 /**
  * @param {{ woche, alles, favoriten, erfolge, versteckt: (titel) => boolean, titelVon: (favorit) => string }} quelle
  */
-function bauen({ woche, alles, favoriten, erfolge: erreicht, versteckt = () => false, titelVon = (f) => f.title, jetzt = new Date() }) {
+function bauen({ woche, alles, favoriten, erfolge: erreicht, level = 0, versteckt = () => false, titelVon = (f) => f.title, jetzt = new Date() }) {
   const serien = new Map();
   for (const favorit of favoriten || []) {
     // Nur Vorgemerktes ist noch nichts, was jemand geschaut hat.
@@ -110,25 +59,30 @@ function bauen({ woche, alles, favoriten, erfolge: erreicht, versteckt = () => f
     if (!da || Number(satz.fertig) > Number(da.fertig) || (satz.fertig === da.fertig && (satz.staffel - da.staffel || satz.folge - da.folge) > 0)) serien.set(key, satz);
   }
   const sortiert = [...serien.values()].sort((a, b) => b.at - a.at).slice(0, MAX_SERIEN);
-  return {
+  const karte = {
     v: 1,
     woche: { ab: statistik.tagesschluessel(wochenbeginn(jetzt)), folgen: zahl(woche?.folgen), sekunden: zahl(woche?.sekunden) },
     gesamt: { folgen: zahl(alles?.folgen), sekunden: zahl(alles?.sekunden), fertig: zahl(alles?.abschluesse?.gesamt), strecke: zahl(alles?.laufendeStrecke?.tage ?? alles?.laufendeStrecke) },
     genres: (alles?.genres || []).slice(0, 8).map((g) => ({ key: text(g.key, 40), label: text(g.label, 40), sekunden: zahl(g.sekunden), titel: zahl(g.titel) })),
     serien: sortiert,
-    erfolge: (erreicht || []).filter((e) => e.erreicht).map(({ id, at }) => ({ id, at })),
+    // Die Zahl gilt fuer alle, einzeln stehen nur die juengsten drin.
+    erfolgeZahl: (erreicht || []).length,
+    level: zahl(level, 9999),
+    erfolge: [...(erreicht || [])].sort((a, b) => b.at - a.at).slice(0, MAX_ERFOLGE).map(({ id, at }) => ({ id, at })),
     aktivitaeten: [
       ...sortiert.filter((s) => s.fertig && s.at).map((s) => ({ art: "fertig", titel: s.titel, at: s.at })),
-      ...(erreicht || []).filter((e) => e.erreicht && e.at).map((e) => ({ art: "erfolg", titel: e.id, at: e.at }))
+      ...(erreicht || []).filter((e) => e.at).map((e) => ({ art: "erfolg", titel: e.id, at: e.at }))
     ].sort((a, b) => b.at - a.at).slice(0, MAX_AKTIVITAETEN)
   };
+  // Lange Titel sprengten die Grenze sonst, und dann kaeme gar keine Karte an.
+  while (karte.serien.length > 20 && Buffer.byteLength(JSON.stringify(karte)) > MAX_BYTES) karte.serien.splice(-10);
+  return karte;
 }
 
 /** Eine fremde Karte. Nur bekannte Felder, alles begrenzt. */
 function saeubern(roh) {
   if (!roh || roh.v !== 1) return null;
   const liste = (wert, hoechstens) => (Array.isArray(wert) ? wert.slice(0, hoechstens) : []);
-  const bekannt = new Map(ERFOLGE.map((e) => [e.id, e]));
   return {
     v: 1,
     woche: { ab: /^\d{4}-\d\d-\d\d$/.test(roh.woche?.ab) ? roh.woche.ab : "", folgen: zahl(roh.woche?.folgen, 2000), sekunden: zahl(roh.woche?.sekunden, 7 * 86400) },
@@ -136,9 +90,11 @@ function saeubern(roh) {
     genres: liste(roh.genres, 8).map((g) => ({ key: text(g?.key, 40), label: text(g?.label, 40), sekunden: zahl(g?.sekunden), titel: zahl(g?.titel) })).filter((g) => g.key && g.label),
     serien: liste(roh.serien, MAX_SERIEN).map((s) => ({ key: text(s?.key, 160), titel: text(s?.titel, 120), staffel: zahl(s?.staffel, 999), folge: zahl(s?.folge, 9999), fertig: s?.fertig === true, at: zahl(s?.at, Date.now()) }))
       .filter((s) => s.key && s.titel),
-    erfolge: liste(roh.erfolge, ERFOLGE.length).filter((e) => bekannt.has(e?.id)).map((e) => ({ id: e.id, zeichen: bekannt.get(e.id).zeichen, name: bekannt.get(e.id).name, at: zahl(e.at, Date.now()) })),
+    erfolgeZahl: Math.max(zahl(roh.erfolgeZahl, 9999), liste(roh.erfolge, 999).length),
+    level: zahl(roh.level, 9999),
+    erfolge: liste(roh.erfolge, MAX_ERFOLGE).filter((e) => NACH_ID.has(e?.id)).map((e) => ({ id: e.id, zeichen: NACH_ID.get(e.id).zeichen, name: NACH_ID.get(e.id).name, at: zahl(e.at, Date.now()) })),
     aktivitaeten: liste(roh.aktivitaeten, MAX_AKTIVITAETEN).flatMap((a) => {
-      const erfolg = a?.art === "erfolg" ? bekannt.get(a.titel) : null;
+      const erfolg = a?.art === "erfolg" ? NACH_ID.get(a.titel) : null;
       const titel = erfolg ? erfolg.name : a?.art === "fertig" ? text(a.titel, 120) : "";
       return titel ? [{ art: a.art, titel, at: zahl(a.at, Date.now()) }] : [];
     })
@@ -200,4 +156,4 @@ function fuerBeide(vorschlaege, genresVon, ich, freund, hoechstens = 12) {
   }).sort((a, b) => b.punkte - a.punkte).slice(0, hoechstens);
 }
 
-module.exports = { ERFOLGE, wochenbeginn, wochenendRekord, erfolge, bauen, saeubern, vergleichen, rangliste, fuerBeide };
+module.exports = { wochenbeginn, bauen, saeubern, vergleichen, rangliste, fuerBeide };

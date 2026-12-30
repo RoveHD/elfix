@@ -32,6 +32,8 @@ contextBridge.exposeInMainWorld("elfixSpieler", {
   /** Jemand moechte mitschauen: { id, text } - oder { id, weg }. */
   aufAnfrage: (rueckruf) => ipcRenderer.on("spieler:anfrage", (_ereignis, anfrage) => rueckruf(anfrage)),
   anfrageAntwort: (id, ja) => ipcRenderer.send("spieler:anfrage-antwort", String(id || ""), ja === true),
+  /** Frisch freigeschaltet - die Einblendung liegt hier, ueber dem Film. */
+  aufErfolge: (rueckruf) => ipcRenderer.on("spieler:erfolge", (_ereignis, meldungen) => rueckruf(meldungen)),
   /** Bereit - der Hauptprozess darf den Auftrag schicken. */
   bereit: () => ipcRenderer.send("spieler:bereit"),
   /** Wo der Film steht. Geht im Takt hinaus, nicht bei jedem Bild. */

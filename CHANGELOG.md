@@ -3,6 +3,13 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.1.32 — 30. Dezember 2026
+
+- **260 Erfolge mit Meisterstufen:** 39 Meisterungen steigen Stufe für Stufe von Bronze bis Unendlich auf und werden dabei immer schwerer, dazu 24 geheime Erfolge. Jede Stufe gibt Punkte, Punkte geben Level.
+- **Einblendung mit Klang:** Freigeschaltetes erscheint unten rechts, auch über dem Film, und stapelt sich. Je höher der Rang, desto voller der Klang; kommen mehrere nacheinander, steigt er. Einblendung, Ton und Lautstärke lassen sich unter Profile & Freunde → Erfolge einstellen.
+- Was du mit deinem bisherigen Verlauf schon verdient hast, kommt in einer einzigen Meldung.
+- **Behoben:** Die Vergleichskarte für Freunde konnte bei sehr vielen langen Titeln zu groß werden und kam dann nicht an.
+
 ## 2.1.31 — 30. Dezember 2026
 
 - **Profile.** Jeder hat ein Hauptprofil (dort liegt alles wie bisher) und kann bis zu sieben weitere anlegen. Jedes hat eigene Watchlist, eigenen Verlauf, eigene Statistik, eigene Vorschläge, eigene Watchparty-Räume, eigenes Aussehen und eine eigene Freundesliste. Anbieter, Ton, Upscaling und Mikrofon gelten für alle. Oben rechts im Kreis oder links unter „Freunde“; beim Wechseln startet ELFIX kurz neu.

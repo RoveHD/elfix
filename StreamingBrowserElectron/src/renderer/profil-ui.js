@@ -625,7 +625,8 @@
         reihe("Zeit gesamt", stundenText(v.ich.gesamt.sekunden), stundenText(v.er.gesamt.sekunden));
         reihe("beendet", String(v.ich.gesamt.fertig), String(v.er.gesamt.fertig));
         reihe("Lieblingsgenre", v.ich.genres[0]?.label || "–", v.er.genres[0]?.label || "–");
-        reihe("Erfolge", String(v.ich.erfolge), String(v.er.erfolge.length));
+        reihe("Erfolge", String(v.ich.erfolge), String(v.er.erfolge));
+        if (v.er.level) reihe("Level", String(v.ich.level), String(v.er.level));
         const kinder = [el("h4", "", "Vergleich"), tafel];
         if (v.genres.length) kinder.push(el("p", "profil-hinweis", `Beide mögen ${v.genres.slice(0, 4).join(", ")}.`));
         if (v.gemeinsame.length) {
@@ -684,18 +685,96 @@
       })]));
       teilZeichnen("aktivitaeten", u.aktivitaeten, () => (!u.aktivitaeten.length ? [] : [el("h4", "", "Bei deinen Freunden"),
         ...u.aktivitaeten.slice(0, 12).map((a) => mensch({ ...a }, `${a.art === "fertig" ? `Hat ${a.titel} beendet` : `Erfolg: ${a.titel}`} · ${zeitText(a.at)}`))]));
-      teilZeichnen("erfolge", u.erfolge, () => {
-        const da = u.erfolge.filter((e) => e.erreicht);
-        const feld = el("div", "profil-erfolge");
-        for (const e of [...da, ...u.erfolge.filter((x) => !x.erreicht).sort((a, b) => b.stand / b.ziel - a.stand / a.ziel)]) {
-          const k = el("div", `profil-erfolg${e.erreicht ? " ist-da" : ""}`);
-          k.append(el("span", "", e.zeichen), el("strong", "", e.name));
-          if (!e.erreicht) k.append(el("progress", "", null, { max: e.ziel, value: e.stand, "aria-label": `${e.stand} von ${e.ziel}` }), el("small", "", `${e.stand} von ${e.ziel}`));
-          else if (e.at) k.append(el("small", "", new Date(e.at).toLocaleDateString("de-DE")));
+      teilZeichnen("erfolge", u.erfolge, () => erfolgeBauen(u.erfolge));
+    }
+
+    const RAENGE = ["Bronze", "Silber", "Gold", "Platin", "Diamant", "Meister", "Großmeister", "Legende", "Mythos", "Unendlich"];
+    const amTag = (at) => (at ? new Date(at).toLocaleDateString("de-DE") : "");
+    const viele = (n) => Number(n).toLocaleString("de-DE");
+    let erfolgAuf = "";
+
+    function erfolgeBauen({ stand: s, meisterungen, geheime, wahl }) {
+      const kopfteil = el("div", "erfolg-kopf");
+      const zahl = el("div", "erfolg-level");
+      zahl.append(el("small", "", "Level"), el("strong", "", String(s.level)));
+      const daneben = el("div", "erfolg-kopf-text");
+      daneben.append(el("strong", "", `${s.erreicht} von ${s.gesamt} Erfolgen`),
+        el("progress", "", null, { max: s.bis, value: s.seit, "aria-label": `Bis Level ${s.level + 1}` }),
+        el("small", "", `Noch ${viele(s.bis - s.seit)} Punkte bis Level ${s.level + 1} · ${viele(s.punkte)} insgesamt`));
+      kopfteil.append(zahl, daneben);
+
+      const schalter = el("div", "erfolg-schalter");
+      const haken = (text, name) => {
+        const feld = el("label", "");
+        const kasten = el("input", "", null, { type: "checkbox", checked: wahl[name] });
+        kasten.addEventListener("change", () => { api.erfolgeWaehlen({ [name]: kasten.checked }).catch(() => {}); });
+        feld.append(kasten, el("span", "", text));
+        return feld;
+      };
+      const laut = el("input", "", null, { type: "range", min: "0", max: "100", value: String(wahl.laut), "aria-label": "Lautstärke der Erfolge" });
+      const probe = (rang = 4) => wege.erfolgZeigen?.([{ zeichen: "🏆", name: "So klingt es", text: `Rang ${RAENGE[rang]}`, rang, rangName: RAENGE[rang], punkte: 0, stufen: 1, ton: true, laut: Number(laut.value) }]);
+      laut.addEventListener("change", () => { api.erfolgeWaehlen({ laut: Number(laut.value) }).catch(() => {}); });
+      let probeRang = 0;
+      const lautFeld = el("label", "erfolg-laut");
+      lautFeld.append(el("span", "", "Lautstärke"), laut);
+      schalter.append(haken("Einblenden", "zeigen"), haken("Ton", "ton"), lautFeld,
+        knopf("Probe hören", () => { probe(probeRang); probeRang = (probeRang + 1) % RAENGE.length; }, "soft-action"));
+
+      const kinder = [el("h4", "", "Deine Erfolge"), kopfteil, schalter];
+      // Was fast geschafft ist, steht oben: das ist der Grund, noch eine Folge zu schauen.
+      const anteil = (m) => (m.ziel ? (m.wert - m.von) / (m.ziel - m.von) : 0);
+      const nah = meisterungen.filter((m) => m.ziel && m.wert > 0 && !["sammler", "vollendet"].includes(m.id)).sort((a, b) => anteil(b) - anteil(a)).slice(0, 3);
+      if (nah.length) {
+        const liste = el("div", "erfolg-nah");
+        for (const m of nah) {
+          const zeile = el("div", `erfolg-rang-${m.naechste.rang}`);
+          const text = el("span", "");
+          text.append(el("strong", "", m.naechste.titel), el("small", "", `${m.naechste.text} · noch ${viele(m.ziel - m.wert)}`));
+          zeile.append(el("span", "erfolg-bild", m.zeichen), text);
+          liste.append(zeile);
+        }
+        kinder.push(el("h5", "", "Fast geschafft"), liste);
+      }
+      for (const gruppe of [...new Set(meisterungen.map((m) => m.gruppe))]) {
+        const feld = el("div", "erfolg-gitter");
+        for (const m of meisterungen.filter((x) => x.gruppe === gruppe)) {
+          const k = el("details", `erfolg-meister erfolg-rang-${Math.max(0, m.rang)}${m.stufe ? " ist-da" : ""}${m.ziel ? "" : " ist-voll"}`, null, { open: erfolgAuf === m.id });
+          k.addEventListener("toggle", () => {
+            if (!k.open) { if (erfolgAuf === m.id) erfolgAuf = ""; return; }
+            erfolgAuf = m.id;
+            for (const andere of teile.erfolge.querySelectorAll("details[open]")) if (andere !== k) andere.open = false;
+          });
+          const zusammen = el("summary", "");
+          const text = el("span", "erfolg-text");
+          text.append(el("small", "", m.stufe ? `${m.name} · ${RAENGE[m.rang]}` : m.name), el("strong", "", m.titel || "Noch offen"),
+            el("span", "", m.naechste ? `${m.stufe ? "Als Nächstes: " : ""}${m.naechste.text}` : `${m.text} – alles geschafft`));
+          const punkte = el("span", "erfolg-stufen", null, { "aria-label": `Stufe ${m.stufe} von ${m.stufen}` });
+          for (const st of m.alle) punkte.append(el("i", `erfolg-rang-${st.rang}${st.da ? " ist-da" : ""}`));
+          zusammen.append(el("span", "erfolg-bild", m.zeichen), text, punkte);
+          if (m.ziel) zusammen.append(el("progress", "", null, { max: m.ziel - m.von, value: Math.max(0, m.wert - m.von), "aria-label": `${m.wert} von ${m.ziel}` }), el("small", "erfolg-wert", `${viele(m.wert)} / ${viele(m.ziel)}`));
+          const leiter = el("ol", "");
+          for (const st of m.alle) {
+            const zeile = el("li", `erfolg-rang-${st.rang}${st.da ? " ist-da" : ""}`);
+            zeile.append(el("b", "", RAENGE[st.rang]), el("span", "", `${st.titel} – ${st.text}`), el("small", "", st.da ? amTag(st.at) || "✓" : ""));
+            leiter.append(zeile);
+          }
+          k.append(zusammen, leiter);
           feld.append(k);
         }
-        return [el("h4", "", `Deine Erfolge · ${da.length} von ${u.erfolge.length}`), feld];
-      });
+        kinder.push(el("h5", "", gruppe), feld);
+      }
+      const offen = geheime.filter((g) => !g.da).length;
+      const feld = el("div", "erfolg-gitter ist-klein");
+      for (const g of geheime.filter((x) => x.da)) {
+        const k = el("div", "erfolg-geheimnis erfolg-rang-geheim");
+        const text = el("span", "erfolg-text");
+        text.append(el("strong", "", g.name), el("span", "", g.text), el("small", "", amTag(g.at)));
+        k.append(el("span", "erfolg-bild", g.zeichen), text);
+        feld.append(k);
+      }
+      kinder.push(el("h5", "", `Geheim · ${geheime.length - offen} von ${geheime.length}`), feld,
+        el("p", "profil-hinweis", offen ? `${offen} sind noch verborgen. Wie man sie bekommt, steht erst da, wenn du sie hast.` : "Alle Geheimnisse gelüftet."));
+      return kinder;
     }
 
     // --- Wer schaut? ----------------------------------------------------------------------
@@ -776,7 +855,7 @@
         const neu = await api.profilStand().catch(() => null);
         if (neu) setzen(neu);
         else { melden("Der Stand ist gerade nicht lesbar.", true); return; }
-        zeigen(wunsch.freund ? "freund" : wunsch.code || neu.einladungen.length || neu.fragenMit?.length || neu.freunde.anfragen.length ? "freunde" : freundId ? "freund" : reiter, wunsch.freund || freundId);
+        zeigen(wunsch.reiter ? wunsch.reiter : wunsch.freund ? "freund" : wunsch.code || neu.einladungen.length || neu.fragenMit?.length || neu.freunde.anfragen.length ? "freunde" : freundId ? "freund" : reiter, wunsch.freund || freundId);
         if (wunsch.code) melden(neu.freunde.gewollt ? "Der Code steht im Feld. Klick auf „Hinzufügen“." : "Schalte Freunde ein, dann steht der Code im Feld.");
         if (wunsch.wechseln) await tun((pin) => api.profilWechseln(wunsch.wechseln, pin), "ELFIX startet neu …");
       },

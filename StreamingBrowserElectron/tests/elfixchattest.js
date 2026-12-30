@@ -23,7 +23,7 @@ function umgebung() {
   const c = vm.createContext({
     console: { log() {} }, String, Boolean, Promise, settings: { assistent: { sprachausgabe: true } },
     ipcMain: { handle: (_name, f) => { tun = f; } },
-    profilFrei: true, profilSprache: { verstehen: () => null }, profilAblage: { alle: () => [], aktives: () => null }, freundeApp: { liste: () => [] },
+    profilFrei: true, profilSprache: { verstehen: () => null }, profilAblage: { alle: () => [], aktives: () => null }, freundeApp: { liste: () => [], zaehlen() {} },
     sprachassistentHolen: () => ({ verarbeiten: async (e) => { saetze.push(e.text); c.assistentAntworten("Erledigt.", { art: "ok" }); c.nachfragen(); if (e.text === "kaputt") throw new Error("x"); return { getan: "ok" }; } }),
     sprachsucheAnOberflaeche: (e) => gezeigt.push(e.text), spielerHinweis() {}, assistentDuckSetzen() {}, piperGewaehlt: () => false,
     natuerlicheStimmeAktiv: () => false, sprachsucheSprache: () => "de", assistentSprichtGerade: false,

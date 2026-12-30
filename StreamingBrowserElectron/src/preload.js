@@ -102,6 +102,8 @@ contextBridge.exposeInMainWorld("streamingBrowser", {
   freundeReagieren: (id, folge, zeichen, text) => ipcRenderer.invoke("freunde:reagieren", id, folge, zeichen, text),
   freundeEmpfehlungNehmen: (id, nachricht, ansehen) => ipcRenderer.invoke("freunde:empfehlung-nehmen", id, nachricht, ansehen),
   freundeSeite: (id) => ipcRenderer.invoke("freunde:seite", id),
+  erfolgeWaehlen: (wahl) => ipcRenderer.invoke("erfolge:waehlen", wahl),
+  onErfolge: (callback) => ipcRenderer.on("erfolge:neu", (_event, meldungen) => callback(meldungen)),
   freundeUebersicht: () => ipcRenderer.invoke("freunde:uebersicht"),
   freundeLink: () => ipcRenderer.invoke("freunde:link"),
   profilLoeschen: (id, pin) => ipcRenderer.invoke("profil:loeschen", id, pin),

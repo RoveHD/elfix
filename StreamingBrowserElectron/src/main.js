@@ -153,6 +153,7 @@ const { FreundeApp } = require("./freunde-app");
 const freundePost = require("./freunde-post");
 const profilSprache = require("./profil-sprache");
 const freundeKarte = require("./freunde-karte");
+const erfolge = require("./erfolge");
 const {
   absoluteHttpUrl,
   appendMediaActivity,
@@ -946,6 +947,8 @@ function createMainWindow() {
     hauptfensterBereit = true;
     hauptfensterZeigen();
     setTimeout(ablageHinweiseZeigen, 1500).unref?.();
+    // Was in der Zwischenzeit dazukam - auch von anderen Geraeten.
+    erfolgeSpaeter(15000);
   });
   mainWindow.on("resize", () => applyBrowserBounds());
   // Aus dem Vollbild: die Anzeige gehoert wieder der Oberflaeche.
@@ -10065,8 +10068,16 @@ const mitschauFragen = new Map();
 const mitschauGefragt = new Map();
 const MITSCHAUEN_GILT_MS = 3 * 60 * 1000;
 
+let erfolgeUhr = 0;
+let erfolgeFreunde = 0;
 const freunde = new Freunde({
-  onStand: () => { freundeApp.standNeu(); profilStandSenden(); },
+  onStand: () => {
+    freundeApp.standNeu();
+    const anzahl = (freunde.stand?.freunde || []).length;
+    if (anzahl > erfolgeFreunde) erfolgeSpaeter();
+    erfolgeFreunde = anzahl;
+    profilStandSenden();
+  },
   onPost: (eintraege) => freundeApp.postEmpfangen(eintraege),
   onKarte: (karte) => freundeApp.karteEmpfangen(karte),
   seit: () => freundeApp.seit,
@@ -10125,6 +10136,7 @@ const freundeApp = new FreundeApp({
     schluessel: () => profilAblage.freundeSchluessel(),
     notizen: () => profilAblage.aktives()?.notizen || {},
     gesehen: folgeGesehen,
+    gezaehlt: () => erfolgeSpaeter(),
     vergleichen: () => Boolean(profilAblage.aktives()?.vergleichen),
     karte: eigeneKarte,
     melden: (text, freund) => freundeMelden(text, freund),
@@ -10145,10 +10157,17 @@ function folgeGesehen(key, staffel, folge) {
     && taste.titelSchluessel(s.titel) === key);
 }
 
-let erfolgeStand = [];
+let erfolgeStand = null;
 function erfolgeRechnen(alles = watchStatistik("alles")) {
-  const ergebnis = freundeKarte.erfolge({ ...alles, wochenendRekord: freundeKarte.wochenendRekord(loadSitzungen()) }, freundeApp.erfolge);
-  erfolgeStand = ergebnis.liste;
+  const messung = erfolge.messen({ sitzungen: loadSitzungen(), alles, favoriten: favorites, zaehler: freundeApp.zaehler,
+    freunde: (freunde.stand?.freunde || []).length, titelVon: (f) => cleanBaseMediaTitle(f.title, f.url) || f.title });
+  const ergebnis = erfolge.auswerten(messung, freundeApp.erfolge);
+  erfolgeStand = ergebnis;
+  if (ergebnis.neu.length) erfolgeZeigen(erfolge.meldungen(ergebnis.neu));
+  else if (ergebnis.uebernommen) {
+    erfolgeZeigen([{ id: "anfang", zeichen: "🏆", name: `${ergebnis.uebernommen} ${ergebnis.uebernommen === 1 ? "Erfolg" : "Erfolge"} zum Start`, rang: 5, rangName: "", stufen: 1, meisterung: "",
+      kopf: `Level ${ergebnis.stand.level}`, text: "Schon verdient mit allem, was du bisher geschaut hast.", punkte: ergebnis.stand.punkte }]);
+  }
   if (JSON.stringify(ergebnis.bekannt) !== JSON.stringify(freundeApp.erfolge)) {
     freundeApp.erfolge = ergebnis.bekannt;
     freundeApp.sichern();
@@ -10159,8 +10178,30 @@ function erfolgeRechnen(alles = watchStatistik("alles")) {
 function eigeneKarte() {
   const alles = watchStatistik("alles");
   erfolgeRechnen(alles);
-  return freundeKarte.bauen({ woche: watchStatistik("woche"), alles, favoriten: favorites, erfolge: erfolgeStand, versteckt: istVersteckt,
+  return freundeKarte.bauen({ woche: watchStatistik("woche"), alles, favoriten: favorites, erfolge: erfolgeStand.erreicht, level: erfolgeStand.stand.level, versteckt: istVersteckt,
     titelVon: (f) => cleanBaseMediaTitle(f.title, f.url) || f.title });
+}
+
+/** Unten rechts einblenden - im Player, wenn einer zu sehen ist, sonst in der Oberflaeche. */
+function erfolgeZeigen(meldungen) {
+  const wahl = freundeApp.erfolgWahl;
+  if (!meldungen.length || !wahl.zeigen) return;
+  const paket = meldungen.map((m) => ({ ...m, ton: wahl.ton, laut: wahl.laut }));
+  const imPlayer = spielerView && !spielerView.webContents.isDestroyed() && !spielerMiniAktiv && !spielerVerdeckt() && !imHintergrund;
+  if (imPlayer) spielerView.webContents.send("spieler:erfolge", paket);
+  else if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("erfolge:neu", paket);
+}
+
+// Nachrichten, Befehle und Freunde haben keine Sitzung, an deren Ende gerechnet wird.
+function erfolgeSpaeter(verzug = 4000) {
+  if (erfolgeUhr) return;
+  erfolgeUhr = setTimeout(() => {
+    erfolgeUhr = 0;
+    // Solange "Wer schaut?" offen ist, gehoert der Bestand noch niemandem.
+    if (!profilFrei) { erfolgeSpaeter(20000); return; }
+    try { erfolgeRechnen(); } catch (fehler) { console.log(`[ELFIX ERFOLGE] ${fehler?.message || fehler}`); }
+  }, verzug);
+  erfolgeUhr.unref?.();
 }
 
 /** Eine Sitzung ist zu Ende: Erfolge, Karte, Reaktionen von Freunden - und wer mitgeschaut hat. */
@@ -10169,8 +10210,7 @@ function sozialNachSitzung(sitzung) {
   mitschauerEintragen(sitzung);
   setTimeout(() => {
     try {
-      const { neu } = erfolgeRechnen();
-      for (const e of neu.slice(0, 2)) sendToast(`${e.zeichen} Erfolg: ${e.name}`);
+      erfolgeRechnen();
       if (sitzung.abgeschlossen) {
         const [r] = freundeApp.reaktionen(taste.titelSchluessel(sitzung.titel), Number(sitzung.season) || 0, Number(sitzung.episode) || 0);
         if (r) freundeMelden(`${r.name} zu dieser Folge: ${[r.zeichen, r.text].filter(Boolean).join(" ")}`);
@@ -10284,6 +10324,7 @@ async function mitschauAnnehmen(id) {
   }
   const antwort = await freunde.mitschauenAntwort(id, { ja: true, raum, key, titel: frage.titel });
   if (!antwort.ok) throw new Error(antwort.text);
+  freundeApp.zaehlen("mitgeschaut");
   return `${freundeApp.name(freund)} schaut gleich mit.`;
 }
 
@@ -10294,6 +10335,7 @@ async function mitschauBeitreten({ von, raum, key }, name) {
   await raumBetreten(raum);
   if (raum !== profilAblage.aktives()?.notizen?.[von.id]?.raum && raum.length > 20) freundNotieren(von.id, { raum });
   await titelImRaumOeffnen(key, raum);
+  freundeApp.zaehlen("mitgeschaut");
 }
 
 async function titelImRaumOeffnen(key, raum) {
@@ -10859,8 +10901,8 @@ profilHandler("freunde:seite", (id) => {
     const ich = eigeneKarte();
     const seiten = loadTasteCache()?.pages || {};
     const vorschlaege = tasteCache?.personal?.items || [];
-    vergleich = { ...freundeKarte.vergleichen(ich, karte), ich: { woche: ich.woche, gesamt: ich.gesamt, genres: ich.genres, erfolge: ich.erfolge.length },
-      er: { woche: karte.woche, gesamt: karte.gesamt, genres: karte.genres, erfolge: karte.erfolge },
+    vergleich = { ...freundeKarte.vergleichen(ich, karte), ich: { woche: ich.woche, gesamt: ich.gesamt, genres: ich.genres, erfolge: ich.erfolgeZahl, level: ich.level },
+      er: { woche: karte.woche, gesamt: karte.gesamt, genres: karte.genres, erfolge: karte.erfolgeZahl, level: karte.level },
       beide: fuerKind(freundeKarte.fuerBeide(vorschlaege, (v) => seiten[v.url]?.genres, ich, karte)) };
   }
   const gesehen = new Set();
@@ -10879,9 +10921,13 @@ profilHandler("freunde:uebersicht", () => {
   const ich = eigeneKarte();
   const profil = profilAblage.aktives();
   const leute = freundeApp.liste().map((f) => ({ id: f.id, name: f.spitz || f.name, farbe: f.farbe, zeichen: f.zeichen, karte: freundeApp.karteVon(f.id) })).filter((f) => f.karte);
-  return { erfolge: erfolgeStand, aktivitaeten: freundeApp.aktivitaeten(),
+  const { stand, meisterungen, geheime } = erfolgeStand;
+  return { erfolge: { stand, meisterungen, geheime, wahl: freundeApp.erfolgWahl }, aktivitaeten: freundeApp.aktivitaeten(),
     rangliste: leute.length ? freundeKarte.rangliste([{ id: "ich", name: profil.name, farbe: profil.farbe, zeichen: profil.zeichen, ich: true, karte: ich }, ...leute]) : [] };
 });
+
+/** Einblendung, Klang und Lautstaerke der Erfolge - je Profil. */
+profilHandler("erfolge:waehlen", (wahl) => ({ wahl: freundeApp.erfolgWaehlen(wahl) }));
 
 // --- Der Link zum Hinzufuegen --------------------------------------------------------------
 
@@ -10926,6 +10972,7 @@ async function satzVerarbeiten(ereignis) {
     assistentPhaseSetzen("bereit");
     return { getan: "gesperrt", weg: "regel", ms: 0 };
   }
+  freundeApp.zaehlen("hey");
   const wunsch = profilSprache.verstehen(ereignis?.roh || ereignis?.text, { profile: profilAblage.alle().map((p) => p.name),
     freunde: profilAblage.aktives()?.freunde ? freundeApp.liste().flatMap((f) => [f.spitz, f.name]).filter(Boolean) : [] });
   if (!wunsch) return sprachassistentHolen().verarbeiten(ereignis);

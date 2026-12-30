@@ -12,6 +12,7 @@ const searchGroupingModul = globalThis.ELFIX_SEARCH_GROUPING;
 
 let providers = [];
 let uiSoundsController = null;
+let erfolgAnzeige = null;
 let favorites = [];
 /**
  * Wie der Bestand beim letzten Zeichnen aussah - siehe {@link bestandsbild}.
@@ -989,6 +990,13 @@ function bindEvents() {
     openSearchView().catch(() => {});
   });
   api.getGeraeteStatus?.().then(renderGeraeteStatus).catch(() => {});
+  // Liegt eine Anbieterseite ueber der Oberflaeche, saehe niemand die Karten -
+  // sie warten dann, bis die Oberflaeche wieder frei ist.
+  erfolgAnzeige = globalThis.ELFIX_ERFOLGE?.erstellen({
+    bereit: () => !String(currentRoute || "").startsWith("provider:") || Boolean(document.querySelector("dialog[open]")),
+    oeffnen: () => { profilFensterOeffnen({ reiter: "erfolge" }).catch(() => {}); }
+  });
+  api.onErfolge?.((meldungen) => erfolgAnzeige?.zeigen(meldungen));
   api.onProfilStand?.((stand) => profilFenster?.setzen(stand));
   api.onProfilOeffnen?.((wunsch) => { profilFensterOeffnen(wunsch).catch(() => {}); });
   api.profilStand?.().then(async (stand) => {
@@ -3284,6 +3292,7 @@ function elfixChatZeigen(an = settings.assistent?.chat !== false) {
 const profilFenster = window.ProfilUi?.erstellen(document.querySelector("#profilFenster"), {
   api,
   hinweis: (text) => { if (text) showToast(text); },
+  erfolgZeigen: (meldungen) => erfolgAnzeige?.zeigen(meldungen),
   titel: () => favorites.filter((f) => f.customThumbnail || f.thumbnail).map((f) => ({ id: f.id, titel: displayFavoriteTitle(f), bild: f.customThumbnail || f.thumbnail })),
   kopieren: (text) => navigator.clipboard.writeText(text).then(() => true, () => false),
   aufStand: profilStandZeigen

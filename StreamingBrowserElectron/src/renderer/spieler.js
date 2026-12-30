@@ -36,7 +36,7 @@ const bruecke = window.elfixSpieler || {
   anbieterSeite() { return Promise.resolve("fehlgeschlagen"); },
   takt() {}, aktion() {}, aufLeiste() {}, tempo() {}, aufTempo() {},
   chatStatus() { return Promise.resolve({ active: false, messages: [] }); }, chatSenden() { return Promise.resolve({ ok: false }); }, aufChat() {},
-  aufAnfrage() {}, anfrageAntwort() {}
+  aufAnfrage() {}, anfrageAntwort() {}, aufErfolge() {}
 };
 
 /*
@@ -2426,6 +2426,9 @@ bruecke.aufAnfrage?.(({ id, text, weg } = {}) => {
   document.body.append(feld);
   mitschauFelder.set(id, { feld, uhr: setTimeout(() => { feld.remove(); mitschauFelder.delete(id); }, 3 * 60 * 1000) });
 });
+
+const erfolgAnzeige = globalThis.ELFIX_ERFOLGE?.erstellen();
+bruecke.aufErfolge?.((meldungen) => erfolgAnzeige?.zeigen(meldungen));
 
 function fernSteuern(auftragFern) {
   const befehl = auftragFern.befehl;

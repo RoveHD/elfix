@@ -22,6 +22,8 @@ const RUHE_MS = 15000;
 const KARTE_FRUEHESTENS_MS = 60 * 1000;
 const SPEICHERN_MS = 500;
 
+const lautstaerke = (wert) => { const n = Math.round(Number(wert ?? 50)); return Number.isFinite(n) ? Math.min(100, Math.max(0, n)) : 50; };
+
 class FreundeApp {
   constructor({ client, lesen, schreiben, umgebung, jetzt = Date.now }) {
     this.client = client;
@@ -37,6 +39,9 @@ class FreundeApp {
     // Welcher Freund welchen Stand der eigenen Karte schon hat.
     this.geschickt = new Map(Object.entries(roh.geschickt || {}));
     this.erfolge = roh.erfolge && typeof roh.erfolge === "object" ? roh.erfolge : null;
+    // Was sich aus keiner Sitzung ablesen laesst - fuer die Erfolge.
+    this.zaehler = Object.fromEntries(["mitgeschaut", "empfohlen", "nachrichten", "reaktionen", "hey"].map((name) => [name, Math.max(0, Math.floor(Number(roh.zaehler?.[name])) || 0)]));
+    this.erfolgWahl = { zeigen: roh.erfolgWahl?.zeigen !== false, ton: roh.erfolgWahl?.ton !== false, laut: lautstaerke(roh.erfolgWahl?.laut) };
     this.online = null;
     this.verbundenSeit = 0;
     this.speicherUhr = 0;
@@ -59,7 +64,7 @@ class FreundeApp {
     const tun = () => {
       this.speicherUhr = 0;
       this.schreiben({ version: 1, postfach: this.postfach.alsObjekt(), karten: Object.fromEntries(this.karten),
-        geschickt: Object.fromEntries(this.geschickt), erfolge: this.erfolge });
+        geschickt: Object.fromEntries(this.geschickt), erfolge: this.erfolge, zaehler: this.zaehler, erfolgWahl: this.erfolgWahl });
     };
     if (sofort) { tun(); return; }
     this.speicherUhr = setTimeout(tun, SPEICHERN_MS);
@@ -144,7 +149,23 @@ class FreundeApp {
     if (!inhalt) return { ok: false, text: "Da steht noch nichts drin." };
     // Eingetragen wird sie, wenn das Relay sie zurueckspiegelt - auf allen
     // eigenen Geraeten gleich.
-    return this.client.post(id, post.verschliessen(eigenes, freund.pub, inhalt));
+    const antwort = await this.client.post(id, post.verschliessen(eigenes, freund.pub, inhalt));
+    if (antwort?.ok) this.zaehlen({ text: "nachrichten", empfehlung: "empfohlen", reaktion: "reaktionen" }[art]);
+    return antwort;
+  }
+
+  zaehlen(name) {
+    if (!Object.hasOwn(this.zaehler, name)) return;
+    this.zaehler[name] += 1;
+    this.sichern();
+    this.umgebung.gezaehlt?.();
+  }
+
+  erfolgWaehlen(wahl) {
+    for (const name of ["zeigen", "ton"]) if (typeof wahl?.[name] === "boolean") this.erfolgWahl[name] = wahl[name];
+    if (wahl?.laut !== undefined) this.erfolgWahl.laut = lautstaerke(wahl.laut);
+    this.sichern();
+    return this.erfolgWahl;
   }
 
   verlauf(id) { return post.fuerAnzeige(this.postfach.verlauf.get(id) || [], this.umgebung.gesehen); }
