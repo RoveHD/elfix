@@ -34,6 +34,9 @@ const { AbstimmungsWarteschlange } = require("./warteschlange");
 // Verbindungen, kennt aber weder Raeume noch Titel - nur Kennungen und
 // verschlossene Klumpen. Was er sieht und was nicht, steht in geraete.js.
 const geraete = require("./geraete");
+// Profile und Freunde - eigener Zustand, eigene Nachrichten ("fr" davor).
+const freunde = require("./freunde");
+const { zustandDateiLesen, zustandDateiSchreiben } = require("./zustandsdatei");
 // Das Handy als Fernbedienung: die Kopplung und die Seite, die das Relay dafuer
 // ausliefert.
 const fern = require("./fern");
@@ -185,12 +188,8 @@ function raumHolen(code) {
 // --- Ablage -----------------------------------------------------------------
 
 function zustandLaden() {
-  let roh;
-  try {
-    roh = JSON.parse(fs.readFileSync(STATE_FILE, "utf8"));
-  } catch {
-    return;
-  }
+  const roh = zustandDateiLesen(STATE_FILE);
+  if (!roh) return;
   for (const [code, raum] of Object.entries(roh?.raeume || {})) {
     const titel = new Map();
     for (const eintrag of raum?.titel || []) {
@@ -236,7 +235,8 @@ function zustandLaden() {
   }
   youtubeParty.warteschlangenLaden?.(roh?.youtubeQueues);
   geraete.zustandSetzen(roh?.geraete);
-  console.log(`Zustand geladen: ${raeume.size} Raum/Raeume, ${geraete.anzahl()} Geraeteschluessel`);
+  freunde.zustandSetzen(roh?.freunde);
+  console.log(`Zustand geladen: ${raeume.size} Raum/Raeume, ${geraete.anzahl()} Geraeteschluessel, ${freunde.anzahl()} Freunde-Profile`);
 }
 
 function zustandSpeichernSpaeter() {
@@ -246,6 +246,7 @@ function zustandSpeichernSpaeter() {
     const roh = {
       raeume: {},
       geraete: geraete.zustandLesen(),
+      freunde: freunde.zustandLesen(),
       youtubeQueues: youtubeParty.warteschlangenLesen?.() || {},
       identitaeten: [...identitaeten].map(([fingerabdruck, eintrag]) => ({
         fingerabdruck,
@@ -293,7 +294,7 @@ function zustandSpeichernSpaeter() {
       };
     }
     try {
-      fs.writeFileSync(STATE_FILE, JSON.stringify(roh));
+      zustandDateiSchreiben(STATE_FILE, JSON.stringify(roh));
     } catch (fehler) {
       console.error("Zustand konnte nicht gespeichert werden:", fehler.message);
     }
@@ -325,6 +326,7 @@ function aufraeumen() {
   // Der Geraeteabgleich liegt dagegen auf der Platte: verfallene Grabsteine und
   // Schluessel, die ein halbes Jahr niemand benutzt hat, muessen auch dort weg.
   if (geraete.aufraeumen()) zustandSpeichernSpaeter();
+  if (freunde.aufraeumen()) zustandSpeichernSpaeter();
   // Kopplungen liegen nur im Speicher - der Rechner meldet sich nach einem
   // Neustart ohnehin neu an.
   fern.aufraeumen();
@@ -709,6 +711,14 @@ const server = http.createServer((req, res) => {
   // Alles unter /fern/ mit Schraegstrich: der Service Worker gilt fuer sein
   // Verzeichnis, und eine Startadresse ausserhalb davon wuerde Chrome die
   // Installation verweigern.
+  if (pfad.startsWith("/freund/")) {
+    const seite = freunde.linkSeite(pfad.slice(8));
+    res.writeHead(seite ? 200 : 404, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store",
+      "referrer-policy": "no-referrer", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'" });
+    res.end(seite || "Diesen Link gibt es nicht.");
+    return;
+  }
+
   if (pfad === "/fern") {
     res.writeHead(302, { location: "/fern/" });
     res.end();
@@ -2430,6 +2440,13 @@ wss.on("connection", (socket) => {
         verteilen: (antwort) => anGeraeteSenden(socket.geraeteRaum, antwort, socket)
       });
       if (geaendert) zustandSpeichernSpaeter();
+      return;
+    }
+
+    // Freunde. Ebenfalls ohne Raum: befreundet ist man, auch wenn niemand
+    // gerade eine Watchparty laufen hat.
+    if (nachricht.type.startsWith("fr")) {
+      if (freunde.behandeln({ nachricht, socket, senden })) zustandSpeichernSpaeter();
       return;
     }
 
@@ -4209,6 +4226,7 @@ wss.on("connection", (socket) => {
 
   socket.on("close", () => {
     sprachchat.leave(socket, "disconnected", false);
+    if (freunde.abmelden(socket)) zustandSpeichernSpaeter();
     // Geht der Rechner, ist nichts mehr zu steuern. Die Handys erfahren es und
     // die Kopplung faellt weg - beim naechsten Start meldet er sich neu an.
     if (socket.fernSeite === "rechner" && socket.fernCode) {

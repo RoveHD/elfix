@@ -29,6 +29,9 @@ sharedTexture?.setSharedTextureReceiver(async ({ importedSharedTexture }, metada
 contextBridge.exposeInMainWorld("elfixSpieler", {
   /** Der Auftrag: Quelle, Titel, Startzeit. Kommt einmal, kurz nach dem Laden. */
   aufAuftrag: (rueckruf) => ipcRenderer.on("spieler:auftrag", (_ereignis, auftrag) => rueckruf(auftrag)),
+  /** Jemand moechte mitschauen: { id, text } - oder { id, weg }. */
+  aufAnfrage: (rueckruf) => ipcRenderer.on("spieler:anfrage", (_ereignis, anfrage) => rueckruf(anfrage)),
+  anfrageAntwort: (id, ja) => ipcRenderer.send("spieler:anfrage-antwort", String(id || ""), ja === true),
   /** Bereit - der Hauptprozess darf den Auftrag schicken. */
   bereit: () => ipcRenderer.send("spieler:bereit"),
   /** Wo der Film steht. Geht im Takt hinaus, nicht bei jedem Bild. */

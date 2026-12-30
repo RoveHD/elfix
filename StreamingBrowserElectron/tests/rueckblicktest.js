@@ -557,7 +557,7 @@ pruefe("Die laufende Sitzung wird regelmaessig gesichert",
   /jetzt - sitzungenZuletztGespeichert >= SITZUNG_SICHERN_MS/.test(MAIN),
   "ein Absturz kostet damit hoechstens eine halbe Minute");
 pruefe("Sitzungen liegen in einer eigenen Datei",
-  /const SESSION_FILE = path\.join\(DATA_DIR, "sitzungen\.json"\)/.test(MAIN),
+  /const SESSION_FILE = path\.join\(PROFIL_DIR, "sitzungen\.json"\)/.test(MAIN),
   "der Verlauf an den Favoriten ist auf 120 Eintraege gekappt");
 pruefe("Die Migration laeuft einmalig",
   /if \(settings\.migrations\?\.sitzungen === true\) return 0;/.test(MAIN)

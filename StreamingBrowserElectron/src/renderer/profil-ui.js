@@ -1,0 +1,803 @@
+"use strict";
+
+/*
+ * Profile und Freunde - das Fenster am rechten Rand (30.12.2026).
+ *
+ * Es zeigt nur, was der Hauptprozess als Stand schickt, und schickt Auftraege
+ * zurueck; jede Antwort bringt { ok, text, stand } mit. Namen, Titel und
+ * Raumcodes kommen von anderen Menschen und landen ausschliesslich ueber
+ * textContent auf der Seite.
+ *
+ * Neu gezeichnet wird je Abschnitt und nur, wenn sich dessen Inhalt geaendert
+ * hat: der Stand kommt auch, waehrend jemand gerade einen Namen tippt.
+ */
+(() => {
+  function el(art, klasse, inhalt, eigenschaften = {}) {
+    const knoten = document.createElement(art);
+    if (klasse) knoten.className = klasse;
+    if (inhalt !== undefined && inhalt !== null) knoten.textContent = inhalt;
+    for (const [name, wert] of Object.entries(eigenschaften)) {
+      if (name.includes("-")) knoten.setAttribute(name, wert);
+      else knoten[name] = wert;
+    }
+    return knoten;
+  }
+
+  const kuerzel = (profil) => profil?.zeichen
+    || (String(profil?.name || "?").trim().split(/\s+/).map((wort) => [...wort][0] || "").slice(0, 2).join("") || "?").toUpperCase();
+
+  function bild(profil, klasse = "") {
+    const kreis = el("span", `profil-bild ${klasse}`.trim(), profil?.bild ? "" : kuerzel(profil), { "aria-hidden": "true" });
+    if (profil?.bild) kreis.append(el("img", "", null, { src: profil.bild, alt: "" }));
+    kreis.style.setProperty("--profil-farbe", profil?.farbe || "var(--accent)");
+    return kreis;
+  }
+
+  function schautText(spielt) {
+    if (!spielt?.titel) return "";
+    const folge = spielt.staffel && spielt.folge ? ` · S${spielt.staffel} F${spielt.folge}` : spielt.folge ? ` · Folge ${spielt.folge}` : "";
+    return `Schaut gerade ${spielt.titel}${folge}`;
+  }
+
+  function zuletztText(zeit, jetzt = Date.now()) {
+    const minuten = Math.floor((jetzt - Number(zeit)) / 60000);
+    if (!(Number(zeit) > 0) || !Number.isFinite(minuten)) return "Offline";
+    if (minuten < 2) return "Gerade eben da";
+    if (minuten < 60) return `Vor ${minuten} Minuten da`;
+    if (minuten < 24 * 60) return minuten < 120 ? "Vor einer Stunde da" : `Vor ${Math.floor(minuten / 60)} Stunden da`;
+    const tage = Math.floor(minuten / 1440);
+    return tage === 1 ? "Gestern da" : tage < 60 ? `Vor ${tage} Tagen da` : "Lange nicht da";
+  }
+
+  const stundenText = (sekunden) => {
+    const minuten = Math.round((Number(sekunden) || 0) / 60);
+    return minuten < 60 ? `${minuten} min` : `${Math.floor(minuten / 60)} h${minuten % 60 && minuten < 600 ? ` ${minuten % 60} min` : ""}`;
+  };
+  const folgeText = (s) => (s.fertig ? "fertig" : s.folge ? `S${s.staffel || 1} F${s.folge}` : "angefangen");
+
+  /** Ein Bild auf 128 Pixel zuschneiden - klein genug fuer den Abgleich. */
+  async function zuschneiden(quelle) {
+    const roh = el("img", "", null, { src: quelle });
+    await roh.decode();
+    const kante = Math.min(roh.naturalWidth, roh.naturalHeight);
+    const flaeche = el("canvas", "", null, { width: 128, height: 128 });
+    // Hochkant liegt das Gesicht oben, nicht in der Mitte.
+    flaeche.getContext("2d").drawImage(roh, (roh.naturalWidth - kante) / 2, (roh.naturalHeight - kante) * 0.12, kante, kante, 0, 0, 128, 128);
+    for (const guete of [0.82, 0.65, 0.45, 0.25]) {
+      const fertig = flaeche.toDataURL("image/webp", guete);
+      if (fertig.length < 13000) return fertig;
+    }
+    throw new Error("Das Bild ist zu groß.");
+  }
+
+  /**
+   * wege: api (die Aufrufe aus preload.js), hinweis(text), kopieren(text),
+   *       aufStand(stand) - fuer den Knopf in der Kopfzeile und die Zahl,
+   *       titel() - [{ id, titel, bild }], die Watchlist fuer Profilbilder.
+   */
+  function erstellen(dialog, wege) {
+    const { api } = wege;
+    let stand = null;
+    let bearbeitet = null; // Id eines Profils, "neu" oder null
+    let beschaeftigt = false;
+    const gezeichnet = new Map();
+
+    const kopf = el("header", "profil-kopf");
+    const zu = el("button", "profil-zu", "✕", { type: "button", title: "Schließen", "aria-label": "Schließen" });
+    kopf.append(el("h2", "", "Profile & Freunde"), zu);
+    const meldung = el("p", "profil-meldung", "", { hidden: true, "aria-live": "polite" });
+    // Drei Reiter und die Seite eines einzelnen Freundes. Fragen von Freunden
+    // stehen ueberall oben.
+    const REITER = { profile: ["Profile", ["zeit", "profile", "geraet"]],
+      freunde: ["Freunde", ["freunde", "code", "anfragen", "liste", "blockiert", "versteckt", "fuss"]],
+      erfolge: ["Erfolge", ["rangliste", "aktivitaeten", "erfolge"]], freund: ["", ["person", "gespraech", "vergleich", "notizen"]] };
+    const teile = Object.fromEntries(["einladungen", ...Object.values(REITER).flatMap(([, namen]) => namen)]
+      .map((name) => [name, el("section", `profil-teil teil-${name}`)]));
+    let reiter = "profile";
+    let freundId = "";
+    const leiste = el("nav", "profil-reiter", null, { "aria-label": "Bereiche" });
+    for (const [name, [text]] of Object.entries(REITER)) {
+      if (!text) continue;
+      const k = el("button", "", text, { type: "button" });
+      k.dataset.reiter = name;
+      k.addEventListener("click", () => zeigen(name));
+      leiste.append(k);
+    }
+    const seiten = Object.fromEntries(Object.entries(REITER).map(([name, [, namen]]) => {
+      const seite = el("div", "profil-seite", null, { hidden: name !== reiter });
+      seite.append(...namen.map((n) => teile[n]));
+      return [name, seite];
+    }));
+    const rumpf = el("div", "profil-rumpf");
+    rumpf.append(meldung, teile.einladungen, ...Object.values(seiten));
+    dialog.replaceChildren(kopf, leiste, rumpf);
+    zu.addEventListener("click", () => dialog.close());
+    dialog.addEventListener("click", (ereignis) => { if (ereignis.target === dialog) dialog.close(); });
+    dialog.addEventListener("close", () => { bearbeitet = null; melden(""); });
+
+    function melden(text, fehler = false) {
+      meldung.textContent = text || "";
+      meldung.hidden = !text;
+      meldung.classList.toggle("ist-fehler", fehler);
+    }
+
+    function zeigen(name, id = "") {
+      reiter = name;
+      freundId = name === "freund" ? id : "";
+      for (const [n, seite] of Object.entries(seiten)) seite.hidden = n !== name;
+      for (const k of leiste.children) k.setAttribute("aria-current", String(k.dataset.reiter === (name === "freund" ? "freunde" : name)));
+      melden("");
+      rumpf.scrollTop = 0;
+      if (name === "freund") freundLaden();
+      if (name === "erfolge") uebersichtLaden();
+    }
+
+    // Eine PIN - in einem eigenen kleinen Fenster ueber allem. Null heisst abgebrochen.
+    const kasten = el("dialog", "profil-kasten");
+    document.body.append(kasten);
+    // Nicht am "close"-Ereignis haengen: Chromium stellt es erst mit dem naechsten
+    // Bild zu, und dann traefe es womoeglich schon die naechste Frage.
+    function kastenOeffnen(form, fertig) {
+      const ende = (wert) => { kasten.oncancel = null; if (kasten.open) kasten.close(); fertig(wert); };
+      kasten.oncancel = (ereignis) => { ereignis.preventDefault(); ende(null); };
+      kasten.replaceChildren(form);
+      kasten.showModal();
+      return ende;
+    }
+    function fragen(titel, inhalt, bereit) {
+      return new Promise((fertig) => {
+        const form = el("form", "");
+        const knoepfe = el("div", "profil-knoepfe");
+        knoepfe.append(el("button", "primary-action", bereit, { type: "submit" }), knopf("Abbrechen", () => ende(null)));
+        form.append(el("h3", "", titel), ...inhalt.felder, knoepfe);
+        form.addEventListener("submit", (ereignis) => {
+          ereignis.preventDefault();
+          const wert = inhalt.lesen();
+          if (wert !== null) ende(wert);
+        });
+        const ende = kastenOeffnen(form, fertig);
+        inhalt.felder.find((f) => f.matches?.("input,textarea"))?.focus();
+      });
+    }
+    function pinFragen({ name }, fehler = "", neu = false) {
+      const feld = el("input", "profil-pin", null, { type: "password", inputMode: "numeric", maxLength: 8, autocomplete: "off", "aria-label": "PIN" });
+      return fragen(neu ? `Neue PIN für ${name}` : `PIN von ${name}`, {
+        felder: [feld, el("p", `profil-hinweis${fehler ? " ist-fehler" : ""}`, fehler || (neu ? "4 bis 8 Ziffern." : "")) ],
+        lesen: () => { if (/^\d{4,8}$/.test(feld.value)) return feld.value; feld.value = ""; feld.placeholder = "4 bis 8 Ziffern"; return null; }
+      }, neu ? "Festlegen" : "Weiter");
+    }
+
+    /** Einen Auftrag geben; zwei zugleich gibt es nicht. Verlangt die App eine PIN, wird sie erfragt. */
+    async function tun(arbeit, gelungen = "") {
+      if (beschaeftigt) return null;
+      beschaeftigt = true;
+      dialog.classList.add("ist-beschaeftigt");
+      try {
+        let antwort = await arbeit();
+        while (antwort?.pinVon) {
+          const pin = await pinFragen(antwort.pinVon, antwort.text);
+          if (pin === null) return null;
+          antwort = await arbeit(pin);
+        }
+        if (antwort?.ok && !antwort.abgebrochen) melden(antwort.text || gelungen);
+        else if (!antwort?.ok) melden(antwort?.text || "Das hat nicht geklappt.", true);
+        if (antwort?.stand) setzen(antwort.stand);
+        return antwort;
+      } catch {
+        melden("Das hat nicht geklappt.", true);
+        return null;
+      } finally {
+        beschaeftigt = false;
+        dialog.classList.remove("ist-beschaeftigt");
+      }
+    }
+
+    function knopf(text, arbeit, klasse = "soft-action", beschreibung = "") {
+      const k = el("button", klasse, text, { type: "button" });
+      if (beschreibung) { k.title = beschreibung; k.setAttribute("aria-label", beschreibung); }
+      k.addEventListener("click", arbeit);
+      return k;
+    }
+
+    function teilZeichnen(name, daten, bauen) {
+      const abdruck = JSON.stringify(daten ?? null);
+      if (gezeichnet.get(name) === abdruck) return;
+      gezeichnet.set(name, abdruck);
+      const kinder = bauen();
+      teile[name].replaceChildren(...kinder);
+      teile[name].hidden = !kinder.length;
+    }
+
+    // --- Profile ---------------------------------------------------------------
+
+    function formular(profil) {
+      const neu = !profil;
+      let foto = profil?.bild || "";
+      let farbe = profil?.farbe || stand.farben.find((f) => !stand.profile.some((p) => p.farbe === f)) || stand.farben[0];
+      const form = el("form", "profil-formular");
+      const name = el("input", "", null, { type: "text", maxLength: 30, value: profil?.name || "", placeholder: "Name", autocomplete: "off", "aria-label": "Name" });
+      const zeichen = el("input", "profil-zeichen", null, { type: "text", maxLength: 8, value: profil?.zeichen || "", placeholder: "Kürzel", autocomplete: "off", "aria-label": "Kürzel oder Emoji (höchstens zwei Zeichen)", title: "Kürzel oder Emoji, höchstens zwei Zeichen" });
+      const farben = el("div", "profil-farben", null, { role: "group", "aria-label": "Farbe" });
+      stand.farben.forEach((wert, nummer) => {
+        const wahl = el("button", "", null, { type: "button", "aria-label": `Farbe ${nummer + 1}`, "aria-pressed": String(wert === farbe) });
+        wahl.style.setProperty("--profil-farbe", wert);
+        wahl.addEventListener("click", () => {
+          farbe = wert;
+          for (const andere of farben.children) andere.setAttribute("aria-pressed", String(andere === wahl));
+        });
+        farben.append(wahl);
+      });
+      const zeile = el("div", "profil-felder");
+      zeile.append(name, zeichen);
+      const fotoZeile = el("div", "profil-foto");
+      const fotoZeigen = () => {
+        const datei = el("input", "", null, { type: "file", accept: "image/png,image/jpeg,image/webp", hidden: true });
+        datei.addEventListener("change", async () => {
+          if (!datei.files[0]) return;
+          const adresse = URL.createObjectURL(datei.files[0]);
+          try { foto = await zuschneiden(adresse); fotoZeigen(); } catch { melden("Das Bild ließ sich nicht lesen.", true); } finally { URL.revokeObjectURL(adresse); }
+        });
+        fotoZeile.replaceChildren(bild({ name: name.value || profil?.name, farbe, zeichen: zeichen.value, bild: foto }), datei, knopf("Eigenes Bild", () => datei.click()),
+          knopf("Aus deinen Titeln", () => titelbilder()), ...(foto ? [knopf("Ohne Bild", () => { foto = ""; fotoZeigen(); })] : []));
+      };
+      const titelbilder = () => {
+        const wand = el("div", "profil-wand");
+        for (const t of (wege.titel?.() || []).slice(0, 60)) {
+          const k = el("button", "", null, { type: "button", title: t.titel, "aria-label": t.titel });
+          k.append(el("img", "", null, { src: t.bild, alt: "", loading: "lazy" }));
+          k.addEventListener("click", async () => {
+            const antwort = await tun(() => api.profilBildHolen(t.id), "Bild übernommen. Noch speichern.");
+            try { if (antwort?.bild) { foto = await zuschneiden(antwort.bild); fotoZeigen(); } } catch { melden("Das Bild ließ sich nicht lesen.", true); }
+          });
+          wand.append(k);
+        }
+        fotoZeile.replaceChildren(wand.childElementCount ? wand : el("p", "profil-hinweis", "Deine Watchlist hat noch keine Bilder."), knopf("Zurück", fotoZeigen));
+      };
+      fotoZeigen();
+      const knoepfe = el("div", "profil-knoepfe");
+      knoepfe.append(el("button", "primary-action", neu ? "Anlegen" : "Speichern", { type: "submit" }),
+        knopf("Abbrechen", () => bearbeiten(null)));
+      if (profil && profil.id !== "haupt" && !profil.aktiv) {
+        knoepfe.append(knopf("Löschen", async () => {
+          const antwort = await tun((pin) => api.profilLoeschen(profil.id, pin), `„${profil.name}“ ist gelöscht.`);
+          if (antwort?.ok && !antwort.abgebrochen) bearbeiten(null);
+        }, "soft-action profil-gefahr"));
+      }
+      form.append(zeile, farben, fotoZeile, knoepfe, ...(neu ? [] : [schutz(profil)]));
+      form.addEventListener("submit", async (ereignis) => {
+        ereignis.preventDefault();
+        const wunsch = { name: name.value, zeichen: zeichen.value, farbe, bild: foto };
+        const antwort = await tun((pin) => (neu ? api.profilAnlegen(wunsch, pin) : api.profilAendern(profil.id, wunsch, pin)),
+          neu ? `„${wunsch.name.trim()}“ ist angelegt. Klick darauf, um zu wechseln.` : "Gespeichert.");
+        if (antwort?.ok) bearbeiten(null);
+      });
+      return form;
+    }
+
+    /** PIN, Kinderprofil, Zeitlimit. */
+    function schutz(profil) {
+      const box = el("div", "profil-schutz");
+      const setzenAuf = (wunsch, text) => tun((pin) => api.profilSchutz(profil.id, wunsch, pin), text);
+      const pinZeile = el("div", "profil-zeile");
+      pinZeile.append(el("span", "", profil.pin ? "🔒 PIN ist gesetzt" : "Ohne PIN kann jeder an diesem PC das Profil öffnen."), knopf(profil.pin ? "PIN ändern" : "PIN festlegen", async () => {
+        const neu = await pinFragen(profil, "", true);
+        if (neu !== null) await setzenAuf({ pin: neu }, "Die PIN gilt.");
+      }), ...(profil.pin ? [knopf("PIN entfernen", () => setzenAuf({ pin: "" }, "Die PIN ist weg."))] : []));
+      box.append(pinZeile);
+      if (profil.id === "haupt") return box;
+      const wahl = (beschriftung, werte, jetzt, tunMit) => {
+        const zeile = el("label", "profil-zeile");
+        const feld = el("select", "", null, { "aria-label": beschriftung });
+        for (const [wert, text] of werte) feld.append(el("option", "", text, { value: wert, selected: wert === jetzt }));
+        feld.addEventListener("change", async () => { const antwort = await tunMit(feld.value); if (!antwort?.ok) feld.value = jetzt; });
+        zeile.append(el("span", "", beschriftung), feld);
+        return zeile;
+      };
+      const limit = profil.limit || {};
+      const limitSetzen = (neu) => setzenAuf({ limit: { ...limit, ...neu } }, "Das Zeitlimit gilt.");
+      box.append(
+        wahl("Kinderprofil", [["", "Aus"], ...(stand.fsk || []).map((n) => [String(n), `Nur Titel bis FSK ${n}`])], profil.kind ? String(profil.kind.fsk) : "",
+          (wert) => setzenAuf({ kind: wert === "" ? null : { fsk: Number(wert) } }, wert === "" ? "Kein Kinderprofil mehr." : `Nur noch Titel bis FSK ${wert}. Titel ohne Angabe und YouTube bleiben zu.`)),
+        wahl("Am Tag höchstens", [["0", "Ohne Grenze"], ...[30, 60, 90, 120, 180, 240].map((n) => [String(n), n < 60 ? `${n} Minuten` : `${String(n / 60).replace(".", ",")} ${n === 60 ? "Stunde" : "Stunden"}`])],
+          String(limit.minuten || 0), (wert) => limitSetzen({ minuten: Number(wert) })),
+        wahl("Nur bis", [["", "Ohne Grenze"], ...Array.from({ length: 12 }, (_, i) => { const t = 17 * 60 + 30 + i * 30; return `${Math.floor(t / 60)}:${t % 60 ? "30" : "00"}`; }).map((t) => [t, `${t} Uhr`])],
+          limit.bis || "", (wert) => limitSetzen({ bis: wert })),
+        el("p", "profil-hinweis", "PIN und Grenzen halten Kinder und Neugierige ab. Wer sich am PC gut auskennt, kommt daran vorbei."));
+      return box;
+    }
+
+    function bearbeiten(id) {
+      bearbeitet = id;
+      profileZeichnen();
+      if (id) teile.profile.querySelector("form input")?.focus();
+    }
+
+    function profileZeichnen() {
+      const { profile, hoechstens, abgleich, zeit, fragen: startfrage } = stand;
+      const offen = profile.find((p) => p.aktiv) || {};
+      teilZeichnen("zeit", offen.limit ? [zeit, offen.limit] : null, () => {
+        if (!offen.limit) return [];
+        const zeile = el("div", "profil-zeile profil-karte-breit");
+        zeile.append(el("strong", "", zeit?.frei ? `Heute noch ${zeit.rest} Minuten` : zeit?.grund || ""), knopf("30 Minuten mehr", () => tun((pin) => api.profilZeitMehr(30, pin))));
+        return [zeile];
+      });
+      if (bearbeitet && bearbeitet !== "neu" && !profile.some((p) => p.id === bearbeitet && !p.gast)) bearbeitet = null;
+      teilZeichnen("profile", { profile, hoechstens, abgleich, bearbeitet }, () => {
+        const reihe = el("div", "profil-reihe");
+        for (const profil of profile) {
+          const karte = el("div", `profil-karte${profil.aktiv ? " ist-aktiv" : ""}`);
+          const wahl = el("button", "profil-wahl", null, { type: "button",
+            title: profil.aktiv ? "Dieses Profil ist offen" : `Zu ${profil.name} wechseln`, "aria-current": String(Boolean(profil.aktiv)) });
+          wahl.append(bild(profil, "ist-gross"), el("strong", "", profil.name),
+            el("small", "", [profil.aktiv ? "Offen" : "Wechseln", profil.pin ? "🔒" : "", profil.kind ? `FSK ${profil.kind.fsk}` : ""].filter(Boolean).join(" · ")));
+          wahl.addEventListener("click", () => {
+            if (profil.aktiv) { if (!profil.gast) bearbeiten(profil.id); return; }
+            tun((pin) => api.profilWechseln(profil.id, pin), `ELFIX startet neu als „${profil.name}“ …`);
+          });
+          karte.append(wahl);
+          if (!profil.gast) karte.append(knopf("✎", () => bearbeiten(profil.id), "profil-stift", `${profil.name} bearbeiten`));
+          reihe.append(karte);
+        }
+        if (!offen.gast) {
+          const gast = el("button", "profil-wahl", null, { type: "button", title: "Watchlist und Verlauf verschwinden beim Beenden" });
+          gast.append(bild({ zeichen: "👋", farbe: "#64748b" }, "ist-gross"), el("strong", "", "Gast"), el("small", "", "Ohne Spuren"));
+          gast.addEventListener("click", () => tun((pin) => api.profilGast(pin), "ELFIX startet neu als Gast …"));
+          reihe.append(gast);
+        }
+        if (profile.filter((p) => !p.gast).length < hoechstens) {
+          const neu = el("button", "profil-wahl profil-neu", null, { type: "button" });
+          neu.append(el("span", "profil-bild ist-gross", "＋", { "aria-hidden": "true" }), el("strong", "", "Neues Profil"));
+          neu.addEventListener("click", () => bearbeiten("neu"));
+          reihe.append(neu);
+        }
+        const kinder = [el("h3", "", "Wer schaut?"), reihe];
+        if (bearbeitet) kinder.push(formular(profile.find((p) => p.id === bearbeitet)));
+        kinder.push(el("p", "profil-hinweis", "Jedes Profil hat eigene Watchlist, eigenen Verlauf, eigene Statistik, Vorschläge, Räume und Freunde. Beim Wechseln startet ELFIX kurz neu. "
+          + (abgleich ? "Deine Profile erscheinen auf allen PCs mit deinem Geräteschlüssel."
+            : "Damit sie auch auf deinen anderen PCs erscheinen, erzeuge unter Einstellungen → Geräte & TV einen Schlüssel.")));
+        return kinder;
+      });
+      teilZeichnen("geraet", [profile, startfrage], () => {
+        const andere = profile.filter((p) => !p.aktiv && !p.gast);
+        const kinder = [];
+        if (andere.length) {
+          kinder.push(schalter("Beim Start fragen, wer schaut", "Nur auf diesem PC. Nach einem Wechsel wird nicht noch einmal gefragt.", startfrage, (an) => tun((pin) => api.profilFragen(an, pin))),
+            el("h4", "", "Ihr schaut zusammen?"),
+            el("p", "profil-hinweis", "Was jetzt läuft, zählt auch bei den anderen: Folge, Fortschritt und Statistik. Gilt, bis du es ausschaltest oder ELFIX beendest."));
+          const reihe = el("div", "profil-dabei");
+          for (const p of andere) {
+            const k = knopf("", () => tun(() => api.profilDabei(p.id, !p.dabei)), "profil-dabei-knopf");
+            k.setAttribute("aria-pressed", String(Boolean(p.dabei)));
+            k.append(bild(p), el("span", "", p.name));
+            reihe.append(k);
+          }
+          kinder.push(reihe);
+        }
+        if (andere.length || profile.some((p) => p.pin)) kinder.push(knopf("Jetzt sperren", async () => { const a = await tun(() => api.profilSperren()); if (a?.ok) dialog.close(); }));
+        return kinder;
+      });
+    }
+
+    // --- Freunde ---------------------------------------------------------------
+
+    function schalter(titel, erklaerung, an, arbeit) {
+      const zeile = el("label", "setting-row toggle-row");
+      const text = el("span");
+      text.append(el("strong", "", titel), el("small", "", erklaerung));
+      const feld = el("input", "", null, { type: "checkbox", checked: an });
+      feld.addEventListener("change", async () => {
+        const antwort = await arbeit(feld.checked);
+        if (!antwort?.ok) feld.checked = an;
+      });
+      zeile.append(text, feld);
+      return zeile;
+    }
+
+    function mensch(person, unter, ...rechts) {
+      const zeile = el("div", `profil-mensch${person.online ? " ist-da" : ""}`);
+      const text = el("span", "profil-mensch-text");
+      text.append(el("strong", "", person.name), el("small", "", unter));
+      const knoepfe = el("span", "profil-mensch-knoepfe");
+      knoepfe.append(...rechts);
+      zeile.append(bild(person), text, knoepfe);
+      return zeile;
+    }
+
+    // Entfernen und Blockieren fragen nach, ohne ein zweites Fenster: der erste
+    // Klick macht den Knopf scharf, der zweite tut es.
+    function doppelt(text, sicher, arbeit) {
+      const k = knopf(text, () => {
+        if (k.dataset.scharf) { arbeit(); return; }
+        k.dataset.scharf = "1";
+        k.textContent = sicher;
+        k.classList.add("profil-gefahr");
+        setTimeout(() => { delete k.dataset.scharf; k.textContent = text; k.classList.remove("profil-gefahr"); }, 4000);
+      });
+      return k;
+    }
+
+    let vorCode = "";
+    const auftrag = (art, wert, gelungen) => tun(() => api.freundeAuftrag(art, wert), gelungen);
+
+    function freundeZeichnen() {
+      const { freunde, teilen, vergleichen, einladungen, fragenMit = [], gefragt = [], versteckt = [] } = stand;
+      const an = freunde.gewollt;
+      const bereit = an && Boolean(freunde.ich);
+
+      teilZeichnen("einladungen", [einladungen, fragenMit], () => [
+        ...fragenMit.map((e) => mensch(e.von, `Möchte mitschauen${e.titel ? ` · ${e.titel}` : ""}`,
+          knopf("Annehmen", () => tun(() => api.freundeMitantwort(e.id, true)), "primary-action"),
+          knopf("Ablehnen", () => tun(() => api.freundeMitantwort(e.id, false))))),
+        ...einladungen.map((e) => mensch(e.von, `Lädt dich zur Watchparty ein${e.titel ? ` · ${e.titel}` : ""}`,
+          knopf("Mitschauen", () => tun(() => api.freundeEinladung(e.id, true)), "primary-action"),
+          knopf("Ablehnen", () => tun(() => api.freundeEinladung(e.id, false)))))]);
+
+      teilZeichnen("freunde", { an, teilen, vergleichen, fehler: freunde.fehler, verbunden: freunde.verbunden, status: freunde.ich?.status, gast: freunde.gast }, () => {
+        if (freunde.gast) return [el("p", "profil-hinweis", "Als Gast gibt es keine Freunde.")];
+        const kinder = [
+          schalter("Freunde einschalten", an ? "Freunde sehen deinen Namen und ob du da bist."
+            : "Legt Name, Farbe und Freundescode dieses Profils auf dem Relay ab. Vorher wird nichts übertragen.", an, (wert) => tun(() => api.freundeSchalten(wert)))];
+        if (!an) return kinder;
+        kinder.push(schalter("Zeigen, was ich schaue", "Freunde sehen Titel und Folge, solange etwas läuft.", teilen, (wert) => tun(() => api.freundeTeilen(wert))));
+        kinder.push(schalter("Mit Freunden vergleichen", "Freunde sehen deine Wochenzahlen, Lieblingsgenres, Erfolge und wie weit du bei Serien bist. Verschlüsselt, versteckte Titel fehlen.", vergleichen, (wert) => tun(() => api.freundeVergleichen(wert))));
+        if (bereit) {
+          const zeile = el("div", "profil-status", null, { role: "group", "aria-label": "Dein Status" });
+          for (const [wert, text, hinweis] of [["", "Online", "Freunde sehen, dass du da bist"], ["stoeren", "Nicht stören", "Keine Einladungen, Anfragen und Meldungen"], ["unsichtbar", "Unsichtbar", "Du siehst für alle offline aus"]]) {
+            const k = knopf(text, () => auftrag("statusSetzen", wert, hinweis + "."), "", hinweis);
+            k.setAttribute("aria-pressed", String((freunde.ich.status || "") === wert));
+            zeile.append(k);
+          }
+          kinder.push(zeile);
+        }
+        if (freunde.fehler) kinder.push(el("p", "profil-hinweis ist-fehler", freunde.fehler));
+        else if (!freunde.verbunden) kinder.push(el("p", "profil-hinweis", "Verbinde mit dem Relay …"));
+        return kinder;
+      });
+
+      teilZeichnen("code", bereit ? freunde.ich.code : null, () => {
+        if (!bereit) return [];
+        const eigen = el("div", "profil-code");
+        const qr = el("div", "profil-qr");
+        const text = el("span");
+        text.append(el("small", "", "Dein Freundescode"), el("strong", "", freunde.ich.code));
+        eigen.append(text, knopf("Kopieren", async () => {
+          const ok = await wege.kopieren(freunde.ich.code);
+          melden(ok === false ? "Kopieren ging nicht." : "Code kopiert.", ok === false);
+        }), knopf("Link & QR", async () => {
+          if (qr.childElementCount) { qr.replaceChildren(); return; }
+          const { adresse, svg } = await api.freundeLink();
+          if (!adresse) { melden("Dein Relay hat keine Webadresse für Links.", true); return; }
+          qr.append(el("img", "", null, { src: `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`, alt: "QR-Code zu deinem Freundescode" }), el("code", "", adresse),
+            knopf("Link kopieren", async () => { const ok = await wege.kopieren(adresse); melden(ok === false ? "Kopieren ging nicht." : "Link kopiert.", ok === false); }));
+        }), doppelt("Neuer Code", "Alten ungültig machen?", () => auftrag("neuerCode", "", "Du hast einen neuen Code. Deine Freunde bleiben.")));
+        const form = el("form", "profil-hinzufuegen");
+        const feld = el("input", "", null, { type: "text", maxLength: 12, placeholder: "Code deines Freundes", autocomplete: "off", spellcheck: false, "aria-label": "Code deines Freundes" });
+        form.append(feld, el("button", "primary-action", "Hinzufügen", { type: "submit" }));
+        form.addEventListener("submit", async (ereignis) => {
+          ereignis.preventDefault();
+          if (!feld.value.trim()) return;
+          const antwort = await auftrag("hinzufuegen", feld.value, "Anfrage ist raus.");
+          if (antwort?.ok) feld.value = "";
+        });
+        eigen.append(qr);
+        if (vorCode) { feld.value = vorCode; vorCode = ""; setTimeout(() => feld.focus(), 0); }
+        return [eigen, form];
+      });
+
+      teilZeichnen("anfragen", an ? [freunde.anfragen, freunde.gesendet] : null, () => {
+        if (!an || !(freunde.anfragen.length + freunde.gesendet.length)) return [];
+        return [el("h4", "", "Anfragen"),
+          ...freunde.anfragen.map((p) => mensch(p, "Möchte mit dir befreundet sein",
+            knopf("Annehmen", () => auftrag("annehmen", p.id), "primary-action"),
+            knopf("Ablehnen", () => auftrag("entfernen", p.id, "Abgelehnt.")),
+            doppelt("Blockieren", "Wirklich?", () => auftrag("blockieren", p.id)))),
+          ...freunde.gesendet.map((p) => mensch(p, "Wartet auf Antwort", knopf("Zurückziehen", () => auftrag("entfernen", p.id, "Zurückgezogen."))))];
+      });
+
+      teilZeichnen("liste", an && (bereit || freunde.freunde.length) ? [freunde.freunde, gefragt] : null, () => {
+        if (!an || !(bereit || freunde.freunde.length)) return [];
+        if (!freunde.freunde.length) return [el("p", "profil-hinweis", "Noch keine Freunde. Schick jemandem deinen Code oder gib seinen ein.")];
+        const da = freunde.freunde.filter((f) => f.online).length;
+        return [el("h4", "", `Deine Freunde · ${da} von ${freunde.freunde.length} online`),
+          ...[...freunde.freunde].sort((a, b) => Number(b.favorit) - Number(a.favorit) || Number(b.online) - Number(a.online) || rufname(a).localeCompare(rufname(b), "de")).map((f) => {
+            const zeile = mensch({ ...f, name: `${f.favorit ? "★ " : ""}${rufname(f)}` }, lage(f), ...(f.spielt ? [mitschauKnopf(f, gefragt)] : []));
+            if (f.ungelesen) zeile.append(el("b", "profil-zahl", String(f.ungelesen), { title: `${f.ungelesen} neue Nachrichten` }));
+            const auf = knopf("Öffnen", () => zeigen("freund", f.id), "soft-action", `${rufname(f)} öffnen`);
+            zeile.querySelector(".profil-mensch-knoepfe").append(auf);
+            return zeile;
+          })];
+      });
+
+      teilZeichnen("blockiert", an ? freunde.blockiert : null, () => (!an || !freunde.blockiert.length ? [] : [el("h4", "", "Blockiert"),
+        ...freunde.blockiert.map((p) => mensch(p, "Kann dir nichts schicken", knopf("Freigeben", () => auftrag("freigeben", p.id))))]));
+
+      teilZeichnen("versteckt", an ? versteckt : null, () => (!an || !versteckt.length ? [] : [el("h4", "", "Vor Freunden versteckt"),
+        ...versteckt.map((t) => { const zeile = el("div", "profil-zeile"); zeile.append(el("span", "", t.titel), knopf("Wieder zeigen", () => tun(() => api.freundeVerstecken(t.titel, false)))); return zeile; })]));
+
+      teilZeichnen("fuss", bereit, () => (!bereit ? [] : [knopf("Freunde-Profil vom Relay löschen", () => tun(() => api.freundeLoeschen(), "Gelöscht."), "profil-leise")]));
+    }
+
+    const rufname = (f) => f.spitz || f.name;
+    const lage = (f) => (f.online ? [schautText(f.spielt) || "Online", f.stoeren ? "Nicht stören" : ""].filter(Boolean).join(" · ") : zuletztText(f.zuletzt));
+    function mitschauKnopf(f, gefragt = stand.gefragt || []) {
+      const wartet = gefragt.includes(f.id);
+      const k = knopf(wartet ? "Gefragt …" : "Mitschauen fragen", () => tun(() => api.freundeMitschauen(f.id)), "primary-action");
+      k.disabled = wartet || f.stoeren;
+      return k;
+    }
+
+    // --- Ein Freund -----------------------------------------------------------------
+
+    let seite = null;
+    let seiteMarke = "";
+    const freund = () => stand?.freunde.freunde.find((f) => f.id === freundId) || null;
+
+    async function freundLaden() {
+      const id = freundId;
+      const f = freund();
+      if (!f) { zeigen("freunde"); return; }
+      seiteMarke = JSON.stringify([f.letzte, f.karte]);
+      const antwort = await api.freundeSeite(id).catch(() => null);
+      if (freundId !== id) return;
+      if (!antwort?.ok) { melden(antwort?.text || "Das hat nicht geklappt.", true); return; }
+      const neu = seite?.id !== id || seite.verlauf.length !== antwort.verlauf.length;
+      seite = { ...antwort, id };
+      freundZeichnen();
+      if (neu) { const liste = teile.gespraech.querySelector(".profil-verlauf"); if (liste) liste.scrollTop = liste.scrollHeight; }
+    }
+
+    const zeitText = (at) => new Date(at).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+
+    function nachricht(n, f) {
+      const zeile = el("div", `profil-nachricht${n.eigen ? " ist-eigen" : ""}`);
+      if (n.art === "text") zeile.append(el("p", "", n.text));
+      if (n.art === "empfehlung") {
+        const karte = el("div", "profil-empfehlung");
+        if (n.bild) karte.append(el("img", "", null, { src: n.bild, alt: "", loading: "lazy", referrerPolicy: "no-referrer" }));
+        const text = el("div", "");
+        text.append(el("small", "", n.eigen ? "Du empfiehlst" : "Empfiehlt dir"), el("strong", "", n.titel), ...(n.text ? [el("p", "", n.text)] : []));
+        if (!n.eigen) {
+          const knoepfe = el("div", "profil-knoepfe");
+          knoepfe.append(knopf("Auf die Watchlist", () => tun(() => api.freundeEmpfehlungNehmen(f.id, n.id, false)), "primary-action"),
+            knopf("Ansehen", async () => { const a = await tun(() => api.freundeEmpfehlungNehmen(f.id, n.id, true)); if (a?.ok) dialog.close(); }));
+          text.append(knoepfe);
+        }
+        karte.append(text);
+        zeile.append(karte);
+      }
+      if (n.art === "reaktion") {
+        zeile.append(el("small", "", `${n.titel}${n.folge ? ` · S${n.staffel || 1} F${n.folge}` : ""}`),
+          n.verdeckt ? el("p", "profil-verdeckt", "🙈 Zu sehen, sobald du die Folge gesehen hast") : el("p", "", [n.zeichen, n.text].filter(Boolean).join(" ")));
+      }
+      zeile.append(el("time", "", zeitText(n.at)));
+      return zeile;
+    }
+
+    function freundZeichnen() {
+      const f = freund();
+      if (!f || !seite || seite.id !== f.id) return;
+      teilZeichnen("person", [f, stand.gefragt], () => {
+        const zeile = mensch({ ...f, name: rufname(f) }, [f.spitz ? f.name : "", lage(f)].filter(Boolean).join(" · "));
+        const knoepfe = el("div", "profil-knoepfe");
+        if (f.spielt) knoepfe.append(mitschauKnopf(f));
+        if (f.online && !f.stoeren) knoepfe.append(knopf("Zu mir einladen", () => tun(() => api.freundeEinladen(f.id, "")), "soft-action", "Legt bei Bedarf einen Raum für euch beide an"));
+        return [knopf("← Alle Freunde", () => zeigen("freunde"), "profil-leise"), zeile, ...(knoepfe.childElementCount ? [knoepfe] : [])];
+      });
+      teilZeichnen("gespraech", [seite.verlauf, seite.folgen, f.post], () => {
+        const liste = el("div", "profil-verlauf");
+        liste.append(...(seite.verlauf.length ? seite.verlauf.map((n) => nachricht(n, f)) : [el("p", "profil-hinweis", "Noch keine Nachrichten. Nur ihr beide könnt sie lesen; nach 30 Tagen löscht das Relay seine Kopie.")]));
+        const alt = teile.gespraech.querySelector("textarea")?.value || "";
+        const form = el("form", "profil-schreiben");
+        const feld = el("textarea", "", null, { rows: 1, maxLength: 1000, placeholder: `Nachricht an ${rufname(f)}`, "aria-label": "Nachricht", value: alt });
+        feld.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); } });
+        form.append(feld, el("button", "primary-action", "Senden", { type: "submit" }));
+        form.addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const text = feld.value.trim();
+          if (!text) return;
+          const antwort = await tun(() => api.freundeSchreiben(f.id, text));
+          // Der Verlauf kommt vom Relay zurueck und zeichnet das Feld neu.
+          if (antwort?.ok) for (const t of teile.gespraech.querySelectorAll("textarea")) if (t.value.trim() === text) t.value = "";
+        });
+        const reagieren = el("details", "profil-reagieren");
+        reagieren.append(el("summary", "", "Auf eine Folge reagieren"));
+        if (seite.folgen.length) {
+          const wahl = el("select", "", null, { "aria-label": "Folge" });
+          seite.folgen.forEach((x, i) => wahl.append(el("option", "", `${x.titel}${x.folge ? ` · S${x.staffel || 1} F${x.folge}` : ""}`, { value: String(i) })));
+          const wort = el("input", "", null, { type: "text", maxLength: 300, placeholder: "Kommentar (freiwillig)", autocomplete: "off", "aria-label": "Kommentar zur Folge" });
+          const zeichen = el("div", "profil-zeichenwahl");
+          for (const z of seite.zeichen) zeichen.append(knopf(z, async () => {
+            const a = await tun(() => api.freundeReagieren(f.id, seite.folgen[Number(wahl.value)], z, wort.value), "Reaktion ist raus.");
+            if (a?.ok) wort.value = "";
+          }, "", `Mit ${z} reagieren`));
+          reagieren.append(wahl, wort, zeichen, el("p", "profil-hinweis", `${rufname(f)} sieht sie erst, wenn die Folge dort gesehen ist.`));
+        } else reagieren.append(el("p", "profil-hinweis", "Dafür musst du erst eine Folge zu Ende schauen."));
+        return [liste, form, reagieren];
+      });
+      teilZeichnen("vergleich", [seite.vergleich, f.name, f.spitz], () => {
+        const v = seite.vergleich;
+        if (!v) return [el("h4", "", "Vergleich"), el("p", "profil-hinweis", `${rufname(f)} hat „Mit Freunden vergleichen“ noch nicht eingeschaltet.`)];
+        const tafel = el("div", "profil-tafel");
+        const reihe = (was, ich, er) => tafel.append(el("span", "", ich), el("small", "", was), el("span", "", er));
+        tafel.append(el("strong", "", "Du"), el("small", ""), el("strong", "", rufname(f)));
+        reihe("diese Woche", `${v.ich.woche.folgen} Folgen`, `${v.er.woche.folgen} Folgen`);
+        reihe("Folgen gesamt", String(v.ich.gesamt.folgen), String(v.er.gesamt.folgen));
+        reihe("Zeit gesamt", stundenText(v.ich.gesamt.sekunden), stundenText(v.er.gesamt.sekunden));
+        reihe("beendet", String(v.ich.gesamt.fertig), String(v.er.gesamt.fertig));
+        reihe("Lieblingsgenre", v.ich.genres[0]?.label || "–", v.er.genres[0]?.label || "–");
+        reihe("Erfolge", String(v.ich.erfolge), String(v.er.erfolge.length));
+        const kinder = [el("h4", "", "Vergleich"), tafel];
+        if (v.genres.length) kinder.push(el("p", "profil-hinweis", `Beide mögen ${v.genres.slice(0, 4).join(", ")}.`));
+        if (v.gemeinsame.length) {
+          kinder.push(el("h4", "", `Schaut ihr beide · ${v.gemeinsamGesamt}`));
+          for (const s of v.gemeinsame.slice(0, 12)) {
+            const zeile = el("div", "profil-zeile");
+            zeile.append(el("strong", "", s.titel), el("small", "", `Du: ${folgeText(s.ich)} · ${rufname(f)}: ${folgeText(s.er)}${s.vorn > 0 ? " · du bist weiter" : s.vorn < 0 ? ` · ${rufname(f)} ist weiter` : ""}`));
+            kinder.push(zeile);
+          }
+        }
+        if (v.beide.length) {
+          kinder.push(el("h4", "", "Das passt zu euch beiden"));
+          const wand = el("div", "profil-wand ist-gross");
+          for (const t of v.beide) {
+            const k = el("button", "", null, { type: "button", title: `${t.titel} · ${t.genres.join(", ")}` });
+            k.append(...(t.bild ? [el("img", "", null, { src: t.bild, alt: "", loading: "lazy" })] : []), el("span", "", t.titel));
+            k.addEventListener("click", () => empfehlenAn(f, { titel: t.titel, url: t.url, anbieter: t.anbieter, bild: t.bild }));
+            wand.append(k);
+          }
+          kinder.push(wand, el("p", "profil-hinweis", "Aus deinen Vorschlägen, sortiert nach euren gemeinsamen Genres. Ein Klick empfiehlt den Titel."));
+        }
+        return kinder;
+      });
+      teilZeichnen("notizen", [f.spitz, f.favorit, f.melden, f.sicht, f.name], () => {
+        const form = el("form", "profil-hinzufuegen");
+        const feld = el("input", "", null, { type: "text", maxLength: 30, value: f.spitz, placeholder: `Spitzname für ${f.name}`, autocomplete: "off", "aria-label": "Spitzname" });
+        form.append(feld, el("button", "soft-action", "Merken", { type: "submit" }));
+        form.addEventListener("submit", (e) => { e.preventDefault(); tun(() => api.freundeNotiz(f.id, { spitz: feld.value }), "Gemerkt."); });
+        const notiz = (feldname) => (an) => tun(() => api.freundeNotiz(f.id, { [feldname]: an }));
+        const weg = el("div", "profil-knoepfe");
+        weg.append(doppelt("Freund entfernen", "Wirklich entfernen?", async () => { const a = await auftrag("entfernen", f.id, `${f.name} ist kein Freund mehr.`); if (a?.ok) zeigen("freunde"); }),
+          doppelt("Blockieren", "Wirklich blockieren?", async () => { const a = await auftrag("blockieren", f.id); if (a?.ok) zeigen("freunde"); }));
+        return [el("h4", "", "Einstellungen"), form,
+          schalter("Favorit", "Steht oben in deiner Liste.", f.favorit, notiz("favorit")),
+          schalter("Melden, wenn online", "Ein Hinweis, sobald dieser Freund ELFIX öffnet.", f.melden, notiz("melden")),
+          schalter("Darf sehen, was ich schaue", "Aus heißt: kein laufender Titel und keine Vergleichszahlen für diesen Freund.", f.sicht !== false, notiz("sicht")), weg];
+      });
+    }
+
+    async function empfehlenAn(f, was) {
+      const feld = el("textarea", "", null, { rows: 3, maxLength: 300, placeholder: "Kurzer Kommentar (freiwillig)", "aria-label": "Kommentar" });
+      const text = await fragen(`„${was.titel}“ an ${rufname(f)}`, { felder: [feld], lesen: () => feld.value.trim() }, "Empfehlen");
+      return text === null ? null : tun(() => api.freundeEmpfehlen(f.id, was, text));
+    }
+
+    // --- Rangliste, Aktivitaeten, Erfolge ------------------------------------------------
+
+    async function uebersichtLaden() {
+      const u = await api.freundeUebersicht().catch(() => null);
+      if (!u?.ok || reiter !== "erfolge") return;
+      teilZeichnen("rangliste", u.rangliste, () => (!u.rangliste.length ? [] : [el("h4", "", "Diese Woche"), ...u.rangliste.map((p, i) => {
+        const zeile = mensch(p, `${p.folgen} ${p.folgen === 1 ? "Folge" : "Folgen"} · ${stundenText(p.sekunden)}`);
+        zeile.prepend(el("b", "profil-platz", ["🥇", "🥈", "🥉"][i] || String(i + 1)));
+        zeile.classList.toggle("ist-ich", p.ich === true);
+        return zeile;
+      })]));
+      teilZeichnen("aktivitaeten", u.aktivitaeten, () => (!u.aktivitaeten.length ? [] : [el("h4", "", "Bei deinen Freunden"),
+        ...u.aktivitaeten.slice(0, 12).map((a) => mensch({ ...a }, `${a.art === "fertig" ? `Hat ${a.titel} beendet` : `Erfolg: ${a.titel}`} · ${zeitText(a.at)}`))]));
+      teilZeichnen("erfolge", u.erfolge, () => {
+        const da = u.erfolge.filter((e) => e.erreicht);
+        const feld = el("div", "profil-erfolge");
+        for (const e of [...da, ...u.erfolge.filter((x) => !x.erreicht).sort((a, b) => b.stand / b.ziel - a.stand / a.ziel)]) {
+          const k = el("div", `profil-erfolg${e.erreicht ? " ist-da" : ""}`);
+          k.append(el("span", "", e.zeichen), el("strong", "", e.name));
+          if (!e.erreicht) k.append(el("progress", "", null, { max: e.ziel, value: e.stand, "aria-label": `${e.stand} von ${e.ziel}` }), el("small", "", `${e.stand} von ${e.ziel}`));
+          else if (e.at) k.append(el("small", "", new Date(e.at).toLocaleDateString("de-DE")));
+          feld.append(k);
+        }
+        return [el("h4", "", `Deine Erfolge · ${da.length} von ${u.erfolge.length}`), feld];
+      });
+    }
+
+    // --- Wer schaut? ----------------------------------------------------------------------
+
+    // Beim Start, ueber allem. Zu ist es erst, wenn jemand gewaehlt hat.
+    const tor = el("dialog", "profil-tor", null, { "aria-label": "Wer schaut?" });
+    document.body.append(tor);
+    tor.addEventListener("cancel", (ereignis) => ereignis.preventDefault());
+    tor.addEventListener("close", () => { if (stand?.gesperrt) tor.showModal(); });
+    let torMarke = "";
+    function torZeichnen() {
+      if (!stand.gesperrt) { if (tor.open) tor.close(); return; }
+      const marke = JSON.stringify(stand.profile);
+      if (marke !== torMarke) {
+        torMarke = marke;
+        const fehler = el("p", "profil-hinweis ist-fehler", "", { "aria-live": "polite" });
+        const oeffnen = async (arbeit, name) => {
+          fehler.textContent = "";
+          let antwort = await arbeit().catch(() => null);
+          while (antwort?.pinVon) {
+            const pin = await pinFragen(antwort.pinVon, antwort.text);
+            if (pin === null) return;
+            antwort = await arbeit(pin).catch(() => null);
+          }
+          if (!antwort?.ok) { fehler.textContent = antwort?.text || "Das hat nicht geklappt."; return; }
+          if (!antwort.offen) fehler.textContent = `Einen Moment, ELFIX öffnet ${name} …`;
+          setzen(antwort.stand);
+        };
+        const reihe = el("div", "profil-tor-reihe");
+        for (const p of [...stand.profile, ...(stand.profile.some((x) => x.gast) ? [] : [{ id: "", name: "Gast", zeichen: "👋", farbe: "#64748b" }])]) {
+          const k = el("button", "", null, { type: "button" });
+          k.append(bild(p, "ist-riesig"), el("strong", "", `${p.name}${p.pin ? " 🔒" : ""}`));
+          k.addEventListener("click", () => oeffnen((pin) => (p.id ? api.profilWechseln(p.id, pin) : api.profilGast(pin)), p.name));
+          reihe.append(k);
+        }
+        tor.replaceChildren(el("h1", "", "Wer schaut?"), reihe, fehler);
+      }
+      if (!tor.open) { tor.showModal(); tor.querySelector("button")?.focus(); }
+    }
+
+    /** Eine Person aus einer Liste. */
+    function waehlen(titel, leute, leer) {
+      return new Promise((fertig) => {
+        const liste = el("div", "profil-dabei");
+        for (const p of leute) {
+          const k = knopf("", () => ende(p), "profil-dabei-knopf");
+          k.append(bild(p), el("span", "", p.name));
+          liste.append(k);
+        }
+        const form = el("form", "");
+        form.append(el("h3", "", titel), leute.length ? liste : el("p", "profil-hinweis", leer), knopf("Abbrechen", () => ende(null)));
+        const ende = kastenOeffnen(form, fertig);
+      });
+    }
+
+    function setzen(neu) {
+      if (!neu?.profile || !neu.freunde) return;
+      stand = neu;
+      if (dialog.open) {
+        profileZeichnen();
+        freundeZeichnen();
+        const f = freundId ? freund() : null;
+        if (freundId && !f) zeigen("freunde");
+        else if (f) { freundZeichnen(); if (seiteMarke !== JSON.stringify([f.letzte, f.karte])) freundLaden(); }
+      }
+      torZeichnen();
+      wege.aufStand?.(stand);
+    }
+
+    return {
+      setzen,
+      offen: () => dialog.open,
+      /** @param wunsch { freund?: id, code?: string, wechseln?: id } */
+      async oeffnen(wunsch = {}) {
+        if (stand?.gesperrt) return;
+        if (!dialog.open) dialog.showModal();
+        if (wunsch.code) { vorCode = wunsch.code; gezeichnet.delete("code"); }
+        const neu = await api.profilStand().catch(() => null);
+        if (neu) setzen(neu);
+        else { melden("Der Stand ist gerade nicht lesbar.", true); return; }
+        zeigen(wunsch.freund ? "freund" : wunsch.code || neu.einladungen.length || neu.fragenMit?.length || neu.freunde.anfragen.length ? "freunde" : freundId ? "freund" : reiter, wunsch.freund || freundId);
+        if (wunsch.code) melden(neu.freunde.gewollt ? "Der Code steht im Feld. Klick auf „Hinzufügen“." : "Schalte Freunde ein, dann steht der Code im Feld.");
+        if (wunsch.wechseln) await tun((pin) => api.profilWechseln(wunsch.wechseln, pin), "ELFIX startet neu …");
+      },
+      /** Aus dem Menue einer Karte: wem? */
+      async empfehlen(was) {
+        const f = await waehlen(`„${was.titel}“ empfehlen`, (stand?.freunde.freunde || []).filter((x) => x.post).map((x) => ({ ...x, name: rufname(x) })), "Kein Freund mit passender Version. Beide brauchen dieselbe ELFIX-Fassung.");
+        const antwort = f ? await empfehlenAn(stand.freunde.freunde.find((x) => x.id === f.id), was) : null;
+        if (antwort) wege.hinweis?.(antwort.text);
+      },
+      async titelGeben(favoriteId, titel) {
+        const p = await waehlen(`„${titel}“ geben an`, (stand?.profile || []).filter((x) => !x.aktiv && !x.gast), "Es gibt noch kein weiteres Profil.");
+        const antwort = p ? await tun(() => api.profilTitelGeben(favoriteId, p.id)) : null;
+        if (antwort) wege.hinweis?.(antwort.text);
+      },
+      async verstecken(titel, an) {
+        const antwort = await tun(() => api.freundeVerstecken(titel, an));
+        if (antwort) wege.hinweis?.(antwort.text);
+      },
+      stand: () => stand
+    };
+  }
+
+  window.ProfilUi = { erstellen, kuerzel, schautText, zuletztText };
+})();

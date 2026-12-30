@@ -594,6 +594,11 @@ class Hochrechner {
     if (!frei) this.grund = "Windows-Firewall: keine Freigabe – der Fernseher erreicht den PC vermutlich nicht.";
   }
 
+  /** Ein Ausweis je Profil des Haushalts. */
+  zugaenge() {
+    return [this.zugang()].flat().filter(Boolean);
+  }
+
   verfahrenAktiv() {
     return this.wunsch.verfahren;
   }
@@ -809,8 +814,13 @@ class Hochrechner {
         const suche = dgram.createSocket({ type: "udp4", reuseAddr: true });
         suche.on("message", (nachricht, absender) => {
           if (!regeln.istHeimnetz(absender.address)) return;
-          const antwortText = regeln.suchAntwort(this.zugang(), nachricht.toString("utf8"));
-          if (antwortText) suche.send(antwortText, absender.port, absender.address);
+          const frage = nachricht.toString("utf8");
+          // Je Profil eine Antwort: der Fernseher erkennt die, deren Beweis zu
+          // seinem Schluessel passt.
+          for (const zugang of this.zugaenge()) {
+            const antwortText = regeln.suchAntwort(zugang, frage);
+            if (antwortText) suche.send(antwortText, absender.port, absender.address);
+          }
         });
         let gebunden = false;
         suche.on("error", (f) => {
@@ -866,7 +876,7 @@ class Hochrechner {
         : this.senden(antwort, 404, { fehler: "Quelle unbekannt" });
     }
     const lokal = schleife && regeln.zugangPruefen(this.lokalZugang, anfrage.headers["x-elfix-zugang"]);
-    if (!lokal && !regeln.zugangPruefen(this.zugang(), anfrage.headers["x-elfix-zugang"])) {
+    if (!lokal && !this.zugaenge().some((zugang) => regeln.zugangPruefen(zugang, anfrage.headers["x-elfix-zugang"]))) {
       return this.senden(antwort, 401, { fehler: "kein Zugang" });
     }
     if (anfrage.method === "GET" && url.pathname === "/status") return this.senden(antwort, 200, { ok: true, ...this.status() });
@@ -1502,6 +1512,32 @@ class Hochrechner {
   }
 }
 
-module.exports = { Hochrechner, ffmpegBereitstellen, ffmpegKann, gpuWaehlen, quelleAufloesen, animejanaiBereitstellen,
+/**
+ * Sitzungsordner frueherer Laeufe loeschen. Beim Beenden bleibt der laufende
+ * liegen: sein Loeschen wartet zwei Sekunden auf ffmpeg, und so lange lebt die
+ * App dann nicht mehr. Bis 2.1.30 raeumte sie niemand weg - gemessen am
+ * 30.12.2026: 42 Ordner, 37 GB.
+ */
+async function sitzungsresteAufraeumen(ordner, inBenutzung = () => false) {
+  let namen = [];
+  try { namen = await fs.promises.readdir(ordner); } catch { return { anzahl: 0, bytes: 0 }; }
+  let anzahl = 0;
+  let bytes = 0;
+  for (const id of namen) {
+    if (!/^[0-9a-f]{16}$/.test(id) || inBenutzung(id)) continue;
+    const pfad = path.join(ordner, id);
+    let umfang = 0;
+    try {
+      for (const datei of await fs.promises.readdir(pfad)) umfang += (await fs.promises.stat(path.join(pfad, datei))).size;
+      if (inBenutzung(id)) continue;
+      await fs.promises.rm(pfad, { recursive: true, force: true });
+      anzahl += 1;
+      bytes += umfang;
+    } catch { /* noch belegt - beim naechsten Start */ }
+  }
+  return { anzahl, bytes };
+}
+
+module.exports = { Hochrechner, sitzungsresteAufraeumen, ffmpegBereitstellen, ffmpegKann, gpuWaehlen, quelleAufloesen, animejanaiBereitstellen,
   realesrganBereitstellen, realesrganVorhanden, animejanaiVorhanden,
   firewallVorhanden, firewallFreigeben, FIREWALL_NAME };

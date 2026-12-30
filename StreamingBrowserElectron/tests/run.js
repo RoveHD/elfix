@@ -24,6 +24,8 @@ const OHNE_RELAY = ["kalendertest", "datumtest", "standtest", "fortschritttest",
 // Mit Relay: das Zusammenspiel.
 OHNE_RELAY.push("watchpartyvorbereitungtest");
 OHNE_RELAY.push("empfehlungsreaktionstest");
+// Faehrt sein eigenes Relay hoch und herunter.
+OHNE_RELAY.push("freundetest");
 OHNE_RELAY.push("relayrecoverytest", "relayrecoverysockettest", "watchpartyrecoverytransporttest", "watchpartyrecoverymaintest");
 OHNE_RELAY.push("relayrecoverypersistenztest");
 OHNE_RELAY.push("ladepulstest");

@@ -3,6 +3,24 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.1.31 — 30. Dezember 2026
+
+- **Profile.** Jeder hat ein Hauptprofil (dort liegt alles wie bisher) und kann bis zu sieben weitere anlegen. Jedes hat eigene Watchlist, eigenen Verlauf, eigene Statistik, eigene Vorschläge, eigene Watchparty-Räume, eigenes Aussehen und eine eigene Freundesliste. Anbieter, Ton, Upscaling und Mikrofon gelten für alle. Oben rechts im Kreis oder links unter „Freunde“; beim Wechseln startet ELFIX kurz neu.
+- **Profile auf allen PCs.** Mit Geräteschlüssel erscheinen sie verschlüsselt auch auf deinen anderen Rechnern, samt Inhalt. Auf Handy und Fernseher läuft ein Profil, wenn man dort dessen Schlüssel einträgt (Einstellungen → Geräte & TV).
+- **„Wer schaut?“ beim Start.** Abschaltbar, nur auf diesem PC. Jedes Profil kann eine PIN haben. Vor der Auswahl öffnet sich nichts, auch nicht per Stimme.
+- **Kinderprofil und Zeitlimit.** Ein Kinderprofil öffnet nur Titel bis zur gewählten FSK; YouTube und Titel ohne verlässliche Angabe bleiben zu. AniWorld und s.to schreiben „FSK 0“ oft auch dann, wenn sie nichts wissen – das zählt deshalb nur bei Kinder- und Familientiteln. Dazu höchstens so viele Minuten am Tag oder nur bis zu einer Uhrzeit. PIN und Grenzen sind Familienschutz, keine Verschlüsselung.
+- **Gastprofil.** Startet leer und ist nach dem Beenden weg.
+- **Profile teilen sich, was sie wollen.** Eigenes Bild (Datei oder Titelbild), Titel samt Fortschritt an ein anderes Profil geben, „Ihr schaut zusammen?“ zählt die Folge bei mehreren. Untertitel, Sprache, Filler und Spoilerschutz merkt sich jedes Profil selbst.
+- **Freunde.** Freundescode, Link oder QR-Code tauschen, Anfrage annehmen und sehen, wer da ist. Mit Spitznamen, Favoriten und Hinweis, wenn jemand online kommt. Entfernen und Blockieren gehen auch. Standardmäßig aus: vorher erfährt das Relay nichts. Braucht das aktualisierte Relay.
+- **Mitschauen fragen.** Schaut ein Freund etwas, fragst du mit einem Klick; nimmt er an, entsteht der Raum von selbst und ihr schaut im Gleichtakt. Einladen geht genauso ohne vorher angelegten Raum.
+- **Du bestimmst, was Freunde sehen.** „Nicht stören“ und „Unsichtbar“, für jeden Freund einzeln, ob er sieht, was du schaust, und einzelne Titel verstecken.
+- **Nachrichten, Empfehlungen, Reaktionen.** Ende-zu-Ende verschlüsselt; das Relay behält sie höchstens 30 Tage. Eine Empfehlung kommt mit einem Klick auf die Watchlist. Reaktionen auf eine Folge bleiben verdeckt, bis du sie gesehen hast.
+- **Vergleichen.** Wer ist wie weit, Wochen-Rangliste, gemeinsame Genres, „Das passt zu euch beiden“ und 28 Erfolge. Eigener Schalter, ebenfalls verschlüsselt.
+- **Hey ELFIX** versteht „wechsle zu Mia“, „lad Ben ein“, „frag Ben, ob ich mitschauen kann“ und „wer ist online?“.
+- **Behoben: Der Hochrechner ließ Gigabytes liegen.** Wer ELFIX während einer hochgerechneten Folge beendete, behielt deren Zwischendateien für immer. Sie werden jetzt nach dem Start weggeräumt.
+- **Das Relay verliert bei einem Absturz nichts mehr.** Seine Ablage wird erst vollständig daneben geschrieben und dann getauscht, dazu kommt eine tägliche Sicherung. Vorher konnte eine halb geschriebene Datei alle Räume und Gerätestände kosten.
+- **Sicherheit:** tar (nur beim Bauen verwendet) auf eine reparierte Fassung angehoben.
+
 ## 2.1.30 — 23. Dezember 2026
 
 - **YouTube-Kanäle per Sprache.** „Öffne den Kanal“ nimmt den Kanal des laufenden Videos oder der Suche, „öffne den Kanal Domtendo“ geht von überall, „zeig mir die Shorts von …“ springt in den Reiter und „spiel das neueste Video von …“ startet es. Klingt ein Name nur ungefähr („Tom Tendo“), gewinnt der Kanal, der so klingt und bekannt ist, nicht der wortgleiche mit acht Abonnenten.

@@ -162,6 +162,26 @@ function hochrechnerZugang(schluessel) {
   return zugang ? zugang.toString("hex") : "";
 }
 
+/**
+ * Ein eigenstaendiger Schluessel, der aus einem anderen folgt. Aus ihm laesst
+ * sich nicht zurueckrechnen; wer den ersten hat, hat auch ihn.
+ */
+function abgeleiteterSchluessel(schluessel, zweck) {
+  const roh = teilschluessel(schluessel, `schluessel:${zweck}`, SCHLUESSEL_BYTES);
+  return roh ? kodieren(roh) : "";
+}
+
+/**
+ * Womit sich ein Profil beim Freunde-System des Relays ausweist. Auf allen
+ * Geraeten eines Profils derselbe - daran haengt, dass die Freundesliste ueberall
+ * gilt. Bewusst nicht an die Relay-Adresse gebunden: dasselbe Relay ist zu Hause
+ * und unterwegs unter verschiedenen Namen erreichbar.
+ */
+function freundeNachweis(schluessel) {
+  const roh = teilschluessel(schluessel, "freunde", 32);
+  return roh ? roh.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "") : "";
+}
+
 // --- Verschluesseln ---------------------------------------------------------
 
 function verschluesseln(abgeleitet, wert) {
@@ -279,6 +299,9 @@ module.exports = {
   eintragId,
   watchpartyKonto,
   hochrechnerZugang,
+  abgeleiteterSchluessel,
+  teilschluessel,
+  freundeNachweis,
   verschluesseln,
   entschluesseln,
   stand,

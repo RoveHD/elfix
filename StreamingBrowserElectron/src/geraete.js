@@ -870,7 +870,10 @@ class Geraeteabgleich {
     };
 
     for (const eintrag of aufgaben.slice(0, SCHUB * 4)) {
-      const at = this.jetzt();
+      // Ein vereinter Zustand ist juenger als alles, woraus er entstand - auch
+      // wenn die Uhr des anderen Geraets vorgeht.
+      const at = eintrag.art === "watchparty"
+        ? Math.max(this.jetzt(), (this.spiegel.get(eintrag.id)?.at || 0) + 1) : this.jetzt();
       const blob = eintrag.stand ? schluesselModul.verschluesseln(this.abgeleitet, eintrag.stand) : "";
       if (eintrag.stand && !blob) continue;
       const nachricht = eintrag.stand
@@ -1056,7 +1059,14 @@ class Geraeteabgleich {
       // Der aeltere Stand ueberschreibt nie den neueren - dieselbe Regel wie in
       // der Watchparty. Gleichstand ist der eigene, eben gemeldete Eintrag, der
       // vom Relay zurueckkommt: da gibt es nichts zu tun.
-      if (bekannt && bekannt.at >= at) continue;
+      //
+      // Eine Ausnahme: zwei Geraete aendern ihren Zustand in derselben
+      // Millisekunde. Dann nimmt das Relay nur den ersten an, und wer den
+      // zweiten schickte, hoerte vom ersten nie. Er vereint ihn hier nach.
+      if (bekannt && bekannt.at === at && bekannt.art === "watchparty" && roh.blob) {
+        const gleichzeitig = schluesselModul.entschluesseln(this.abgeleitet, roh.blob);
+        if (!gleichzeitig?.watchparty || schluesselModul.standHash(gleichzeitig.watchparty) === bekannt.hash) continue;
+      } else if (bekannt && bekannt.at >= at) continue;
       // Ab hier aendert dieser Eintrag den Spiegel - gleich ob als Stand, als
       // Sitzung oder als Grabstein. Damit ist jede Liste, die vorher
       // hereingereicht wurde, veraltet.

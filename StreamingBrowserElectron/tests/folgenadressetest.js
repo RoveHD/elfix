@@ -81,7 +81,7 @@ check("Zusammenfuehren: alter und neuer Filmeintrag ja, Serie nein",
 const quelle = (datei) => fs.readFileSync(path.join(__dirname, "..", datei), "utf8");
 const main = quelle("src/main.js");
 check("main.js: Navigation stellt alte Filmadressen um",
-  /async function navigateProvider\([^)]*\) \{[\s\S]{0,700}?folgenadresse\.filmUmzug\(url\)/.test(main));
+  /async function navigateProvider\([^)]*\) \{[\s\S]{0,1200}?folgenadresse\.filmUmzug\(url\)/.test(main));
 check("main.js: Laden stellt gespeicherte Filmadressen um und speichert",
   /raw = gelesen\.map\(filmEintragUmziehen\)/.test(main) && /if \(youtubeGeradegezogen \|\| filmeUmgezogen(?: \|\| titelGeradegezogen)?\) saveFavorites\(\)/.test(main));
 check("main.js: keine eigene s.to-Wirteliste mehr",

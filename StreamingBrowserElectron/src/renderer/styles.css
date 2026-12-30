@@ -9933,6 +9933,244 @@ button:focus-visible,
   align-self: flex-start;
 }
 
+/* --- Profile und Freunde (profil-ui.js) ---------------------------------------- */
+#homeProfile {
+  border-radius: 50%;
+  background: var(--profil-farbe, color-mix(in srgb, var(--text), transparent 90%));
+  color: white;
+}
+.profil-fenster {
+  width: min(480px, 100vw);
+  height: 100vh;
+  max-width: none;
+  max-height: none;
+  margin: 0 0 0 auto;
+  padding: 0;
+  border: 0;
+  border-left: 1px solid color-mix(in srgb, var(--text), transparent 88%);
+  border-radius: 22px 0 0 22px;
+  background: var(--bg-surface);
+  color: var(--text);
+  overflow: hidden;
+}
+.profil-fenster[open] { display: flex; flex-direction: column; }
+.profil-fenster [hidden] { display: none; }
+.profil-fenster.ist-beschaeftigt { cursor: progress; }
+.profil-fenster.ist-beschaeftigt button { opacity: 0.7; }
+.profil-kopf {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 20px 20px 14px 24px;
+}
+.profil-kopf h2 { margin: 0; font-size: 22px; }
+.profil-zu {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--text), transparent 92%);
+  color: var(--text);
+}
+.profil-zu:hover { background: color-mix(in srgb, var(--text), transparent 84%); }
+.profil-rumpf {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 24px 28px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  align-content: start;
+}
+.profil-teil { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; }
+.profil-teil h3 { margin: 6px 0 0; font-size: 17px; }
+.profil-teil h4 { margin: 4px 0 0; font-size: 14px; color: var(--text-secondary); }
+.profil-hinweis { margin: 0; font-size: 13px; line-height: 1.45; color: var(--text-secondary); }
+.profil-hinweis.ist-fehler { color: var(--error); }
+.profil-meldung {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin: 0;
+  padding: 11px 14px;
+  border-radius: 12px;
+  font-size: 14px;
+  background: color-mix(in srgb, var(--success), var(--bg-card) 78%);
+}
+.profil-meldung.ist-fehler { background: color-mix(in srgb, var(--error), var(--bg-card) 74%); }
+.profil-bild {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--profil-farbe, color-mix(in srgb, var(--text), transparent 88%));
+  color: white;
+  font-size: 15px;
+  font-weight: 800;
+}
+.profil-bild.ist-gross { width: 64px; height: 64px; font-size: 23px; }
+.profil-neu .profil-bild { color: var(--text); }
+.profil-reihe { display: grid; grid-template-columns: repeat(auto-fill, minmax(98px, 1fr)); gap: 10px; }
+.profil-karte { position: relative; min-width: 0; }
+.profil-wahl {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 6px;
+  width: 100%;
+  height: 100%;
+  padding: 14px 8px 12px;
+  border-radius: 16px;
+  background: var(--bg-card);
+  color: var(--text);
+}
+.profil-wahl:hover { background: color-mix(in srgb, var(--bg-card), var(--text) 8%); }
+.profil-karte.ist-aktiv .profil-wahl { box-shadow: inset 0 0 0 2px var(--accent); }
+.profil-wahl strong { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.profil-wahl small { font-size: 12px; color: var(--text-secondary); }
+.profil-stift {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-secondary);
+}
+.profil-stift:hover, .profil-stift:focus-visible { background: color-mix(in srgb, var(--text), transparent 86%); color: var(--text); }
+.profil-formular { display: grid; gap: 12px; padding: 14px; border-radius: 16px; background: var(--bg-card); }
+.profil-felder, .profil-hinzufuegen { display: flex; gap: 8px; }
+.profil-fenster input[type="text"] {
+  flex: 1;
+  min-width: 0;
+  min-height: 42px;
+  padding: 0 14px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--input-radius);
+  background: var(--bg-input);
+  color: var(--text);
+}
+.profil-fenster input.profil-zeichen[type="text"] { flex: 0 0 88px; }
+.profil-farben { display: flex; flex-wrap: wrap; gap: 8px; }
+.profil-farben button { width: 32px; height: 32px; padding: 0; border-radius: 50%; background: var(--profil-farbe); }
+.profil-farben button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--bg-card), 0 0 0 4px var(--text); }
+.profil-knoepfe { display: flex; flex-wrap: wrap; gap: 8px; }
+.profil-fenster .soft-action { background: color-mix(in srgb, var(--text), transparent 88%); color: var(--text); }
+.profil-fenster .soft-action.profil-gefahr { background: color-mix(in srgb, var(--error), transparent 72%); }
+.profil-fenster .toggle-row { margin-top: 0; padding: 12px 14px; }
+.profil-fenster .toggle-row input:not(:checked) { border: 2px solid var(--text-secondary); }
+.profil-fenster .toggle-row small { font-size: 12.5px; line-height: 1.4; }
+.profil-code { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 14px; border-radius: 16px; background: var(--bg-card); }
+.profil-code > span { flex: 1 1 150px; display: grid; gap: 2px; }
+.profil-code small { font-size: 12px; color: var(--text-secondary); }
+.profil-code strong { font-size: 22px; letter-spacing: 0.08em; user-select: text; }
+.profil-mensch { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding: 12px 14px; border-radius: 16px; background: var(--bg-card); }
+.profil-mensch-text { flex: 1 1 170px; display: grid; gap: 2px; min-width: 0; }
+.profil-mensch-text strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profil-mensch-text small { font-size: 12.5px; color: var(--text-secondary); overflow-wrap: anywhere; }
+.profil-mensch-knoepfe, .profil-einladen { display: flex; flex-wrap: wrap; gap: 6px; }
+.profil-mensch-knoepfe button { min-height: 34px; padding: 0 12px; font-size: 13px; box-shadow: none; }
+.profil-mensch.ist-da .profil-bild { box-shadow: 0 0 0 2px var(--bg-card), 0 0 0 4px var(--success); }
+.teil-einladungen .profil-mensch { box-shadow: inset 0 0 0 1px var(--accent); }
+.profil-leise { justify-self: start; padding: 4px 0; background: transparent; color: var(--text-secondary); font-size: 13px; text-decoration: underline; }
+.profil-bild img, #homeProfile img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block; }
+#homeProfile { padding: 0; overflow: hidden; }
+.profil-seite { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
+.profil-reiter { display: flex; gap: 6px; padding: 0 24px 14px; }
+.profil-reiter button, .profil-status button {
+  flex: 1;
+  min-height: 38px;
+  padding: 0 10px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--text), transparent 93%);
+  color: var(--text-secondary);
+  font-size: 14px;
+  font-weight: 650;
+}
+.profil-reiter button:hover, .profil-status button:hover { color: var(--text); }
+.profil-reiter button[aria-current="true"], .profil-status button[aria-pressed="true"] { background: var(--accent); color: white; }
+.profil-status { display: flex; gap: 6px; }
+.profil-zeile { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; min-width: 0; font-size: 14px; }
+.profil-zeile > :first-child { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
+.profil-zeile small { color: var(--text-secondary); font-size: 12.5px; }
+.profil-zeile button { min-height: 34px; padding: 0 12px; font-size: 13px; box-shadow: none; }
+.profil-karte-breit { padding: 12px 14px; border-radius: 16px; background: var(--bg-card); }
+.profil-schutz { display: grid; gap: 10px; padding-top: 12px; border-top: 1px solid var(--border-color); }
+.profil-fenster select, .profil-fenster textarea, .profil-kasten textarea, .profil-kasten input {
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--input-radius);
+  background: var(--bg-input);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+}
+.profil-fenster option { background: var(--bg-card); color: var(--text); }
+.profil-foto { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.profil-foto button { min-height: 34px; padding: 0 12px; font-size: 13px; }
+.profil-wand { display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 6px; width: 100%; max-height: 260px; overflow-y: auto; }
+.profil-wand button { min-height: 0; padding: 0; border-radius: 10px; overflow: hidden; background: color-mix(in srgb, var(--text), transparent 90%); color: var(--text); aspect-ratio: 2 / 3; }
+.profil-wand img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.profil-wand.ist-gross { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); max-height: none; }
+.profil-wand.ist-gross button { display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+.profil-wand.ist-gross span { padding: 5px 7px 7px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profil-dabei { display: flex; flex-wrap: wrap; gap: 8px; }
+.profil-dabei-knopf { display: flex; align-items: center; gap: 9px; min-height: 48px; padding: 4px 16px 4px 5px; border-radius: 26px; background: color-mix(in srgb, var(--text), transparent 90%); color: var(--text); font-size: 14px; }
+.profil-dabei-knopf .profil-bild { width: 38px; height: 38px; }
+.profil-dabei-knopf[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--accent); }
+.profil-qr { flex-basis: 100%; display: grid; justify-items: center; gap: 10px; }
+.profil-qr:empty { display: none; }
+.profil-qr img { width: 190px; height: 190px; border-radius: 12px; background: white; }
+.profil-qr code { font-size: 12px; overflow-wrap: anywhere; user-select: text; color: var(--text-secondary); }
+.profil-zahl { min-width: 22px; padding: 2px 7px; border-radius: 11px; background: var(--accent); color: white; font-size: 12px; text-align: center; }
+.profil-verlauf { display: flex; flex-direction: column; gap: 8px; max-height: 44vh; overflow-y: auto; padding: 12px; border-radius: 16px; background: var(--bg-card); }
+.profil-nachricht { align-self: flex-start; max-width: 86%; padding: 9px 13px; border-radius: 16px 16px 16px 5px; background: color-mix(in srgb, var(--text), transparent 90%); font-size: 14px; }
+.profil-nachricht.ist-eigen { align-self: flex-end; border-radius: 16px 16px 5px 16px; background: color-mix(in srgb, var(--accent), transparent 68%); }
+.profil-nachricht p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.profil-nachricht small { color: var(--text-secondary); }
+.profil-nachricht time { display: block; margin-top: 3px; font-size: 11px; color: var(--text-secondary); }
+.profil-verdeckt { color: var(--text-secondary); }
+.profil-empfehlung { display: flex; gap: 12px; }
+.profil-empfehlung img { width: 62px; height: 92px; border-radius: 9px; object-fit: cover; }
+.profil-empfehlung > div { display: grid; gap: 4px; align-content: start; min-width: 0; }
+.profil-empfehlung button { min-height: 32px; padding: 0 11px; font-size: 13px; box-shadow: none; }
+.profil-schreiben { display: flex; gap: 8px; }
+.profil-schreiben textarea { flex: 1; min-width: 0; resize: none; field-sizing: content; max-height: 140px; }
+.profil-reagieren { display: grid; font-size: 14px; }
+.profil-reagieren summary { cursor: pointer; color: var(--text-secondary); }
+.profil-reagieren select, .profil-reagieren input { width: 100%; margin-top: 8px; }
+.profil-zeichenwahl { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.profil-zeichenwahl button { width: 42px; height: 42px; padding: 0; border-radius: 12px; background: color-mix(in srgb, var(--text), transparent 91%); font-size: 20px; }
+.profil-tafel { display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px 14px; padding: 14px; border-radius: 16px; background: var(--bg-card); text-align: center; font-size: 14px; }
+.profil-tafel small { color: var(--text-secondary); font-size: 12.5px; align-self: center; }
+.profil-platz { min-width: 26px; text-align: center; font-size: 17px; }
+.profil-mensch.ist-ich { box-shadow: inset 0 0 0 1px var(--accent); }
+.profil-erfolge { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 8px; }
+.profil-erfolg { display: grid; justify-items: center; align-content: start; gap: 5px; padding: 13px 9px; border-radius: 16px; background: var(--bg-card); text-align: center; font-size: 13px; }
+.profil-erfolg > span { font-size: 26px; filter: grayscale(1); opacity: 0.45; }
+.profil-erfolg.ist-da > span { filter: none; opacity: 1; }
+.profil-erfolg small { color: var(--text-secondary); font-size: 11.5px; }
+.profil-erfolg progress { width: 100%; height: 5px; accent-color: var(--accent); }
+.profil-kasten { width: min(400px, calc(100vw - 40px)); padding: 22px; border: 1px solid var(--border-color); border-radius: 20px; background: var(--bg-surface); color: var(--text); }
+.profil-kasten form { display: grid; gap: 14px; }
+.profil-kasten h3 { margin: 0; font-size: 18px; overflow-wrap: anywhere; }
+.profil-kasten .profil-pin { font-size: 24px; letter-spacing: 0.4em; text-align: center; }
+.profil-kasten .soft-action { background: color-mix(in srgb, var(--text), transparent 88%); color: var(--text); }
+.profil-kasten::backdrop { background: rgba(0, 0, 0, 0.62); }
+.profil-tor { width: 100vw; height: 100vh; max-width: none; max-height: none; margin: 0; padding: 32px; border: 0; background: var(--bg-app); color: var(--text); }
+.profil-tor[open] { display: grid; align-content: center; justify-items: center; gap: 38px; }
+.profil-tor h1 { margin: 0; font-size: 40px; }
+.profil-tor-reihe { display: flex; flex-wrap: wrap; justify-content: center; gap: 22px; max-width: 980px; }
+.profil-tor-reihe button { display: grid; justify-items: center; gap: 13px; width: 156px; padding: 14px; border-radius: 22px; background: transparent; color: var(--text); font-size: 17px; }
+.profil-tor-reihe strong { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profil-tor-reihe button:hover, .profil-tor-reihe button:focus-visible { background: color-mix(in srgb, var(--text), transparent 91%); }
+.profil-bild.ist-riesig { width: 116px; height: 116px; font-size: 42px; }
+
 /* --- Hey-ELFIX-Chat unten rechts (elfix-chat.js) ------------------------------ */
 .elfix-chat[hidden],
 .elfix-chat [hidden] { display: none; }

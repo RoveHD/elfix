@@ -28,7 +28,7 @@ function buehne() {
     }
     setBackgroundColor() {}
   }
-  const c = vm.createContext({
+  const c = vm.createContext({ kindProfil: () => null,
     console: { log() {} }, URL, providerModel, umzug, folgenadresse: require("../shared/folgenadresse"),
     stripWww: fortschritt.stripWww, isAllowedResultHost: fortschritt.isAllowedResultHost,
     normalizeFavoriteUrl: fortschritt.normalizeFavoriteUrl,

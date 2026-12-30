@@ -25,6 +25,8 @@ const context = vm.createContext({
   setTimeout(fn) { save = fn; return { unref() {} }; },
   warteschlangeAnlegen: () => ({ laden() {} }),
   geraete: { zustandLesen: () => ({}), zustandSetzen() {}, anzahl: () => 0 },
+  freunde: { zustandLesen: () => [], zustandSetzen() {}, anzahl: () => 0 },
+  ...require("../../sync-server/zustandsdatei"),
   youtubeParty: {}, console: { log() {}, error: (...args) => { throw Error(args.join(" ")); } },
   text: (s, length) => typeof s === "string" ? s.slice(0, length) : "",
   STAND_FRISCH_MS: 12000, istVerbunden: () => true

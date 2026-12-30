@@ -1569,6 +1569,9 @@ function erstellen(umgebung) {
       const seite = await tastePage(seriesPageUrl(url), provider);
       return Array.isArray(seite?.related) ? seite.related : [];
     },
+    // Die Detailseite zu einer Adresse, auch der einer Folge - fuers
+    // Kinderprofil, das die Altersfreigabe braucht.
+    titelseite: (url, provider) => tastePage(seriesPageUrl(url), provider),
     // Wurde ein Vorschlag geoeffnet, faengt seine Muedigkeit von vorn an.
     vergissMuedigkeit: vergissEmpfehlungsMuedigkeit,
     // Was AniList/TMDB ueber einen einzelnen Titel sagen - fuer den

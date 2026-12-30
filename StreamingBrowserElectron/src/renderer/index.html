@@ -69,6 +69,7 @@
           <button class="home-side-link" type="button" data-home-action="library" title="Mediathek"><span class="side-icon">▣</span><span class="side-label">Mediathek</span></button>
           <button class="home-side-link" type="button" data-home-action="continue" title="Weiterschauen"><span class="side-icon">◷</span><span class="side-label">Weiterschauen</span></button>
           <button class="home-side-link" type="button" data-home-action="watchparty" title="Watchparty"><span class="side-icon">⇄</span><span class="side-label">Watchparty</span></button>
+          <button class="home-side-link" type="button" data-home-action="profile" title="Profile &amp; Freunde"><span class="side-icon">☺</span><span class="side-label">Freunde</span><span class="side-badge is-hidden" id="freundeBadge"></span></button>
         </div>
         <div class="home-sidebar-section">
           <p>Anbieter</p>
@@ -94,7 +95,7 @@
                 <input id="homeQuickSearch" type="text" placeholder="Titel, Genre, Studio...">
                 <kbd>/</kbd>
               </div>
-              <button class="home-profile" type="button" data-home-action="settings" title="Einstellungen">EL</button>
+              <button class="home-profile" id="homeProfile" type="button" data-home-action="profile" title="Profile &amp; Freunde">EL</button>
             </div>
 
             <div class="empty-state is-hidden" id="noProvidersState">
@@ -627,7 +628,7 @@
                   <button type="button" class="soft-action" id="geraeteKeyCopy">Kopieren</button>
                   <button type="button" class="soft-action" id="geraeteDisconnect">Dieses Gerät trennen</button>
                 </div>
-                <small>Auf dem ersten Gerät erzeugen, auf allen anderen eintragen. Gehört nicht in einen Chat.</small>
+                <small id="geraeteKeyHinweis">Auf dem ersten Gerät erzeugen, auf allen anderen eintragen. Gehört nicht in einen Chat.</small>
               </div>
               <label class="setting-row setting-feld"><span><strong>Name dieses Geräts</strong><small>Erscheint auch in der Watchparty.</small></span><input id="geraeteName" maxlength="48" placeholder="Windows-PC" autocomplete="off"></label>
               <div class="setting-block">
@@ -1797,6 +1798,8 @@
        nicht zweimal offen sein. -->
   <div class="such-vorschlag is-hidden" id="suchVorschlag" role="listbox" aria-label="Vorschläge"></div>
 
+  <!-- Profile und Freunde (profil-ui.js). -->
+  <dialog class="profil-fenster" id="profilFenster" aria-label="Profile und Freunde"></dialog>
   <!-- Der Chat mit Hey ELFIX, unten rechts (elfix-chat.js). -->
   <div class="elfix-chat" id="elfixChat" hidden></div>
 
@@ -1813,6 +1816,7 @@
 <script src="./raumqueue.js"></script>
 <script src="./upscaling-vergleich.js"></script>
 <script src="./elfix-chat.js"></script>
+<script src="./profil-ui.js"></script>
 <script src="./renderer.js"></script>
 </body>
 </html>

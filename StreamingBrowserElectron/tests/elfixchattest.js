@@ -23,13 +23,16 @@ function umgebung() {
   const c = vm.createContext({
     console: { log() {} }, String, Boolean, Promise, settings: { assistent: { sprachausgabe: true } },
     ipcMain: { handle: (_name, f) => { tun = f; } },
+    profilFrei: true, profilSprache: { verstehen: () => null }, profilAblage: { alle: () => [], aktives: () => null }, freundeApp: { liste: () => [] },
     sprachassistentHolen: () => ({ verarbeiten: async (e) => { saetze.push(e.text); c.assistentAntworten("Erledigt.", { art: "ok" }); c.nachfragen(); if (e.text === "kaputt") throw new Error("x"); return { getan: "ok" }; } }),
     sprachsucheAnOberflaeche: (e) => gezeigt.push(e.text), spielerHinweis() {}, assistentDuckSetzen() {}, piperGewaehlt: () => false,
     natuerlicheStimmeAktiv: () => false, sprachsucheSprache: () => "de", assistentSprichtGerade: false,
     sprachsuche: { fenster: { isDestroyed: () => false }, sprechen: (t) => gesprochen.push(t) },
     sprachsucheHolen: () => ({ starten: async () => { mikrofon += 1; } })
   });
-  vm.runInContext(`${main.slice(antworten, main.indexOf("\n}\n", antworten) + 2)}\nvar nachfragen = ${nachfragen[1]};\n${main.slice(beginn, main.indexOf("\n});", beginn) + 4)}`, c);
+  const verteiler = main.indexOf("async function satzVerarbeiten");
+  assert.ok(verteiler > 0);
+  vm.runInContext(`${main.slice(verteiler, main.indexOf("\n}\n", verteiler) + 2)}\n${main.slice(antworten, main.indexOf("\n}\n", antworten) + 2)}\nvar nachfragen = ${nachfragen[1]};\n${main.slice(beginn, main.indexOf("\n});", beginn) + 4)}`, c);
   return { sagen: (satz, chat) => tun({}, satz, chat), gesprochen, gezeigt, saetze, mikrofon: () => mikrofon };
 }
 

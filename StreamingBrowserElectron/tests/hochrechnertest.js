@@ -455,7 +455,22 @@ const neuAnsetzen = (async () => {
   fs.rmSync(ordner, { recursive: true, force: true });
 })();
 
-neuAnsetzen.then(() => {
+// Reste frueherer Laeufe: 37 GB in 42 Ordnern (30.12.2026).
+const reste = neuAnsetzen.then(async () => {
+  const { sitzungsresteAufraeumen } = require("../src/hochrechner-dienst");
+  const ordner = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "elfix-reste-"));
+  for (const name of ["0123456789abcdef", "fedcba9876543210", "modelle"]) {
+    fs.mkdirSync(path.join(ordner, name));
+    fs.writeFileSync(path.join(ordner, name, "stueck.ts"), "12345");
+  }
+  const ergebnis = await sitzungsresteAufraeumen(ordner, (id) => id.startsWith("fed"));
+  pruefe("Alte Sitzungsordner gehen weg, die laufende und Fremdes bleiben",
+    ergebnis.anzahl === 1 && ergebnis.bytes === 5 && fs.readdirSync(ordner).sort().join() === "fedcba9876543210,modelle", JSON.stringify(ergebnis));
+  pruefe("Ohne Ordner ist nichts zu tun", (await sitzungsresteAufraeumen(path.join(ordner, "fehlt"))).anzahl === 0);
+  fs.rmSync(ordner, { recursive: true, force: true });
+});
+
+reste.then(() => {
 const fehler = pruefungen.filter((ok) => !ok).length;
 console.log(`\n${pruefungen.length - fehler}/${pruefungen.length} bestanden`);
 process.exit(fehler ? 1 : 0);

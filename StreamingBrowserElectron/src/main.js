@@ -56,7 +56,7 @@ const startfreigabe = require("./startfreigabe");
 const { Geraeteabgleich, SITZUNG_PRAEFIX } = require("./geraete");
 const geraeteSchluessel = require("./geraete-schluessel");
 const geraeteStand = require("./geraete-stand");
-const { Hochrechner, animejanaiVorhanden, realesrganVorhanden } = require("./hochrechner-dienst");
+const { Hochrechner, sitzungsresteAufraeumen, animejanaiVorhanden, realesrganVorhanden } = require("./hochrechner-dienst");
 const hochrechnerRegeln = require("./hochrechner");
 // Die beste Bildstufe beim Hoster. Eigenes Modul, damit die Auswahl gegen
 // nachgebaute Stufenlisten pruefbar bleibt statt nur als Zeichenkette zu reisen.
@@ -146,6 +146,13 @@ const trefferbild = require("./trefferbild");
 const protokoll = require("./protokoll");
 const schnellsuche = require("./schnellsuche");
 const ablage = require("./ablage");
+const profile = require("./profile");
+const profilSchutz = require("./profil-schutz");
+const { Freunde } = require("./freunde");
+const { FreundeApp } = require("./freunde-app");
+const freundePost = require("./freunde-post");
+const profilSprache = require("./profil-sprache");
+const freundeKarte = require("./freunde-karte");
 const {
   absoluteHttpUrl,
   appendMediaActivity,
@@ -278,6 +285,11 @@ process.on("uncaughtExceptionMonitor", (fehler, herkunft) => {
   appProtokoll.schreiben("error", `Unbehandelter Fehler (${herkunft}):`, fehler);
   appProtokoll.sofort();
 });
+// Mehrere Profile (src/profile.js). Das Hauptprofil liegt da, wo immer alles lag;
+// jedes weitere hat einen eigenen Ordner. Welches laeuft, steht mit dem Start
+// fest - gewechselt wird durch einen Neustart.
+const profilAblage = new profile.Profilablage(DATA_DIR);
+const PROFIL_DIR = profilAblage.ordner();
 const PROVIDER_FILE = path.join(DATA_DIR, "providers.json");
 const SETTINGS_FILE = path.join(DATA_DIR, "settings.json");
 // Die alte Datei aus der Zeit des Eigenbau-Parsers. Sie wird beim Start
@@ -292,9 +304,11 @@ const FILTER_LIST_DIR = path.join(DATA_DIR, "filterlisten");
 // Die AdGuard-Nummer der Tracking-Liste. Ueber sie entscheidet der Schalter
 // "Tracking-Schutz", ohne dass die Engine dafuer neu gebaut werden muss.
 const TRACKING_LISTEN_ID = 3;
-const FAVORITES_FILE = path.join(DATA_DIR, "favorites.json");
-const SESSION_FILE = path.join(DATA_DIR, "sitzungen.json");
-const TASTE_FILE = path.join(DATA_DIR, "taste-cache.json");
+// Der Teil der Einstellungen, der einem weiteren Profil gehoert.
+const PROFIL_EINSTELLUNGEN_FILE = path.join(PROFIL_DIR, "einstellungen.json");
+const FAVORITES_FILE = path.join(PROFIL_DIR, "favorites.json");
+const SESSION_FILE = path.join(PROFIL_DIR, "sitzungen.json");
+const TASTE_FILE = path.join(PROFIL_DIR, "taste-cache.json");
 // Externe Metadaten liegen in einer eigenen Datei, nicht im Geschmacks-Cache.
 // Sie haben eine ganz andere Lebensdauer: Anbieterseiten veralten in Tagen,
 // eine TMDB-Sammlung in Jahren. Und beim Verwerfen des einen soll das andere
@@ -303,17 +317,17 @@ const TASTE_FILE = path.join(DATA_DIR, "taste-cache.json");
 const METADATEN_FILE = path.join(DATA_DIR, "metadaten-cache.json");
 const SKIPSEGMENTE_FILE = path.join(DATA_DIR, "skipsegmente-cache.json");
 const ANIME_FILLER_FILE = path.join(DATA_DIR, "anime-filler-cache.json");
-const PROGNOSE_FILE = path.join(DATA_DIR, "prognose-cache.json");
-const WATCHPARTY_FILE = path.join(DATA_DIR, "watchparty.json");
+const PROGNOSE_FILE = path.join(PROFIL_DIR, "prognose-cache.json");
+const WATCHPARTY_FILE = path.join(PROFIL_DIR, "watchparty.json");
 // Der Spiegel des Geraeteabgleichs: was zuletzt hinausging oder hereinkam.
 // Ohne ihn faengt jeder Start von vorn an und meldet den ganzen Bestand noch
 // einmal - richtig waere das Ergebnis trotzdem, aber es waere viel Laerm.
-const GERAETE_FILE = path.join(DATA_DIR, "geraete.json");
+const GERAETE_FILE = path.join(PROFIL_DIR, "geraete.json");
 const HOCHRECHNER_DIR = path.join(DATA_DIR, "hochrechner");
 // Welche Synchronfassung eine Serie hat - Deutsch, Untertitel, Englisch.
 // Ebenfalls eigene Datei und aus demselben Grund: sie gilt der Serie und nicht
 // dem Eintrag, unter dem sie gerade in der Watchlist steht.
-const FASSUNGEN_FILE = path.join(DATA_DIR, "fassungen.json");
+const FASSUNGEN_FILE = path.join(PROFIL_DIR, "fassungen.json");
 // Wie weit die Fernbedienung springt. Vorwaerts groesser als rueckwaerts: nach
 // vorn spult man ueber etwas hinweg, zurueck holt man etwas nach, das man eben
 // verpasst hat.
@@ -552,7 +566,7 @@ let hintergrundRaeumt = null;
 if (app.isPackaged && !app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on("second-instance", () => fensterAusDemHintergrund());
+  app.on("second-instance", (_event, argumente) => { fensterAusDemHintergrund(); elfixLink(argumente); });
 }
 
 function hintergrundErwuenscht() {
@@ -663,6 +677,8 @@ app.whenReady().then(async () => {
   adblock = new AdblockEngine();
   ensureDataDir();
   ablage.zwischenAufraeumen(DATA_DIR);
+  if (!profilAblage.istHaupt()) ablage.zwischenAufraeumen(PROFIL_DIR);
+  profilAblage.aufraeumen();
   // Die gelernten Intromarken sind entfallen (Dezember 2026). Ihre Datei
   // raeumt der Start weg; die Knoepfe kommen nur noch aus AniSkip und Co.
   try { fs.rmSync(path.join(DATA_DIR, "marken.json"), { force: true }); } catch (_) {}
@@ -681,6 +697,11 @@ app.whenReady().then(async () => {
   if (youtubeGeradegezogen || filmeUmgezogen || titelGeradegezogen) saveFavorites();
   settings = loadSettings();
   saveSettings();
+  profilAblage.hauptBenennen(hauptWerte().watchparty?.deviceName);
+  eingangUebernehmen();
+  // Freundes-Links aus dem Browser (elfix://freund/CODE).
+  if (app.isPackaged) app.setAsDefaultProtocolClient("elfix");
+  elfixLink(process.argv);
   // Erst jetzt moeglich: der Nachtrag braucht beide Seiten - die Anbieterliste
   // und den Merker aus den Einstellungen.
   youtubeAnbieterNachtragen();
@@ -743,6 +764,14 @@ app.whenReady().then(async () => {
   // das Fenster nicht darauf wartet, danach in ruhigem Takt.
   setTimeout(() => pruefeNeueFolgen().catch(() => {}), 20000).unref?.();
   prognoseSpaeter(30000);
+  // Was fruehere Laeufe des Hochrechners liegen liessen (bis 2.1.30 blieb nach
+  // jedem Beenden waehrend einer Folge der ganze Sitzungsordner stehen).
+  setTimeout(() => {
+    sitzungsresteAufraeumen(path.join(HOCHRECHNER_DIR, "sitzungen"), (id) => Boolean(hochrechner?.sitzungen.has(id)))
+      .then(({ anzahl, bytes }) => {
+        if (anzahl) console.log(`[ELFIX HOCHRECHNER] ${anzahl} alte Sitzung(en) entfernt, ${Math.round(bytes / 1024 / 1024)} MB frei`);
+      }).catch(() => {});
+  }, 20000).unref?.();
   setInterval(() => pruefeNeueFolgen().catch(() => {}), NEUE_FOLGEN_INTERVALL_MS).unref?.();
 });
 
@@ -838,6 +867,7 @@ app.on("before-quit", () => {
   // Beim Beenden darf die optionale Ablage einmal blockieren: andernfalls
   // ginge alles verloren, was waehrend eines langen Mini-Player-Laufs neu in
   // die beiden Caches kam. Ein noch gestellter Timer wird dabei mit erledigt.
+  freundeApp.beenden();
   tasteCacheAblage?.sofort();
   metadatenCacheAblage?.sofort();
   cacheSchreibkanal.beendenSynchron();
@@ -1545,8 +1575,9 @@ ipcMain.handle("search:all", async (event, query, requestId) => {
       key: JSON.stringify([value, selected]), owner,
       // Das Zeitlimit gilt je Anbieter (searchAllProviders); ein langsamer
       // Anbieter verwirft so nicht mehr die Treffer der anderen.
-      execute: (signal, publish) => searchAllProviders(value, signal, selected, SUCHE_JE_ANBIETER_MS, publish),
-      onProgress: results => {
+      execute: async (signal, publish) => sucheFuerKind(await searchAllProviders(value, signal, selected, SUCHE_JE_ANBIETER_MS, publish), true),
+      onProgress: async roh => {
+        const results = await sucheFuerKind(roh, false);
         if (!event.sender.isDestroyed()) event.sender.send("search:progress", { requestId, query: value, results });
       },
       isCacheable: results => Array.isArray(results) && results.every(result => !result?.error)
@@ -1579,8 +1610,10 @@ ipcMain.handle("search:vorschlaege", async (event, frage) => {
     return await vorschlagCoordinator.request({
       key: JSON.stringify(["vorschlag", value.toLowerCase(), enabledProviders().map((provider) => provider.id)]),
       owner,
-      execute: (signal) => suchvorschlaege(value,
-        AbortSignal.any([signal, AbortSignal.timeout(VORSCHLAG_TIMEOUT_MS)])),
+      // Vorschlaege beim Tippen kennen keine Altersfreigabe: im Kinderprofil
+      // gibt es nur die geprueften Suchergebnisse.
+      execute: async (signal) => (kindProfil() ? [] : suchvorschlaege(value,
+        AbortSignal.any([signal, AbortSignal.timeout(VORSCHLAG_TIMEOUT_MS)]))),
       isCacheable: (liste) => Array.isArray(liste) && liste.length > 0
     });
   } catch (fehler) {
@@ -1603,7 +1636,7 @@ ipcMain.handle("calendar:load", async (_event, refresh = false) => ladeKalender(
 ipcMain.handle("discover:personal", async (_event, options = {}) => {
   const limit = sanitizeNumber(options?.limit, 6, 40, 24);
   const type = sanitizeChoice(options?.type, ["anime", "serie", "film"], "");
-  return lauf.persoenlich(limit, Boolean(options?.refresh), type, options?.excludeMain !== false);
+  return fuerKind(await lauf.persoenlich(limit, Boolean(options?.refresh), type, options?.excludeMain !== false));
 });
 
 // Eine Seite der Entdeckungsansicht. Der Versatz steht in der Anfrage, damit
@@ -1614,7 +1647,8 @@ ipcMain.handle("discover:personal-page", async (_event, options = {}) => {
   if (!type) return { items: [], versatz: 0, gesamt: 0, fertig: true };
   const versatz = sanitizeNumber(options?.offset, 0, 20000, 0);
   const limit = sanitizeNumber(options?.limit, 6, 60, 30);
-  return lauf.entdeckungsSeite(type, versatz, limit, Boolean(options?.refresh));
+  const seite = await lauf.entdeckungsSeite(type, versatz, limit, Boolean(options?.refresh));
+  return seite?.items ? { ...seite, items: fuerKind(seite.items) } : seite;
 });
 
 // Was AniList/TMDB ueber einen Titel der Mediathek sagen.
@@ -1743,7 +1777,7 @@ ipcMain.handle("titel:trailer-extern", async (_event, schluessel) => {
 
 ipcMain.handle("discover:recommendations", async (_event, options = {}) => {
   const proAnbieter = Math.max(2, Math.min(12, Number(options?.perProvider) || 6));
-  return lauf.neuesVonAnbietern(proAnbieter, Boolean(options?.refresh));
+  return neuheitenFuerKind(await lauf.neuesVonAnbietern(proAnbieter, Boolean(options?.refresh)));
 });
 
 ipcMain.handle("browser:navigate", async (_event, input) => {
@@ -3365,7 +3399,11 @@ ipcMain.handle("geraete:status", () => geraete.status());
 // Einen neuen Schluessel erzeugen. Er wird sofort gespeichert und der Abgleich
 // eingeschaltet: ein Schluessel, den man erst noch bestaetigen muss, ist auf
 // dem zweiten Geraet schon abgetippt und hier noch nicht in Kraft.
+// Der Schluessel des Rechners gehoert dem Hauptprofil. In einem anderen laeuft
+// der Abgleich mit dessen eigenem, der nicht von Hand gewechselt wird.
+const NUR_HAUPTPROFIL = "Den Geräteschlüssel änderst du im Hauptprofil.";
 ipcMain.handle("geraete:schluessel-erzeugen", () => {
+  if (!profilAblage.istHaupt()) return { ok: false, reason: NUR_HAUPTPROFIL, key: "", status: geraete.status() };
   const schluessel = geraeteSchluessel.erzeugen();
   settings.geraete = { enabled: true, key: schluessel };
   saveSettings();
@@ -3377,10 +3415,12 @@ ipcMain.handle("geraete:schluessel-erzeugen", () => {
 
 // Einen abgetippten Schluessel uebernehmen.
 ipcMain.handle("geraete:schluessel-setzen", (_event, wert) => {
+  if (!profilAblage.istHaupt()) return { ok: false, reason: NUR_HAUPTPROFIL, status: geraete.status() };
   const schluessel = geraeteSchluessel.normalisieren(wert);
   if (!schluessel) {
     return { ok: false, reason: "Das ist kein ELFIX-Schlüssel", status: geraete.status() };
   }
+  if (schluessel !== settings.geraete?.key) profilAblage.hauptNachgeben();
   settings.geraete = { enabled: true, key: schluessel };
   saveSettings();
   syncGeraete();
@@ -3394,6 +3434,7 @@ ipcMain.handle("geraete:schluessel-setzen", (_event, wert) => {
 // stehen, bis ihn ein halbes Jahr niemand mehr benutzt; die anderen Geraete
 // laufen also unveraendert weiter.
 ipcMain.handle("geraete:trennen", () => {
+  if (!profilAblage.istHaupt()) return geraete.status();
   settings.geraete = { enabled: false, key: "" };
   saveSettings();
   syncGeraete();
@@ -3624,7 +3665,7 @@ function leseJson(pfad, vorgabe) {
 // Augenblicke, in denen ein Bestand verlorengehen kann, ohne dass jemand es
 // wollte - und beide kommen ohne Nachfrage, weil eine Rueckfrage vor einer
 // Sicherheitskopie nur im Weg steht.
-const SICHERUNGEN_DIR = path.join(DATA_DIR, "sicherungen");
+const SICHERUNGEN_DIR = path.join(PROFIL_DIR, "sicherungen");
 
 // --- Nutzerdaten sicher lesen und schreiben (src/ablage.js) ------------------
 //
@@ -3642,7 +3683,9 @@ const ablageGesperrt = new Set();
 
 function nutzerdatenLesen(datei, teil, ersatz, form = (wert) => wert) {
   const ergebnis = ablage.ladenMitRueckfall(datei, {
-    sicherungen: teil ? SICHERUNGEN_DIR : null,
+    // Die Sicherungen neben der Datei: settings.json gehoert dem Rechner, die
+    // Watchlist dem Profil - aus dem Ordner des anderen darf nichts kommen.
+    sicherungen: teil ? path.join(path.dirname(datei), "sicherungen") : null,
     teil,
     pruefen: sicherung.pruefen,
     brauchbar: (wert) => (Array.isArray(wert) ? wert.length > 0 : Boolean(wert && typeof wert === "object"))
@@ -3823,7 +3866,14 @@ ipcMain.handle("data:backup-import", async () => {
     // nicht zur Sicherung.
     const uebernommen = sicherung.einstellungenUebernehmen(daten.settings, settings?.watchparty?.deviceId, settings?.watchparty?.deviceSecret);
     if (uebernommen) {
-      nutzerdatenSchreiben(SETTINGS_FILE, JSON.stringify(normalizeSettings(uebernommen), null, 2));
+      // In einem weiteren Profil bleiben dessen Schluessel und Name stehen:
+      // eine fremde Sicherung soll es nicht mit einem anderen verschmelzen.
+      if (!profilAblage.istHaupt()) {
+        uebernommen.geraete = settings.geraete;
+        uebernommen.watchparty.deviceName = settings.watchparty?.deviceName;
+      }
+      settings = normalizeSettings(uebernommen);
+      saveSettings();
     }
     if (Array.isArray(daten.favorites)) {
       nutzerdatenSchreiben(FAVORITES_FILE, JSON.stringify(daten.favorites, null, 2));
@@ -3902,6 +3952,12 @@ ipcMain.handle("data:backup-import", async () => {
 });
 
 ipcMain.handle("data:confirm-reset", async () => {
+  // Der Abgleich holte im naechsten Start alles wieder - oder loeschte es auf den
+  // anderen Geraeten. Wer ein Profil loswerden will, loescht das Profil.
+  if (!profilAblage.istHaupt()) {
+    sendToast("Zurücksetzen geht nur im Hauptprofil. Dieses Profil löschst du unter „Profile & Freunde“.");
+    return null;
+  }
   const result = await dialog.showMessageBox(mainWindow, {
     type: "warning",
     buttons: ["Abbrechen", "Zurücksetzen"],
@@ -3924,7 +3980,17 @@ ipcMain.handle("data:confirm-reset", async () => {
 async function navigateProvider(provider, url, optionen = {}) {
   // Ohne Fenster geht nichts auf - eine Seite, die von selbst losspielt, waere
   // nur zu hoeren.
-  if (imHintergrund) return;
+  if (imHintergrund || !profilFrei) return;
+  // Kinderprofil und Zeitlimit. Jeder Weg zu einem Titel kommt hier vorbei.
+  if (kindProfil() || profilAblage.aktives()?.limit) {
+    const grund = await oeffnenVerboten(provider, url);
+    if (grund) {
+      finishAutostart("gesperrt");
+      sendToast(grund);
+      profilStandSenden();
+      return;
+    }
+  }
   url = watchpartyAdresseFuerProvider(provider, url);
   // /filme/film-N leitet die neue Plattform ins Leere (404); derselbe Film
   // steht dort unter staffel-0/episode-N. Gilt fuer alles, was eine alte
@@ -4118,6 +4184,13 @@ function getProviderView(provider) {
 
   // Aus der Seite heraus: streng pruefen, hier kommen die Werbe-Umleitungen.
   view.webContents.on("will-navigate", (event, url) => {
+    // Von einem erlaubten Titel aus darf ein Kind nicht frei weiterklicken.
+    if (kindProfil() && taste.urlSchluessel(url) !== taste.urlSchluessel(view.webContents.getURL())
+      && !profilSchutz.fskErlaubt(kindProfil(), fskBekannt(url))) {
+      event.preventDefault();
+      sendToast("Das geht in einem Kinderprofil nicht.");
+      return;
+    }
     syncViewMediaProgress(provider, view, "leave");
     if (shouldCancelNavigation(url, provider, true)) {
       event.preventDefault();
@@ -8499,7 +8572,7 @@ function sprachsucheMelden(ereignis) {
       const { audio: _aufnahme, ...ohneAufnahme } = genau;
       // Die Oberflaeche zeigt das Gesagte; was daraus wird, entscheidet der Assistent.
       sprachsucheAnOberflaeche({ typ: "gesagt", text: ohneAufnahme.roh || ohneAufnahme.text || "" });
-      return sprachassistentHolen().verarbeiten(ohneAufnahme).catch((fehler) => {
+      return satzVerarbeiten(ohneAufnahme).catch((fehler) => {
         console.warn("[ELFIX SPRACHE] Befehl gescheitert:", fehler?.message || fehler);
         sprachsucheAnOberflaeche({ typ: "anfrage", text: ohneAufnahme.text || "" });
       });
@@ -8863,10 +8936,10 @@ function sprachassistentHolen() {
 }
 
 // --- Was der Assistent zeigt und sagt -------------------------------------
-function spielerHinweis(text) {
+function spielerHinweis(text, symbol = "🎙") {
   if (!text || !spielerView || spielerView.webContents.isDestroyed()) return;
   spielerView.webContents.executeJavaScript(
-    `typeof sprachHinweisZeigen === "function" && sprachHinweisZeigen(${JSON.stringify(String(text).slice(0, 160))})`, true
+    `typeof sprachHinweisZeigen === "function" && sprachHinweisZeigen(${JSON.stringify(String(text).slice(0, 160))}, ${JSON.stringify(symbol)})`, true
   ).catch(() => {});
 }
 
@@ -9211,7 +9284,7 @@ async function assistentSchluss(an) {
 // Das dauerhafte Gedaechtnis: nur, was der Nutzer ausdruecklich sagt
 // ("merk dir ..."), hoechstens 20 kurze Saetze, zuruecksetzbar.
 function assistentGedaechtnisDatei() {
-  return path.join(app.getPath("userData"), "assistent-gedaechtnis.json");
+  return path.join(profilAblage.istHaupt() ? app.getPath("userData") : PROFIL_DIR, "assistent-gedaechtnis.json");
 }
 function assistentGedaechtnisLesen() {
   try {
@@ -9285,7 +9358,7 @@ ipcMain.handle("assistent:sagen", async (_event, satz, chat) => {
   const text = roh.replace(/^(?:(?:hey|hi|hallo|ok(?:ay)?)[\s,]+)?elfix(?![\wäöüß])[\s,.!:?]*/i, "") || roh;
   if (!text) return { ok: false };
   if (chat === true) assistentChatLaeuft += 1;
-  const ergebnis = await sprachassistentHolen().verarbeiten({ text, roh: text, quelle: "tastatur" }).catch(() => null)
+  const ergebnis = await satzVerarbeiten({ text, roh: text, quelle: "tastatur" }).catch(() => null)
     .finally(() => { if (chat === true) assistentChatLaeuft -= 1; });
   return { ok: Boolean(ergebnis), weg: ergebnis?.weg || "", ms: ergebnis?.ms || 0 };
 });
@@ -9462,7 +9535,7 @@ async function assistentWatchparty({ aktion, raum = "", titel = "" } = {}) {
 
 // --- Hey ELFIX: YouTube (src/youtube-steuern.js rechnet, hier laeuft es) -------
 const ytSteuern = require("./youtube-steuern");
-const YOUTUBE_KANAELE_DATEI = path.join(DATA_DIR, "youtube-kanaele.json");
+const YOUTUBE_KANAELE_DATEI = path.join(PROFIL_DIR, "youtube-kanaele.json");
 let ytKanaele = null;      // [{ name, url, abo }] - nur auf diesem Rechner
 let ytSichtbar = { zeit: 0, namen: [] };
 
@@ -9899,6 +9972,7 @@ function geraeteWiedergabeMelden(url, titel, messwert) {
   if (!messwert || messwert.ended || !(Number(messwert.duration) > 0)) {
     geraeteLiveAdresse = "";
     geraete.liveSetzen(null);
+    freundeSpieltMelden();
     return;
   }
   const folge = episodeIdentity(url);
@@ -9909,6 +9983,7 @@ function geraeteWiedergabeMelden(url, titel, messwert) {
     position: sanitizePositiveNumber(messwert.currentTime),
     duration: sanitizePositiveNumber(messwert.duration), paused: Boolean(messwert.paused)
   });
+  freundeSpieltMelden(cleanBaseMediaTitle(titel, url) || titelAusSlug(mediaSlugFromUrl(url)), folge?.season, folge?.episode);
 }
 
 const geraete = new Geraeteabgleich({
@@ -9936,6 +10011,968 @@ const geraete = new Geraeteabgleich({
   }
 });
 
+// --- Profile und Freunde -------------------------------------------------------
+
+// Der Raum, ueber den die Profilliste laeuft. Er nutzt denselben Abgleich wie die
+// Geraete, aber einen eigenen Schluessel - und haengt am Hauptprofil, egal welches
+// gerade offen ist.
+const haushalt = new Geraeteabgleich({
+  onWatchparty: (liste) => {
+    const { geaendert, aktivesWeg } = profilAblage.uebernehmen(liste);
+    // Sofort die vereinte Liste, sonst ginge gleich die alte von hier hinaus.
+    haushalt.eigeneWatchparty = profilAblage.liste;
+    setTimeout(() => { haushalt.watchpartySetzen(profilAblage.liste); freundeFreigeben(); }, 0);
+    if (!geaendert) return false;
+    console.log(`[ELFIX PROFILE] Liste vom anderen Geraet uebernommen: ${profilAblage.liste.profile.length + 1} Profil(e)`);
+    if (aktivesWeg) sendToast("Dieses Profil wurde auf einem anderen Gerät gelöscht. Beim nächsten Start öffnet sich das Hauptprofil.");
+    setTimeout(() => { syncFreunde(); profilStandSenden(); }, 0);
+    return false;
+  }
+});
+
+function syncHaushalt() {
+  const werte = hauptWerte();
+  const schluessel = werte.geraete?.enabled ? profile.haushaltSchluessel(werte.geraete.key) : "";
+  haushalt.konfigurieren({
+    enabled: Boolean(schluessel),
+    serverUrl: werte.watchparty?.serverUrl || "",
+    schluessel,
+    geraetId: werte.watchparty?.deviceId || "",
+    geraetName: werte.watchparty?.deviceName || "",
+    geraetTyp: "pc",
+    geraetGeheimnis: werte.watchparty?.deviceSecret || ""
+  });
+  haushalt.watchpartySetzen(profilAblage.liste);
+}
+
+// Beim Start erst hoeren, was die anderen Geraete sagen: wurde das Freunde-Profil
+// dort geloescht, legte ein sofortiges Anmelden es gleich wieder an.
+const FREUNDE_WARTEN_MS = 6000;
+let freundeFreigegeben = false;
+
+function freundeFreigeben() {
+  if (freundeFreigegeben) return;
+  freundeFreigegeben = true;
+  syncFreunde();
+}
+
+// Einladungen in eine Watchparty, auf die noch niemand geantwortet hat. Nur im
+// Speicher: morgen laeuft die Runde nicht mehr.
+const freundeEinladungen = new Map();
+const EINLADUNG_GILT_MS = 6 * 60 * 60 * 1000;
+// "Darf ich mitschauen?" - die Fragen von anderen und die eigenen.
+const mitschauFragen = new Map();
+const mitschauGefragt = new Map();
+const MITSCHAUEN_GILT_MS = 3 * 60 * 1000;
+
+const freunde = new Freunde({
+  onStand: () => { freundeApp.standNeu(); profilStandSenden(); },
+  onPost: (eintraege) => freundeApp.postEmpfangen(eintraege),
+  onKarte: (karte) => freundeApp.karteEmpfangen(karte),
+  seit: () => freundeApp.seit,
+  onGeloescht: () => {
+    const { freunde: an } = profilAblage.aktives() || {};
+    if (an) profilAblage.aendern(profilAblage.aktiv, { freunde: false, teilen: false, vergleichen: false });
+    profilGeaendert();
+  },
+  onHinweis: (hinweis) => {
+    const id = hinweis.von.id;
+    const name = freundeApp.name(freundeApp.freund(id) || hinweis.von).slice(0, 40);
+    const titel = String(hinweis.titel || "").slice(0, 120);
+    if (hinweis.art === "anfrage") freundeMelden(`${name} möchte mit dir befreundet sein.`);
+    else if (hinweis.art === "angenommen") freundeMelden(`${name} hat deine Anfrage angenommen.`);
+    else if (hinweis.art === "einladung" && istGueltigerRaumcode(hinweis.raum)) {
+      freundeEinladungen.set(id, { id, von: hinweis.von, raum: hinweis.raum, titel, at: Date.now() });
+      freundeMelden(`${name} lädt dich zur Watchparty ein${titel ? `: ${titel}` : ""}.`);
+    } else if (hinweis.art === "mitschauen") {
+      mitschauFragen.set(id, { id, von: hinweis.von, titel, at: Date.now() });
+      const text = `${name} möchte bei ${titel || "dir"} mitschauen.`;
+      if (spielerView && !spielerView.webContents.isDestroyed()) spielerView.webContents.send("spieler:anfrage", { id, text });
+      freundeMelden(text, null, { imSpieler: true });
+    } else if (hinweis.art === "mitschauen-weg") {
+      mitschauFrageWeg(id);
+    } else if (mitschauGefragt.has(id) && (hinweis.art === "mitschauen-ja" || hinweis.art === "mitschauen-nein")) {
+      const frisch = Date.now() - mitschauGefragt.get(id) < MITSCHAUEN_GILT_MS + 30000;
+      mitschauGefragt.delete(id);
+      if (hinweis.art === "mitschauen-nein") freundeMelden(`${name} möchte gerade allein schauen.`);
+      else if (frisch) mitschauBeitreten(hinweis, name).catch((fehler) => freundeMelden(String(fehler?.message || fehler)));
+    } else return;
+    profilStandSenden();
+  }
+});
+
+/** Ein Hinweis von oder ueber Freunde - auch, wenn die Oberflaeche verdeckt ist. */
+function freundeMelden(text, freund = null, { imSpieler = false } = {}) {
+  if (!text) return;
+  sendToast(text);
+  if (spielerView && !imSpieler) spielerHinweis(text, "👥");
+  if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused() && !activeView) return;
+  try {
+    const meldung = new Notification({ title: "ELFIX", body: text.slice(0, 300), silent: true });
+    meldung.on("click", () => { fensterAusDemHintergrund(); mainWindow?.webContents.send("profil:oeffnen", freund ? { freund: freund.id } : {}); });
+    meldung.show();
+  } catch { /* ohne Windows-Meldung bleibt der Hinweis im Fenster */ }
+}
+
+// Post, Vergleichskarten und Erfolge dieses Profils. Eine eigene Datei: sie
+// gehoert nicht in den Geraeteabgleich.
+const SOZIAL_FILE = path.join(PROFIL_DIR, "freunde.json");
+const freundeApp = new FreundeApp({
+  client: freunde,
+  lesen: () => nutzerdatenLesen(SOZIAL_FILE, "", null),
+  schreiben: (daten) => { ensureDataDir(); nutzerdatenSchreiben(SOZIAL_FILE, JSON.stringify(daten)); },
+  umgebung: {
+    schluessel: () => profilAblage.freundeSchluessel(),
+    notizen: () => profilAblage.aktives()?.notizen || {},
+    gesehen: folgeGesehen,
+    vergleichen: () => Boolean(profilAblage.aktives()?.vergleichen),
+    karte: eigeneKarte,
+    melden: (text, freund) => freundeMelden(text, freund),
+    geaendert: () => profilStandSenden()
+  }
+});
+
+function istVersteckt(titel) {
+  const key = taste.titelSchluessel(titel);
+  return Boolean(key) && (profilAblage.aktives()?.versteckt || []).some((e) => e.key === key);
+}
+
+/** Hat dieses Profil die Folge gesehen? Daran haengt, ob eine Reaktion aufgeht. */
+function folgeGesehen(key, staffel, folge) {
+  const da = favorites.filter((f) => taste.titelSchluessel(cleanBaseMediaTitle(f.title, f.url) || f.title) === key);
+  if (da.some((f) => f.completed || (f.completedEpisodes || []).some((e) => Number(e.season) === staffel && Number(e.episode) === folge))) return true;
+  return loadSitzungen().some((s) => s.abgeschlossen && Number(s.season) === staffel && Number(s.episode) === folge
+    && taste.titelSchluessel(s.titel) === key);
+}
+
+let erfolgeStand = [];
+function erfolgeRechnen(alles = watchStatistik("alles")) {
+  const ergebnis = freundeKarte.erfolge({ ...alles, wochenendRekord: freundeKarte.wochenendRekord(loadSitzungen()) }, freundeApp.erfolge);
+  erfolgeStand = ergebnis.liste;
+  if (JSON.stringify(ergebnis.bekannt) !== JSON.stringify(freundeApp.erfolge)) {
+    freundeApp.erfolge = ergebnis.bekannt;
+    freundeApp.sichern();
+  }
+  return ergebnis;
+}
+
+function eigeneKarte() {
+  const alles = watchStatistik("alles");
+  erfolgeRechnen(alles);
+  return freundeKarte.bauen({ woche: watchStatistik("woche"), alles, favoriten: favorites, erfolge: erfolgeStand, versteckt: istVersteckt,
+    titelVon: (f) => cleanBaseMediaTitle(f.title, f.url) || f.title });
+}
+
+/** Eine Sitzung ist zu Ende: Erfolge, Karte, Reaktionen von Freunden - und wer mitgeschaut hat. */
+function sozialNachSitzung(sitzung) {
+  if (!sitzung) return;
+  mitschauerEintragen(sitzung);
+  setTimeout(() => {
+    try {
+      const { neu } = erfolgeRechnen();
+      for (const e of neu.slice(0, 2)) sendToast(`${e.zeichen} Erfolg: ${e.name}`);
+      if (sitzung.abgeschlossen) {
+        const [r] = freundeApp.reaktionen(taste.titelSchluessel(sitzung.titel), Number(sitzung.season) || 0, Number(sitzung.episode) || 0);
+        if (r) freundeMelden(`${r.name} zu dieser Folge: ${[r.zeichen, r.text].filter(Boolean).join(" ")}`);
+      }
+      freundeApp.karteSpaeter();
+      profilStandSenden();
+    } catch (fehler) { console.log(`[ELFIX PROFILE] Nach der Folge: ${fehler?.message || fehler}`); }
+  }, 1500).unref?.();
+}
+
+function istGueltigerRaumcode(code) {
+  return typeof code === "string" && /^[\p{L}\p{N}_-]{4,64}$/u.test(code);
+}
+
+function syncFreunde() {
+  const profil = profilAblage.aktives();
+  if (!profil?.teilen) freunde.spieltSetzen(null);
+  if (!freundeFreigegeben && hauptWerte().geraete?.enabled) {
+    if (profil?.freunde) setTimeout(freundeFreigeben, FREUNDE_WARTEN_MS).unref?.();
+    return;
+  }
+  freunde.konfigurieren({
+    an: Boolean(profil?.freunde),
+    serverUrl: settings.watchparty?.serverUrl || "",
+    nachweis: profilAblage.freundeNachweis(),
+    pub: freundeApp.paar()?.pub || "",
+    profil: profil ? { name: profil.name, farbe: profil.farbe, zeichen: profil.zeichen, at: profil.at } : null
+  });
+}
+
+/** Was Freunde sehen, wenn das Profil es teilt. Nie die Adresse, nie die Stelle. */
+function freundeSpieltMelden(titel = "", staffel = 0, folge = 0) {
+  freunde.spieltSetzen(titel && profilAblage.aktives()?.teilen && !istVersteckt(titel) ? { titel, staffel, folge } : null);
+}
+
+// --- Mitschauen: fragen, annehmen, gemeinsamer Raum ----------------------------
+
+function mitschauFrageWeg(id) {
+  mitschauFragen.delete(id);
+  if (spielerView && !spielerView.webContents.isDestroyed()) spielerView.webContents.send("spieler:anfrage", { id, weg: true });
+}
+
+/** In diesem Raum sein - und warten, bis er steht. */
+async function raumBetreten(raum) {
+  const raeume = settings.watchparty?.rooms || [];
+  if (!raeume.includes(raum) && raeume.length >= WATCHPARTY_MAX_RAEUME) {
+    throw new Error("Du bist schon in so vielen Räumen, wie gehen. Verlasse zuerst einen.");
+  }
+  if (!raeume.includes(raum) || !settings.watchparty.enabled) {
+    einstellungenAnwenden({ ...settings, watchparty: { ...settings.watchparty, enabled: true, rooms: raeume.includes(raum) ? raeume : [...raeume, raum] } });
+    meldeEinstellungen();
+  }
+  await wartenBis(() => watchpartyRaumUebersicht().some((r) => r.room === raum && r.connected), 12000, "Der Raum ist gerade nicht erreichbar.");
+}
+
+async function wartenBis(pruefen, frist, text) {
+  const ende = Date.now() + frist;
+  while (!pruefen()) {
+    if (Date.now() > ende) throw new Error(text);
+    await new Promise((fertig) => { setTimeout(fertig, 150); });
+  }
+}
+
+/** Der private Raum mit diesem Freund: einmal angelegt, danach immer derselbe. */
+function raumFuerFreund(freund) {
+  const bekannt = profilAblage.aktives()?.notizen?.[freund.id]?.raum;
+  if (bekannt) return bekannt;
+  const teil = (name) => (String(name).normalize("NFC").match(/[\p{L}\p{N}]+/u)?.[0] || "").slice(0, 12);
+  const raum = [teil(profilAblage.aktives().name), teil(freund.name), require("crypto").randomBytes(6).toString("hex")].filter(Boolean).join("-");
+  freundNotieren(freund.id, { raum });
+  return raum;
+}
+
+function freundNotieren(id, felder) {
+  const { notizen } = profilAblage.aktives();
+  profilAblage.aendern(profilAblage.aktiv, { notizen: { ...notizen, [id]: { ...(notizen[id] || {}), ...felder } } });
+  haushalt.watchpartySetzen(profilAblage.liste);
+}
+
+/**
+ * Was hier gerade laeuft, wird zur Runde - samt dem schon offenen Player. Nur
+ * teilen reicht nicht: dann steht der Titel zwar im Raum, aber der Player
+ * schaut privat weiter, und wer dazukommt, wartet auf eine Antwort, die nie kommt.
+ * @returns {Promise<string>} der Schluessel des Titels
+ */
+async function laufendesInRunde(raum) {
+  const geteilt = await watchpartyAktuellesTeilen(raum);
+  if (!geteilt.shared) throw new Error(geteilt.reason || "Der Titel ließ sich nicht teilen.");
+  const { key } = geteilt;
+  ipcMain.intern("watchparty:enter", key, raum);
+  await wartenBis(() => watchpartyEintrag(key, raum)?.joined, 8000, "Der Beitritt hat nicht geklappt.");
+  uebernehmeWatchpartyRaum(key, raum);
+  setWatchpartyLive(key, true, raum);
+  pushWatchpartyLiveState();
+  return key;
+}
+
+/** Der Freund darf mitschauen: was hier laeuft, kommt in einen Raum fuer beide. */
+async function mitschauAnnehmen(id) {
+  const frage = mitschauFragen.get(id);
+  const freund = freundeApp.freund(id);
+  mitschauFrageWeg(id);
+  if (!frage || !freund || Date.now() - frage.at > MITSCHAUEN_GILT_MS) throw new Error("Die Anfrage gilt nicht mehr.");
+  const runde = spielerRunde();
+  let raum = runde?.raum;
+  let key = runde?.key;
+  if (!raum) {
+    raum = raumFuerFreund(freund);
+    await raumBetreten(raum);
+    key = await laufendesInRunde(raum);
+  }
+  const antwort = await freunde.mitschauenAntwort(id, { ja: true, raum, key, titel: frage.titel });
+  if (!antwort.ok) throw new Error(antwort.text);
+  return `${freundeApp.name(freund)} schaut gleich mit.`;
+}
+
+/** Der Freund hat Ja gesagt: in seinen Raum und zum Titel, der dort laeuft. */
+async function mitschauBeitreten({ von, raum, key }, name) {
+  if (!istGueltigerRaumcode(raum) || !key) throw new Error("Die Antwort war unvollständig.");
+  freundeMelden(`${name} hat angenommen. Einen Moment …`);
+  await raumBetreten(raum);
+  if (raum !== profilAblage.aktives()?.notizen?.[von.id]?.raum && raum.length > 20) freundNotieren(von.id, { raum });
+  await titelImRaumOeffnen(key, raum);
+}
+
+async function titelImRaumOeffnen(key, raum) {
+  await wartenBis(() => watchpartyEintrag(key, raum), 15000, "Der Titel ist im Raum nicht angekommen.");
+  ipcMain.intern("watchparty:enter", key, raum);
+  await wartenBis(() => watchpartyEintrag(key, raum)?.joined, 8000, "Der Beitritt hat nicht geklappt.");
+  fensterAusDemHintergrund();
+  await openWatchpartyItem(key, raum);
+}
+
+// --- Schutz: Freigabe beim Start, PIN, Kinderprofil, Zeitlimit -------------------
+
+// Offen ist ein Profil erst, wenn feststeht, wer davorsitzt. Vorher geht nichts
+// auf und kein Sprachbefehl durch.
+let profilFrei = (() => {
+  if (profilAblage.gewechselt) return true;
+  const alle = profilAblage.alle();
+  return !(profilAblage.fragen && alle.length > 1) && !profilSchutz.wechselPin(alle, profilAblage.aktives(), null);
+})();
+
+class PinFehlt extends Error {
+  constructor(profil, text) { super(text); this.pinVon = { id: profil.id, name: profil.name }; }
+}
+
+/** Wirft, solange die PIN dieses Profils nicht stimmt. Ohne Profil ist nichts zu tun. */
+function pinVerlangen(profil, pin) {
+  if (!profil?.pin) return;
+  const warten = profilAblage.pinFehler.bis - Date.now();
+  if (warten > 0) throw new PinFehlt(profil, `Zu oft falsch. Warte noch ${Math.ceil(warten / 1000)} Sekunden.`);
+  if (!pin) throw new PinFehlt(profil, "");
+  const passt = profilSchutz.pinPasst(profil.pin, pin);
+  profilAblage.pinFehler = passt ? { n: 0, bis: 0 } : profilSchutz.nachFehler(profilAblage.pinFehler, Date.now());
+  profilAblage.schreiben();
+  if (!passt) throw new PinFehlt(profil, "Die PIN stimmt nicht.");
+}
+
+const offenesProfil = () => (profilFrei ? profilAblage.aktives() : null);
+const aenderPin = (pin) => pinVerlangen(profilSchutz.aenderPin(profilAblage.alle(), profilAblage.aktives()), pin);
+
+const heute = () => statistik.tagesschluessel(new Date());
+function zeitLage() {
+  const profil = profilAblage.aktives();
+  if (!profil?.limit) return { frei: true, rest: null, grund: "" };
+  const zugabe = profilAblage.zugaben[profil.id];
+  return profilSchutz.zeitStand(profil.limit, profil.limit.minuten ? profilSchutz.heuteGesehen(loadSitzungen()) : 0, new Date(),
+    zugabe?.tag === heute() ? Number(zugabe.minuten) || 0 : 0);
+}
+
+let zeitGewarnt = Infinity;
+function zeitPruefen() {
+  const lage = zeitLage();
+  if (lage.rest === null) { zeitGewarnt = Infinity; return; }
+  if (!lage.frei) {
+    if (!spielerLauf && !activeView) return;
+    direktSpielerSchliessen("zeitlimit");
+    enterHomeMode().catch(() => {});
+    freundeMelden(lage.grund);
+    profilStandSenden();
+    return;
+  }
+  const stufe = [1, 5, 10].find((m) => lage.rest <= m) || Infinity;
+  if (stufe < zeitGewarnt && (spielerLauf || activeView)) freundeMelden(`Noch ${lage.rest} ${lage.rest === 1 ? "Minute" : "Minuten"}.`);
+  zeitGewarnt = stufe;
+}
+setInterval(zeitPruefen, 20000).unref?.();
+
+// Altersfreigaben stehen auf den Anbieterseiten und liegen im Cache der
+// Vorschlaege. Nachgeschlagen wird ueber die Adresse des Titels.
+let fskIndex = { groesse: -1, karte: new Map() };
+function fskBekannt(url) {
+  const seiten = loadTasteCache()?.pages || {};
+  const groesse = Object.keys(seiten).length;
+  if (groesse !== fskIndex.groesse) {
+    fskIndex = { groesse, karte: new Map(Object.entries(seiten).filter(([, s]) => s?.meta).map(([adresse, s]) => [taste.urlSchluessel(adresse), profilSchutz.fskAusSeite(s)])) };
+  }
+  return fskIndex.karte.get(taste.urlSchluessel(url));
+}
+
+async function fskHolen(url, provider) {
+  const da = fskBekannt(url);
+  if (da !== undefined || !provider) return da;
+  const seite = await lauf.titelseite(url, provider).catch(() => null);
+  return profilSchutz.fskAusSeite(seite);
+}
+
+/** Darf das hier aufgehen? Leer heisst ja, sonst der Satz fuer den Bildschirm. */
+async function oeffnenVerboten(provider, url) {
+  const zeit = zeitLage();
+  if (!zeit.frei) return zeit.grund;
+  const { kind } = profilAblage.aktives() || {};
+  if (!kind) return "";
+  if (!url || youtube.istYoutubeUrl(url) || istFreierAnbieter(provider)) return "Das geht in einem Kinderprofil nicht.";
+  const fsk = await fskHolen(url, provider);
+  if (profilSchutz.fskErlaubt(kind, fsk)) return "";
+  return Number.isInteger(fsk) ? `Der Titel ist ab ${fsk}, dieses Profil geht bis ${kind.fsk}.`
+    : "Zu dem Titel gibt es keine verlässliche Altersfreigabe. Im Kinderprofil bleibt er deshalb zu.";
+}
+
+const kindProfil = () => profilAblage.aktives()?.kind || null;
+const fuerKind = (liste) => {
+  const kind = kindProfil();
+  return kind ? (liste || []).filter((t) => profilSchutz.fskErlaubt(kind, fskBekannt(t.url))) : liste;
+};
+
+/** "Neu bei deinen Anbietern": einzelne Titel oder Reihen je Anbieter. */
+function neuheitenFuerKind(ergebnis) {
+  if (!kindProfil()) return ergebnis;
+  return (Array.isArray(ergebnis) ? ergebnis : []).flatMap((e) => (Array.isArray(e?.items) ? [{ ...e, items: fuerKind(e.items) }] : fuerKind([e])));
+}
+
+/** Suchergebnisse je Anbieter. Unbekannte Titel werden einmal nachgeschlagen (hoechstens zwoelf je Anbieter). */
+async function sucheFuerKind(ergebnisse, nachschlagen) {
+  const kind = kindProfil();
+  if (!kind || !Array.isArray(ergebnisse)) return ergebnisse;
+  return Promise.all(ergebnisse.map(async (e) => {
+    if (!Array.isArray(e?.items)) return e;
+    const provider = enabledProviders().find((p) => p.id === e.providerId);
+    if (!provider || istFreierAnbieter(provider) || youtube.istYoutubeUrl(provider.startUrl || "")) return { ...e, items: [] };
+    if (nachschlagen) {
+      const offen = e.items.filter((t) => fskBekannt(t.url) === undefined).slice(0, 12);
+      for (let i = 0; i < offen.length; i += 4) await Promise.all(offen.slice(i, i + 4).map((t) => fskHolen(t.url, provider)));
+    }
+    return { ...e, items: fuerKind(e.items) };
+  }));
+}
+
+// --- Zwischen den eigenen Profilen --------------------------------------------------
+
+// Was ein anderes Profil dieses Rechners beim naechsten Oeffnen uebernimmt:
+// geschenkte Titel und gemeinsam geschaute Folgen. Eine Datei im Ordner des
+// Empfaengers - sein eigener Geraeteabgleich bringt es danach ueberallhin.
+const EINGANG = "eingang.json";
+const mitschauer = new Set();
+
+function eingangAblegen(id, eintrag) {
+  const ordner = profilAblage.ordner(id);
+  fs.mkdirSync(ordner, { recursive: true });
+  const datei = path.join(ordner, EINGANG);
+  const gelesen = ablage.jsonLesen(datei, { fs });
+  const liste = gelesen.zustand === "ok" && Array.isArray(gelesen.daten) ? gelesen.daten : [];
+  ablage.sicherSchreiben(datei, JSON.stringify([...liste, { ...eintrag, at: Date.now() }].slice(-2000)), { fs });
+}
+
+function eingangUebernehmen() {
+  const datei = path.join(PROFIL_DIR, EINGANG);
+  const gelesen = ablage.jsonLesen(datei, { fs });
+  if (gelesen.zustand !== "ok" || !Array.isArray(gelesen.daten) || !gelesen.daten.length) return;
+  const titel = [];
+  for (const eintrag of gelesen.daten) {
+    try {
+      if (eintrag.stand && uebernimmGeraeteStand(eintrag.stand, eintrag.at) && eintrag.von) titel.push(`${eintrag.stand.title} von ${eintrag.von}`);
+      if (eintrag.sitzung) uebernimmGeraeteSitzung(eintrag.sitzung);
+    } catch (fehler) { console.log(`[ELFIX PROFILE] Eintrag aus dem Eingang nicht uebernommen: ${fehler?.message || fehler}`); }
+  }
+  saveFavorites();
+  saveSitzungen();
+  // Erst wenn alles steht: ein Abbruch dazwischen fuehrt nur dazu, dass
+  // dasselbe noch einmal kommt, und das erkennen beide Wege.
+  fs.rmSync(datei, { force: true });
+  if (geraeteFolgestaende) { geraeteFolgestaende = false; repariereFolgestaendeSpaeter(); }
+  if (titel.length) setTimeout(() => sendToast(titel.length === 1 ? `Neu in deiner Watchlist: ${titel[0]}` : `${titel.length} Titel von anderen Profilen übernommen`), 4000);
+}
+
+/** Der Stand eines Eintrags, wie ihn auch ein anderes Geraet bekaeme. */
+function titelStand(favorit) {
+  return geraeteStand.staende([{ ...favorit, watchpartyRoom: "" }])[0] || null;
+}
+
+/** Wer mitgeschaut hat, bekommt die Folge ebenfalls gutgeschrieben. */
+function mitschauerEintragen(sitzung) {
+  if (!mitschauer.size) return;
+  const favorit = favorites.find((f) => f.id === sitzung.favoriteId);
+  const stand = favorit ? titelStand(favorit) : null;
+  for (const id of mitschauer) {
+    if (!profilAblage.eintrag(id)) { mitschauer.delete(id); continue; }
+    try { eingangAblegen(id, { sitzung: { ...sitzung, favoriteId: "" }, ...(stand ? { stand } : {}) }); } catch (fehler) {
+      console.log(`[ELFIX PROFILE] Mitschauer nicht eingetragen: ${fehler?.message || fehler}`);
+    }
+  }
+}
+
+// --- Der Stand fuer die Oberflaeche ----------------------------------------------------
+
+function profilStand() {
+  const nun = Date.now();
+  for (const [id, eintrag] of freundeEinladungen) if (nun - eintrag.at > EINLADUNG_GILT_MS) freundeEinladungen.delete(id);
+  for (const [id, eintrag] of mitschauFragen) if (nun - eintrag.at > MITSCHAUEN_GILT_MS) mitschauFrageWeg(id);
+  for (const [id, at] of mitschauGefragt) if (nun - at > MITSCHAUEN_GILT_MS) mitschauGefragt.delete(id);
+  const aktiv = profilAblage.aktives() || profilAblage.eintrag(profile.HAUPT);
+  const alle = profilAblage.alle();
+  const status = freunde.status();
+  return {
+    // Ohne Schluessel und ohne PIN: die Oberflaeche braucht sie nicht.
+    profile: [...alle, ...(profilAblage.istGast() ? [aktiv] : [])].map((p) => ({ id: p.id, name: p.name, farbe: p.farbe, zeichen: p.zeichen, bild: p.bild,
+      kind: p.kind, limit: p.limit, pin: Boolean(p.pin), gast: Boolean(p.gast), aktiv: p.id === profilAblage.aktiv, dabei: mitschauer.has(p.id) })),
+    farben: profile.FARBEN,
+    fsk: profilSchutz.FSK,
+    hoechstens: profile.MAX_PROFILE,
+    abgleich: Boolean(hauptWerte().geraete?.enabled),
+    fragen: profilAblage.fragen,
+    gesperrt: !profilFrei,
+    zeit: zeitLage(),
+    teilen: Boolean(aktiv.teilen),
+    vergleichen: Boolean(aktiv.vergleichen),
+    versteckt: aktiv.versteckt || [],
+    freunde: { ...status, freunde: freundeApp.liste(), gewollt: Boolean(aktiv.freunde), gast: Boolean(aktiv.gast) },
+    einladungen: [...freundeEinladungen.values()],
+    fragenMit: [...mitschauFragen.values()],
+    gefragt: [...mitschauGefragt.keys()],
+    raeume: settings.watchparty?.rooms || []
+  };
+}
+
+function profilStandSenden() {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("profil:stand", profilStand());
+}
+
+function profilGeaendert() {
+  haushalt.watchpartySetzen(profilAblage.liste);
+  syncFreunde();
+  profilStandSenden();
+}
+
+// Ein Fehler hier ist eine Auskunft ("Name gibt es schon") und keine Panne.
+function profilHandler(kanal, arbeit) {
+  ipcMain.handle(kanal, async (_event, ...werte) => {
+    try {
+      const ergebnis = await arbeit(...werte);
+      return { ok: true, ...(ergebnis || {}), stand: profilStand() };
+    } catch (fehler) {
+      return { ok: false, text: String(fehler?.message ?? fehler), ...(fehler?.pinVon ? { pinVon: fehler.pinVon } : {}), stand: profilStand() };
+    }
+  });
+}
+
+ipcMain.handle("profil:stand", () => profilStand());
+profilHandler("profil:anlegen", (wunsch, pin) => {
+  aenderPin(pin);
+  const { id } = profilAblage.anlegen(wunsch);
+  profilGeaendert();
+  return { id };
+});
+profilHandler("profil:aendern", (id, neu, pin) => {
+  if (String(id) !== profilAblage.aktiv) aenderPin(pin);
+  const { name, farbe, zeichen, bild } = neu || {};
+  const profil = profilAblage.aendern(String(id), { name, farbe, zeichen, bild });
+  // Ein weiteres Profil heisst in der Watchparty, wie es heisst. Beim
+  // Hauptprofil steht dort der Name des Geraets - den hat jemand selbst gewaehlt.
+  if (profil.id === profilAblage.aktiv && !profilAblage.istHaupt()) {
+    settings.watchparty = { ...settings.watchparty, deviceName: profil.name };
+    saveSettings();
+    syncWatchparty();
+    syncGeraete();
+    meldeEinstellungen();
+  }
+  profilGeaendert();
+});
+/*
+ * PIN, Kinderprofil und Zeitlimit. Das Hauptprofil verwaltet alle; wer in einem
+ * anderen sitzt, aendert nur die eigene PIN - fuer alles Weitere braucht es die
+ * PIN des Hauptprofils, wenn es eine hat.
+ */
+profilHandler("profil:schutz", (id, wunsch, pin) => {
+  const ziel = profilAblage.eintrag(String(id));
+  const haupt = profilAblage.eintrag(profile.HAUPT);
+  if (!ziel || ziel.gast) throw new Error("Dieses Profil gibt es nicht mehr.");
+  const neu = {};
+  if (wunsch?.pin !== undefined) {
+    // Die eigene PIN aendert nur, wer sie kennt. Eine vergessene nimmt das
+    // Hauptprofil heraus.
+    if (ziel.id !== profilAblage.aktiv && !profilAblage.istHaupt()) throw new Error("Die PIN eines anderen Profils setzt nur das Hauptprofil.");
+    if (ziel.id === profilAblage.aktiv) pinVerlangen(ziel.pin ? ziel : profilSchutz.aenderPin(profilAblage.alle(), profilAblage.aktives()), pin);
+    neu.pin = wunsch.pin ? profilSchutz.pinErzeugen(wunsch.pin) : null;
+    if (!neu.pin && ziel.id === profile.HAUPT && profilAblage.alle().some((p) => p.kind)) {
+      throw new Error("Solange es ein Kinderprofil gibt, braucht das Hauptprofil eine PIN.");
+    }
+  }
+  if (wunsch?.kind !== undefined || wunsch?.limit !== undefined) {
+    if (!profilAblage.istHaupt()) pinVerlangen(haupt, pin);
+    if (ziel.id === profile.HAUPT) throw new Error("Das geht nur bei weiteren Profilen.");
+    if (wunsch.kind && !haupt.pin) throw new Error("Vergib zuerst eine PIN für dein Hauptprofil. Sonst wechselt das Kind einfach dorthin.");
+    if (wunsch.kind !== undefined) neu.kind = wunsch.kind;
+    if (wunsch.limit !== undefined) neu.limit = wunsch.limit;
+  }
+  profilAblage.aendern(ziel.id, neu);
+  profilGeaendert();
+});
+profilHandler("profil:zeitmehr", (minuten, pin) => {
+  const haupt = profilAblage.eintrag(profile.HAUPT);
+  pinVerlangen(haupt, pin);
+  const { id, limit } = profilAblage.aktives();
+  if (!limit) return;
+  const alt = profilAblage.zugaben[id];
+  const dazu = Math.min(240, Math.max(5, Number(minuten) || 30));
+  // Ab jetzt so lange - nicht ab dem Ende, das vielleicht eine Stunde her ist.
+  const vorbei = zeitLage().frei ? 0 : zeitUeberzogen(limit);
+  profilAblage.zugaben = { [id]: { tag: heute(), minuten: (alt?.tag === heute() ? alt.minuten : 0) + dazu + vorbei } };
+  profilAblage.schreiben();
+  zeitGewarnt = Infinity;
+  return { text: `Noch ${dazu} Minuten.` };
+});
+/** Wie viele Minuten das Limit schon ueberschritten ist, samt bisheriger Zugabe. */
+function zeitUeberzogen(limit) {
+  const zugabe = profilAblage.zugaben[profilAblage.aktiv];
+  const frei = zugabe?.tag === heute() ? zugabe.minuten : 0;
+  const nun = new Date();
+  const gesehen = limit.minuten ? Math.floor(profilSchutz.heuteGesehen(loadSitzungen()) / 60) - limit.minuten - frei : 0;
+  const [h, m] = (limit.bis || "24:00").split(":").map(Number);
+  return Math.max(0, gesehen, nun.getHours() * 60 + nun.getMinutes() - h * 60 - m - frei);
+}
+profilHandler("profil:loeschen", async (id, pin) => {
+  const profil = profilAblage.eintrag(String(id));
+  if (!profil) throw new Error("Dieses Profil gibt es nicht mehr.");
+  aenderPin(pin);
+  const antwort = await dialog.showMessageBox(mainWindow, {
+    type: "warning", buttons: ["Abbrechen", "Löschen"], defaultId: 0, cancelId: 0,
+    message: `Profil „${profil.name}“ löschen?`,
+    detail: "Watchlist, Verlauf und Vorschläge dieses Profils verschwinden, auch auf deinen anderen Geräten. "
+      + "Seine Dateien bleiben auf diesem PC noch 30 Tage im Datenordner liegen."
+  });
+  if (antwort.response !== 1) return { abgebrochen: true };
+  profilAblage.loeschen(profil.id);
+  profilGeaendert();
+});
+profilHandler("profil:wechseln", async (id, pin) => {
+  const ziel = profilAblage.eintrag(String(id));
+  if (!ziel) throw new Error("Dieses Profil gibt es nicht mehr.");
+  pinVerlangen(profilSchutz.wechselPin(profilAblage.alle(), ziel, offenesProfil()), pin);
+  if (ziel.id === profilAblage.aktiv) {
+    // "Wer schaut?" beim Start, und es ist wieder dieselbe Person.
+    profilFrei = true;
+    profilStandSenden();
+    return { offen: true };
+  }
+  await profilOeffnen(ziel.id);
+});
+profilHandler("profil:gast", async (pin) => {
+  if (profilAblage.istGast()) return;
+  const gast = { id: "", pin: null, kind: null, limit: null };
+  pinVerlangen(profilSchutz.wechselPin(profilAblage.alle(), gast, offenesProfil()), pin);
+  await profilOeffnen(profilAblage.gastAnlegen().id);
+});
+async function profilOeffnen(id) {
+  profilAblage.waehlen(id);
+  // Mitten in einem Update startet ELFIX ohnehin gleich neu - danach geht es im
+  // gewaehlten Profil weiter.
+  if (updateState.installing || updateState.downloaded) return;
+  await enterHomeMode().catch(() => {});
+  neuStarten();
+}
+profilHandler("profil:fragen", (an, pin) => {
+  aenderPin(pin);
+  profilAblage.fragen = an === true;
+  profilAblage.schreiben();
+});
+// Jetzt sperren - fuer den Moment, in dem jemand anderes an den Rechner geht.
+profilHandler("profil:sperren", async () => {
+  if (profilAblage.alle().length < 2 && !profilAblage.aktives()?.pin) throw new Error("Dafür braucht es ein zweites Profil oder eine PIN.");
+  await enterHomeMode().catch(() => {});
+  direktSpielerSchliessen("gesperrt");
+  profilFrei = false;
+});
+profilHandler("profil:dabei", (id, an) => {
+  const profil = profilAblage.eintrag(String(id));
+  if (!profil || profil.gast || profil.id === profilAblage.aktiv) throw new Error("Dieses Profil gibt es nicht mehr.");
+  if (an === true) mitschauer.add(profil.id); else mitschauer.delete(profil.id);
+  return { text: an === true ? `Was ihr jetzt schaut, zählt auch bei ${profil.name}.` : `${profil.name} schaut nicht mehr mit.` };
+});
+profilHandler("profil:titel-geben", (favoriteId, id) => {
+  const favorit = favorites.find((f) => f.id === String(favoriteId));
+  const profil = profilAblage.eintrag(String(id));
+  const stand = favorit ? titelStand(favorit) : null;
+  if (!stand || !profil || profil.id === profilAblage.aktiv) throw new Error("Das ließ sich nicht kopieren.");
+  eingangAblegen(profil.id, { stand, von: profilAblage.aktives().name });
+  return { text: `„${stand.title}“ liegt bei ${profil.name}, sobald das Profil auf diesem PC geöffnet wird.` };
+});
+// Ein Titelbild als Profilbild: der Zuschnitt passiert in der Oberflaeche, und die
+// darf fremde Bilder zeigen, aber nicht auslesen.
+profilHandler("profil:bild-holen", async (favoriteId) => {
+  const adresse = favorites.find((f) => f.id === String(favoriteId))?.customThumbnail || favorites.find((f) => f.id === String(favoriteId))?.thumbnail || "";
+  if (/^data:image\//.test(adresse)) return { bild: adresse };
+  if (!providerModel.isHttpUrl(adresse)) throw new Error("Zu dem Titel gibt es kein Bild.");
+  const antwort = await fetch(adresse, { signal: AbortSignal.timeout(10000) });
+  const art = String(antwort.headers.get("content-type") || "").split(";")[0];
+  const daten = Buffer.from(await antwort.arrayBuffer());
+  if (!antwort.ok || !/^image\/(jpeg|png|webp|avif)$/.test(art) || daten.length > 4 * 1024 * 1024) throw new Error("Das Bild ließ sich nicht laden.");
+  return { bild: `data:${art};base64,${daten.toString("base64")}` };
+});
+
+/** ELFIX beenden und gleich wieder oeffnen. */
+function neuStarten() {
+  const argumente = process.argv.slice(1).filter((wert) => wert !== "--hintergrund" && !wert.startsWith("elfix:"));
+  // Die portable Fassung laeuft aus einem Zwischenordner, den sie beim Beenden
+  // loescht; gestartet wird die eigentliche Datei.
+  const portabel = process.env.PORTABLE_EXECUTABLE_FILE;
+  app.relaunch(portabel ? { args: argumente, execPath: portabel } : { args: argumente });
+  app.quit();
+}
+// Der Gast nimmt alles mit, sobald nichts mehr schreibt.
+process.on("exit", () => { if (profilAblage.istGast()) profilAblage.gastWeg(); });
+
+// --- Freunde ------------------------------------------------------------------------
+
+profilHandler("freunde:schalten", (an) => {
+  if (profilAblage.istGast()) throw new Error("Ein Gast hat keine Freunde. Wechsle dafür in ein anderes Profil.");
+  freundeFreigegeben = true;
+  profilAblage.aendern(profilAblage.aktiv, { freunde: an === true, ...(an === true ? {} : { teilen: false, vergleichen: false }) });
+  profilGeaendert();
+});
+profilHandler("freunde:teilen", (an) => {
+  profilAblage.aendern(profilAblage.aktiv, { teilen: an === true });
+  profilGeaendert();
+});
+profilHandler("freunde:vergleichen", (an) => {
+  profilAblage.aendern(profilAblage.aktiv, { vergleichen: an === true });
+  profilGeaendert();
+  // Abschalten heisst: die Karten verschwinden jetzt, nicht irgendwann.
+  if (an === true) freundeApp.karteSpaeter(500); else freundeApp.karteVerteilen().catch(() => {});
+});
+const FREUNDE_AUFTRAEGE = new Set(["hinzufuegen", "annehmen", "entfernen", "blockieren", "freigeben", "neuerCode", "statusSetzen"]);
+profilHandler("freunde:auftrag", async (art, wert) => {
+  if (!FREUNDE_AUFTRAEGE.has(art)) throw new Error("Das geht nicht.");
+  const antwort = await freunde[art](String(wert || "").slice(0, 60));
+  if (!antwort.ok) throw new Error(antwort.text);
+  return { text: antwort.text };
+});
+/** Spitzname, Favorit, Meldung - bleibt bei dir - und wer deinen Titel sieht. */
+profilHandler("freunde:notiz", async (id, felder) => {
+  const freund = freundeApp.freund(String(id));
+  if (!freund) throw new Error("Das geht nur bei Freunden.");
+  const neu = {};
+  if (felder?.spitz !== undefined) neu.spitz = String(felder.spitz || "").slice(0, 60);
+  for (const feld of ["favorit", "melden"]) if (felder?.[feld] !== undefined) neu[feld] = felder[feld] === true;
+  if (Object.keys(neu).length) freundNotieren(freund.id, neu);
+  if (felder?.sicht !== undefined) {
+    const antwort = await freunde.sicht(freund.id, felder.sicht === true);
+    if (!antwort.ok) throw new Error(antwort.text);
+    // Der neue Stand ist mit der Antwort schon da.
+    freundeApp.karteVerteilen().catch(() => {});
+  }
+});
+profilHandler("freunde:verstecken", (titel, an) => {
+  const name = String(titel || "").trim();
+  const key = taste.titelSchluessel(name);
+  if (!key) throw new Error("Der Titel ist nicht lesbar.");
+  const rest = (profilAblage.aktives().versteckt || []).filter((e) => e.key !== key.slice(0, 80));
+  profilAblage.aendern(profilAblage.aktiv, { versteckt: an === true ? [...rest, { titel: name }] : rest });
+  if (freunde.spielt && istVersteckt(freunde.spielt.titel)) freunde.spieltSetzen(null);
+  freundeApp.karteSpaeter(500);
+  profilGeaendert();
+  return { text: an === true ? `Freunde sehen „${name}“ nicht.` : `Freunde sehen „${name}“ wieder.` };
+});
+// Alles beim Relay loeschen: Name, Code, Freundschaften.
+profilHandler("freunde:loeschen", async () => {
+  const antwort = await dialog.showMessageBox(mainWindow, {
+    type: "warning", buttons: ["Abbrechen", "Löschen"], defaultId: 0, cancelId: 0,
+    message: "Freunde-Profil löschen?",
+    detail: "Dein Freundescode, alle Freundschaften und Nachrichten dieses Profils werden vom Relay gelöscht. Das lässt sich nicht rückgängig machen."
+  });
+  if (antwort.response !== 1) return { abgebrochen: true };
+  const ergebnis = await freunde.loeschen();
+  // Abgeschaltet wird in onGeloescht - auf allen Geraeten gleich.
+  if (!ergebnis.ok) throw new Error(ergebnis.text);
+});
+async function freundEinladen(id, raum = "") {
+  const freund = freundeApp.freund(String(id));
+  if (!freund) throw new Error("Das geht nur bei Freunden.");
+  const ziel = raum || spielerRunde()?.raum || raumFuerFreund(freund);
+  if (raum && !(settings.watchparty?.rooms || []).includes(raum)) throw new Error("In diesem Raum bist du nicht.");
+  await raumBetreten(ziel);
+  let titel = "";
+  if (spielerLauf || activeView) {
+    const key = spielerRunde()?.raum === ziel ? spielerRunde().key : await laufendesInRunde(ziel).catch(() => "");
+    titel = key ? watchpartyEintrag(key, ziel)?.title || "" : "";
+  }
+  const antwort = await freunde.einladen(freund.id, ziel, titel);
+  if (!antwort.ok) throw new Error(antwort.text);
+  return { text: antwort.text, raum: ziel };
+}
+profilHandler("freunde:einladen", (id, raum) => freundEinladen(id, String(raum || "")));
+profilHandler("freunde:einladung", async (id, annehmen) => {
+  const einladung = freundeEinladungen.get(String(id));
+  freundeEinladungen.delete(String(id));
+  if (annehmen !== true) return {};
+  if (!einladung) throw new Error("Diese Einladung gilt nicht mehr.");
+  await raumBetreten(einladung.raum);
+  if (einladung.titel) {
+    // Laeuft dort schon etwas, geht es gleich dorthin. Sonst bleibt es beim Raum.
+    const gemeint = () => watchpartyItems().find((e) => e.room === einladung.raum && e.title === einladung.titel);
+    const da = await wartenBis(gemeint, 6000, "").then(gemeint, () => null);
+    if (da) {
+      titelImRaumOeffnen(da.key, einladung.raum).catch((fehler) => freundeMelden(String(fehler?.message || fehler)));
+      return { text: `„${einladung.titel}“ geht gleich auf.`, raum: einladung.raum };
+    }
+  }
+  return { text: `Du bist im Raum „${einladung.raum}“`, raum: einladung.raum };
+});
+async function mitschauenFragen(id) {
+  const antwort = await freunde.mitschauen(String(id));
+  if (!antwort.ok) throw new Error(antwort.text);
+  mitschauGefragt.set(String(id), Date.now());
+  return { text: antwort.text };
+}
+profilHandler("freunde:mitschauen", mitschauenFragen);
+async function mitschauAntworten(id, ja) {
+  if (ja === true) return { text: await mitschauAnnehmen(String(id)) };
+  mitschauFrageWeg(String(id));
+  await freunde.mitschauenAntwort(String(id), { ja: false });
+  return {};
+}
+profilHandler("freunde:mitantwort", mitschauAntworten);
+ipcMain.on("spieler:anfrage-antwort", (_event, id, ja) => {
+  mitschauAntworten(id, ja).then(({ text }) => { if (text) spielerHinweis(text, "👥"); })
+    .catch((fehler) => spielerHinweis(String(fehler?.message || fehler), "👥")).finally(profilStandSenden);
+});
+
+// --- Schreiben, empfehlen, reagieren, vergleichen ---------------------------------------
+
+const gekonnt = (antwort) => { if (!antwort.ok) throw new Error(antwort.text); return {}; };
+profilHandler("freunde:schreiben", async (id, text) => gekonnt(await freundeApp.schicken(String(id), "text", { text })));
+profilHandler("freunde:empfehlen", async (id, was, text) => {
+  const favorit = was?.favoriteId ? favorites.find((f) => f.id === String(was.favoriteId)) : null;
+  const quelle = favorit ? { titel: cleanBaseMediaTitle(favorit.title, favorit.url) || favorit.title, url: favorit.url, anbieter: favorit.providerName, bild: favorit.thumbnail, typ: favorit.type }
+    : { titel: was?.titel, url: was?.url, anbieter: was?.anbieter, bild: was?.bild, typ: was?.typ };
+  gekonnt(await freundeApp.schicken(String(id), "empfehlung", { ...quelle, text }));
+  return { text: `„${quelle.titel}“ ist empfohlen.` };
+});
+profilHandler("freunde:reagieren", async (id, folge, zeichen, text) => gekonnt(await freundeApp.schicken(String(id), "reaktion",
+  { key: taste.titelSchluessel(folge?.titel), titel: folge?.titel, staffel: folge?.staffel, folge: folge?.folge, zeichen, text })));
+/** Eine Empfehlung auf die Watchlist oder gleich ansehen. Die Adresse kommt von jemand anderem: nur bekannte Anbieter. */
+profilHandler("freunde:empfehlung-nehmen", async (id, nachrichtId, ansehen) => {
+  const e = (freundeApp.postfach.verlauf.get(String(id)) || []).find((n) => n.id === nachrichtId && n.art === "empfehlung");
+  const provider = e ? providerForWatchpartyUrl(e.url, e.anbieter) : null;
+  if (!provider || istFreierAnbieter(provider)) throw new Error("Den Anbieter dazu hast du nicht eingerichtet.");
+  if (ansehen === true) {
+    activeFavoriteId = null;
+    await navigateProvider(provider, e.url);
+    return {};
+  }
+  const ergebnis = await trefferAufWatchlist({ providerId: provider.id, url: e.url, title: e.titel, thumbnail: e.bild, type: e.typ });
+  if (!ergebnis.added) throw new Error(ergebnis.reason || "Das hat nicht geklappt.");
+  return { text: ergebnis.already ? `„${e.titel}“ steht schon auf deiner Watchlist.` : `„${e.titel}“ steht auf deiner Watchlist.` };
+});
+/**
+ * Bilder aus Empfehlungen nur von Anbietern und Bilddiensten, die ELFIX ohnehin
+ * abruft. Eine fremde Adresse verriete dem Absender, wann und wo man sie ansieht.
+ */
+function bildVonBekannt(adresse) {
+  try {
+    const url = new URL(adresse);
+    const hosts = [...enabledProviders().map((p) => { try { return new URL(p.startUrl).host; } catch { return ""; } }), "image.tmdb.org", "s4.anilist.co", "i.ytimg.com"].filter(Boolean);
+    return hosts.some((h) => url.host === h || url.host.endsWith(`.${h.replace(/^www\./, "")}`));
+  } catch { return false; }
+}
+/** Alles zu einem Freund: Verlauf und Vergleich. */
+profilHandler("freunde:seite", (id) => {
+  const freund = freundeApp.freund(String(id));
+  if (!freund) throw new Error("Das ist kein Freund mehr.");
+  freundeApp.lesen(freund.id);
+  const karte = freundeApp.karteVon(freund.id);
+  let vergleich = null;
+  if (karte) {
+    const ich = eigeneKarte();
+    const seiten = loadTasteCache()?.pages || {};
+    const vorschlaege = tasteCache?.personal?.items || [];
+    vergleich = { ...freundeKarte.vergleichen(ich, karte), ich: { woche: ich.woche, gesamt: ich.gesamt, genres: ich.genres, erfolge: ich.erfolge.length },
+      er: { woche: karte.woche, gesamt: karte.gesamt, genres: karte.genres, erfolge: karte.erfolge },
+      beide: fuerKind(freundeKarte.fuerBeide(vorschlaege, (v) => seiten[v.url]?.genres, ich, karte)) };
+  }
+  const gesehen = new Set();
+  const folgen = [...loadSitzungen()].filter((s) => s.abgeschlossen && s.titel && !statistik.istVideoQuelle(s))
+    .sort((a, b) => Date.parse(b.begonnenAm) - Date.parse(a.begonnenAm)).flatMap((s) => {
+      const f = { titel: s.titel, staffel: Number(s.season) || 0, folge: Number(s.episode) || 0 };
+      const k = JSON.stringify(f);
+      if (gesehen.has(k)) return [];
+      gesehen.add(k);
+      return [f];
+    }).slice(0, 12);
+  return { verlauf: freundeApp.verlauf(freund.id).map((n) => (n.bild && !bildVonBekannt(n.bild) ? { ...n, bild: "" } : n)), vergleich, folgen, zeichen: freundePost.ZEICHEN };
+});
+/** Rangliste, Erfolge und was bei Freunden los ist. */
+profilHandler("freunde:uebersicht", () => {
+  const ich = eigeneKarte();
+  const profil = profilAblage.aktives();
+  const leute = freundeApp.liste().map((f) => ({ id: f.id, name: f.spitz || f.name, farbe: f.farbe, zeichen: f.zeichen, karte: freundeApp.karteVon(f.id) })).filter((f) => f.karte);
+  return { erfolge: erfolgeStand, aktivitaeten: freundeApp.aktivitaeten(),
+    rangliste: leute.length ? freundeKarte.rangliste([{ id: "ich", name: profil.name, farbe: profil.farbe, zeichen: profil.zeichen, ich: true, karte: ich }, ...leute]) : [] };
+});
+
+// --- Der Link zum Hinzufuegen --------------------------------------------------------------
+
+/** https://relay/freund/CODE - oder leer, wenn das Relay keine Webadresse hat. */
+function freundLink() {
+  const code = freunde.stand?.ich?.code || "";
+  try {
+    const url = new URL(String(settings.watchparty?.serverUrl || "").replace(/^ws/, "http"));
+    return code && /^https?:$/.test(url.protocol) ? `${url.origin}/freund/${code}` : "";
+  } catch { return ""; }
+}
+ipcMain.handle("freunde:link", () => {
+  const adresse = freundLink();
+  return { adresse, svg: adresse ? qr.alsSvg(adresse, { hell: "#ffffff", dunkel: "#0b0f16" }) : "" };
+});
+// Aus dem Browser zurueck in die App. Hinzugefuegt wird nie von selbst: der Code
+// steht im Feld, geklickt wird hier.
+let wartenderFreundCode = "";
+function elfixLink(argumente) {
+  const code = (argumente || []).map((a) => /^elfix:\/\/freund\/([A-Za-z0-9-]{8,12})\/?$/.exec(String(a))?.[1]).find(Boolean);
+  if (!code) return;
+  wartenderFreundCode = code.toUpperCase();
+  if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isLoading()) mainWindow.webContents.send("profil:oeffnen", freundCodeAbholen());
+}
+function freundCodeAbholen() {
+  const code = wartenderFreundCode;
+  wartenderFreundCode = "";
+  return { code };
+}
+ipcMain.handle("profil:link-abholen", () => freundCodeAbholen());
+
+// --- Hey ELFIX: Profile und Freunde ------------------------------------------------------------
+
+/**
+ * Jeder Satz an Hey ELFIX, gesprochen oder getippt. Profile und Freunde gehen
+ * vorweg ihren eigenen Weg; alles andere an den Assistenten.
+ */
+async function satzVerarbeiten(ereignis) {
+  const beginn = Date.now();
+  if (!profilFrei) {
+    assistentAntworten("Wähle zuerst aus, wer schaut.", { art: "fehler" });
+    assistentPhaseSetzen("bereit");
+    return { getan: "gesperrt", weg: "regel", ms: 0 };
+  }
+  const wunsch = profilSprache.verstehen(ereignis?.roh || ereignis?.text, { profile: profilAblage.alle().map((p) => p.name),
+    freunde: profilAblage.aktives()?.freunde ? freundeApp.liste().flatMap((f) => [f.spitz, f.name]).filter(Boolean) : [] });
+  if (!wunsch) return sprachassistentHolen().verarbeiten(ereignis);
+  const antwort = await assistentProfil(wunsch);
+  assistentAntworten(antwort.text || "Das hat nicht geklappt.", { art: antwort.ok ? "ok" : "fehler", schluessel: `profil-${wunsch.aktion}` });
+  assistentPhaseSetzen("bereit");
+  return { getan: `profil-${wunsch.aktion}`, weg: "regel", ms: Date.now() - beginn };
+}
+
+async function assistentProfil({ aktion, name = "" } = {}) {
+  const befehle = require("../shared/sprachbefehle");
+  const finden = (liste, felder) => {
+    const punkte = liste.map((e) => [Math.max(...felder(e).filter(Boolean).map((n) => befehle.titelPunkte(name, n))), e]).sort((a, b) => b[0] - a[0]);
+    return punkte[0]?.[0] >= 0.6 && !(punkte[1]?.[0] === punkte[0][0]) ? punkte[0][1] : null;
+  };
+  try {
+    if (aktion === "wechseln") {
+      const ziel = finden(profilAblage.alle(), (p) => [p.name]);
+      if (!ziel) return { ok: false, text: `Ein Profil „${name}“ gibt es nicht.` };
+      if (ziel.id === profilAblage.aktiv) return { ok: true, text: `Du bist schon bei ${ziel.name}.` };
+      // Eine PIN sagt man nicht laut: dann geht das Fenster auf.
+      if (profilSchutz.wechselPin(profilAblage.alle(), ziel, offenesProfil())) {
+        await enterHomeMode().catch(() => {});
+        mainWindow?.webContents.send("profil:oeffnen", { wechseln: ziel.id });
+        return { ok: true, text: `Gib die PIN für ${ziel.name} ein.` };
+      }
+      setTimeout(() => { profilOeffnen(ziel.id).catch(() => {}); }, 2500);
+      return { ok: true, text: `Ich wechsle zu ${ziel.name}.` };
+    }
+    if (!profilAblage.aktives()?.freunde) return { ok: false, text: "Freunde sind in diesem Profil ausgeschaltet." };
+    const liste = freundeApp.liste();
+    if (aktion === "wer_ist_da") {
+      const da = liste.filter((f) => f.online);
+      return { ok: true, text: da.length ? da.map((f) => `${f.spitz || f.name}${f.spielt ? ` schaut ${f.spielt.titel}` : ""}`).join(", ") : "Gerade ist niemand online." };
+    }
+    const freund = finden(liste, (f) => [f.spitz, f.name]);
+    if (!freund) return { ok: false, text: name ? `„${name}“ ist nicht in deiner Freundesliste.` : "Wen meinst du?" };
+    if (aktion === "einladen") return { ok: true, text: (await freundEinladen(freund.id)).text };
+    if (aktion === "mitschauen") return { ok: true, text: (await mitschauenFragen(freund.id)).text };
+    return { ok: false, text: "Das geht nicht." };
+  } catch (fehler) {
+    return { ok: false, text: String(fehler?.message || fehler) };
+  } finally {
+    profilStandSenden();
+  }
+}
+
 function geraeteSettings() {
   return settings.geraete || {};
 }
@@ -9949,8 +10986,15 @@ let hochrechner = null;
 let hochrechnerLauf = Promise.resolve();
 
 function hochrechnerZugang() {
-  const key = settings.geraete?.enabled ? settings.geraete.key : "";
-  return key ? geraeteSchluessel.hochrechnerZugang(key) : "";
+  const { enabled, key } = hauptWerte().geraete || {};
+  return enabled && key ? geraeteSchluessel.hochrechnerZugang(key) : "";
+}
+
+// Der Fernseher kann mit jedem Profil dieses Haushalts laufen, egal welches hier
+// gerade offen ist.
+function hochrechnerZugaenge() {
+  const haupt = hochrechnerZugang();
+  return haupt ? [haupt, ...profilAblage.liste.profile.map((p) => geraeteSchluessel.hochrechnerZugang(p.key))] : [];
 }
 
 function hochrechnerMelden(text = "") {
@@ -10033,7 +11077,7 @@ function syncHochrechner({ laden = false } = {}) {
       return;
     }
     if (!hochrechner) {
-      hochrechner = new Hochrechner({ ordner: HOCHRECHNER_DIR, zugang: hochrechnerZugang,
+      hochrechner = new Hochrechner({ ordner: HOCHRECHNER_DIR, zugang: hochrechnerZugaenge,
         log: (text) => console.log(text), programm: "" });
     }
     // Nach der Firewall fragt nur, wer den Fernseher bedient.
@@ -10369,6 +11413,8 @@ function syncGeraete() {
     geraetTyp: "pc",
     geraetGeheimnis: settings.watchparty?.deviceSecret || ""
   });
+  syncHaushalt();
+  syncFreunde();
   // Nach dem Einrichten einmal nachsehen, ob etwas hinaus muss - beim Start
   // ist das der ganze Bestand, wenn dieses Geraet neu dazugekommen ist.
   geraeteAbgleichSpaeter(1000);
@@ -11684,7 +12730,7 @@ function uebernehmeWatchpartyRaum(key, raum, vorlaeufigerEintrag = null) {
     if (!favorite) return;
     // Die offene Folge zaehlt, nicht der Stand aus dem Raum: man schaut ja
     // gerade hier.
-    const offen = activeView?.webContents?.getURL() || "";
+    const offen = spielerLauf?.url || activeView?.webContents?.getURL() || "";
     if (offen && istGleicheSerie(offen, favorite.url)) {
       favorite.url = offen;
       favorite.normalizedUrl = normalizeFavoriteUrl(offen);
@@ -13680,6 +14726,8 @@ let spielerSession = null;
 let spielerView = null;
 /** Was gerade laeuft: Anbieter, Folgenadresse, Quelle, Titel. */
 let spielerLauf = null;
+// Der letzte gemeldete Stand des eigenen Players (Stelle, Dauer, Ton).
+let spielerLetzterStand = null;
 let spielerUpscalingStatus = null;
 let spielerRtx = null;
 // Anime4K auch fuer Animation auf Serien-/Film-Anbietern. Dieselben lokal
@@ -17713,6 +18761,7 @@ function sitzungBeenden(stand) {
   if (urteil.ablegen) sitzungAblegen(urteil.ablegen);
   else if (urteil.verwerfen) sitzungVerwerfen(urteil.verwerfen);
   saveSitzungen();
+  sozialNachSitzung(urteil.ablegen);
 }
 
 // Alles offene schliessen: beim Anbieterwechsel, beim Schliessen einer Ansicht
@@ -17985,6 +19034,8 @@ function zeitraumGrenzen(name, jetzt = Date.now()) {
   switch (String(name || "")) {
     case "7tage": return { von: vorTagen(6), bis: jetzt };
     case "30tage": return { von: vorTagen(29), bis: jetzt };
+    // Ab Montag - fuer die Rangliste unter Freunden.
+    case "woche": return { von: freundeKarte.wochenbeginn(heute).getTime(), bis: jetzt };
     case "monat": return { von: new Date(heute.getFullYear(), heute.getMonth(), 1).getTime(), bis: jetzt };
     case "jahr": return { von: new Date(heute.getFullYear(), 0, 1).getTime(), bis: jetzt };
     case "alles": return { von: Number.NEGATIVE_INFINITY, bis: jetzt };
@@ -18947,6 +19998,18 @@ function loadTasteCache() {
     // Sie muessen mit weg, sonst zeigt die Startseite sie weiter an.
     if (veraltet) lauf.poolVerwerfen();
   } catch {
+    if (!profilAblage.istHaupt() && !fs.existsSync(TASTE_FILE)) {
+      // Ein neues Profil faengt nicht bei null an: was auf den Anbieterseiten
+      // steht, ist fuer alle dasselbe. Nur was gezeigt und vorgeschlagen wurde,
+      // gehoert dem anderen Menschen.
+      try {
+        const vorlage = JSON.parse(fs.readFileSync(path.join(DATA_DIR, "taste-cache.json"), "utf8"));
+        if (Number(vorlage?.version) === TASTE_CACHE_VERSION) {
+          tasteCache = { version: TASTE_CACHE_VERSION, pages: vorlage.pages || {}, lists: vorlage.lists || {}, anzeigen: {}, personal: null };
+          return tasteCache;
+        }
+      } catch { /* dann eben leer */ }
+    }
     tasteCache = { version: TASTE_CACHE_VERSION, pages: {}, lists: {}, anzeigen: {}, personal: null };
   }
   return tasteCache;
@@ -20419,17 +21482,32 @@ function isStoChannelArtworkUrl(value) {
   }
 }
 
+// Die Einstellungen des Hauptprofils, solange ein anderes laeuft: sein Schluessel
+// und seine Raeume gehoeren in settings.json und duerfen dort stehen bleiben.
+let hauptEinstellungen = null;
+
+function hauptWerte() {
+  return profilAblage.istHaupt() ? settings : hauptEinstellungen || {};
+}
+
 function loadSettings() {
   try {
     const roh = nutzerdatenLesen(SETTINGS_FILE, "settings", null);
-    return roh ? normalizeSettings(roh) : defaultSettings();
+    if (profilAblage.istHaupt()) return roh ? normalizeSettings(roh) : defaultSettings();
+    hauptEinstellungen = roh || defaultSettings();
+    return normalizeSettings(profile.einstellungenMischen(hauptEinstellungen,
+      nutzerdatenLesen(PROFIL_EINSTELLUNGEN_FILE, "", null), profilAblage.aktives()));
   } catch {
     return defaultSettings();
   }
 }
 
 function saveSettings() {
-  return nutzerdatenSchreiben(SETTINGS_FILE, JSON.stringify(settings, null, 2));
+  if (profilAblage.istHaupt()) return nutzerdatenSchreiben(SETTINGS_FILE, JSON.stringify(settings, null, 2));
+  const { gemeinsam, eigen } = profile.einstellungenTrennen(settings, hauptEinstellungen);
+  hauptEinstellungen = gemeinsam;
+  const geschrieben = nutzerdatenSchreiben(SETTINGS_FILE, JSON.stringify(gemeinsam, null, 2));
+  return nutzerdatenSchreiben(PROFIL_EINSTELLUNGEN_FILE, JSON.stringify(eigen, null, 2)) && geschrieben;
 }
 
 async function readPageMetadata(view) {
@@ -21104,6 +22182,7 @@ function ensureDataDir() {
       fs.cpSync(LEGACY_DATA_DIR, DATA_DIR, { recursive: true });
     }
     fs.mkdirSync(DATA_DIR, { recursive: true });
+    if (PROFIL_DIR !== DATA_DIR) fs.mkdirSync(PROFIL_DIR, { recursive: true });
     return true;
   } catch (fehler) {
     if (ablageSchreibfehlerMelden(fehler)) return false;

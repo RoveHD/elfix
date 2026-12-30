@@ -1071,7 +1071,7 @@ const SYSTEM = [
   `- Einstellungen: ${katalog.beschreibung()}`,
   "- Jede Einstellung, Design, Farbe, Schrift, Startseite, Werbeblocker, SponsorBlock, Ton-Verstärkung, Upscaling-Verfahren/Auflösung = einstellung. Nachtmodus = leise Stellen lauter; lautstaerke_angleichen = gleiche Lautstärke je Quelle.",
   `- Aktionen: ${AKTIONEN.map((a) => `${a.id} (${a.text})`).join("; ")}.`,
-  "- Watchparty starten/teilen, beitreten, verlassen, wer ist online = watchparty. Freunde einladen gibt es in ELFIX nicht (Räume laufen über einen Code): dann watchparty status.",
+  "- Watchparty starten/teilen, beitreten, verlassen, wer ist online = watchparty. Freunde einladen: watchparty status.",
   "- Bildqualität/Auflösung des Streams (1080p, 720p, beste) = qualitaet. Upscaling-Auflösung (4K, 1440p) = einstellung upscaling_aufloesung.",
   "- Auf YouTube: Video Nummer N, das zweite Video, das Video mit X = youtube_video. Kanal öffnen, Kanal von X, neuestes Video von X = youtube_kanal. Nächstes Video, zurück, Abos, später ansehen, Shorts, runterscrollen = youtube.",
   "- Name oder Suchwort steht im Satz selbst - nie eins aus dem Gespräch nehmen.",

@@ -989,6 +989,13 @@ function bindEvents() {
     openSearchView().catch(() => {});
   });
   api.getGeraeteStatus?.().then(renderGeraeteStatus).catch(() => {});
+  api.onProfilStand?.((stand) => profilFenster?.setzen(stand));
+  api.onProfilOeffnen?.((wunsch) => { profilFensterOeffnen(wunsch).catch(() => {}); });
+  api.profilStand?.().then(async (stand) => {
+    profilFenster?.setzen(stand);
+    const link = await api.profilLinkAbholen?.();
+    if (link?.code) await profilFensterOeffnen(link);
+  }).catch(() => {});
   api.onWatchpartyLive?.(showWatchpartyLive);
   api.onWatchpartyWatchstate?.(showWatchpartyStand);
   watchpartyLiveLeave?.addEventListener("click", toggleWatchpartyLive);
@@ -3016,6 +3023,10 @@ async function handleHomeAction(action) {
     await showWatchparty();
     return;
   }
+  if (action === "profile") {
+    await profilFensterOeffnen();
+    return;
+  }
   if (action === "settings" || action === "add-provider") {
     await openSettings(action === "add-provider" ? "add-provider" : "settings");
     return;
@@ -3267,6 +3278,73 @@ const elfixChat = window.ElfixChat?.erstellen(document.querySelector("#elfixChat
 });
 function elfixChatZeigen(an = settings.assistent?.chat !== false) {
   elfixChat?.zeigen(an);
+}
+
+// Profile und Freunde (profil-ui.js).
+const profilFenster = window.ProfilUi?.erstellen(document.querySelector("#profilFenster"), {
+  api,
+  hinweis: (text) => { if (text) showToast(text); },
+  titel: () => favorites.filter((f) => f.customThumbnail || f.thumbnail).map((f) => ({ id: f.id, titel: displayFavoriteTitle(f), bild: f.customThumbnail || f.thumbnail })),
+  kopieren: (text) => navigator.clipboard.writeText(text).then(() => true, () => false),
+  aufStand: profilStandZeigen
+});
+
+/** Die Punkte im Kartenmenue: empfehlen, weitergeben, verstecken. */
+function profilEintraege(titel, item, favorit = null) {
+  const stand = profilFenster?.stand();
+  if (!stand || !titel) return [];
+  const eintraege = [];
+  if (stand.freunde.gewollt && stand.freunde.freunde.length) {
+    eintraege.push({ gruppe: "info", symbol: "➦", text: "Einem Freund empfehlen",
+      tun: () => profilFenster.empfehlen(favorit ? { titel, favoriteId: favorit.id } : { titel, url: item.url, anbieter: item.providerName, bild: item.image, typ: item.type }) });
+  }
+  if (favorit && stand.profile.some((p) => !p.aktiv && !p.gast)) {
+    eintraege.push({ gruppe: "info", symbol: "⇥", text: "An ein anderes Profil geben", tun: () => profilFenster.titelGeben(favorit.id, titel) });
+  }
+  if (favorit && stand.freunde.gewollt) {
+    const weg = stand.versteckt.some((t) => t.titel === titel);
+    eintraege.push({ gruppe: "info", symbol: weg ? "◉" : "◌", text: weg ? "Freunden wieder zeigen" : "Vor Freunden verstecken", tun: () => profilFenster.verstecken(titel, !weg) });
+  }
+  return eintraege;
+}
+
+async function profilFensterOeffnen(wunsch = {}) {
+  // Eine Anbieterseite liegt als eigenes Fenster ueber der Oberflaeche und
+  // wuerde den Dialog verdecken.
+  if (currentRoute?.startsWith("provider:")) await showHome();
+  await profilFenster?.oeffnen(wunsch);
+}
+
+/** Der Kreis in der Kopfzeile, die Zahl in der Leiste, die Geraeteseite. */
+function profilStandZeigen(stand) {
+  const aktiv = stand.profile.find((profil) => profil.aktiv);
+  const kreis = document.querySelector("#homeProfile");
+  if (kreis && aktiv) {
+    kreis.textContent = aktiv.bild ? "" : window.ProfilUi.kuerzel(aktiv);
+    if (aktiv.bild) kreis.append(Object.assign(document.createElement("img"), { src: aktiv.bild, alt: "" }));
+    kreis.style.setProperty("--profil-farbe", aktiv.farbe);
+    kreis.title = `${aktiv.name} – Profile & Freunde`;
+  }
+  const offen = stand.einladungen.length + (stand.fragenMit?.length || 0) + (stand.freunde.gewollt
+    ? stand.freunde.anfragen.length + stand.freunde.freunde.reduce((summe, f) => summe + (f.ungelesen || 0), 0) : 0);
+  const zahl = document.querySelector("#freundeBadge");
+  if (zahl) {
+    zahl.textContent = offen ? String(offen) : "";
+    zahl.classList.toggle("is-hidden", !offen);
+  }
+  // Der Geraeteschluessel gehoert dem Hauptprofil. In einem anderen steht hier
+  // dessen eigener: zum Kopieren auf Handy oder Fernseher, nicht zum Aendern.
+  const neben = Boolean(aktiv && aktiv.id !== "haupt");
+  if (geraeteKey) geraeteKey.readOnly = neben;
+  const name = document.querySelector("#geraeteName");
+  if (name) name.disabled = neben;
+  for (const knopf of [geraeteKeyUse, geraeteKeyNew, geraeteDisconnect]) knopf?.classList.toggle("is-hidden", neben);
+  const erklaerung = document.querySelector("#geraeteKeyHinweis");
+  if (erklaerung) {
+    erklaerung.textContent = neben
+      ? `Der Schlüssel von „${aktiv.name}“. Auf Handy oder Fernseher eingetragen, läuft dort dieses Profil. Ändern lässt er sich nicht; der Abgleich selbst wird im Hauptprofil ein- und ausgeschaltet.`
+      : "Auf dem ersten Gerät erzeugen, auf allen anderen eintragen. Gehört nicht in einen Chat.";
+  }
 }
 
 function assistentPhaseZeigen(phase, text = "") {
@@ -7485,6 +7563,7 @@ function vorschlagEintraege(item) {
     text: "Trailer ansehen",
     tun: () => trailerZeigen(item.title, item.url)
   });
+  eintraege.push(...profilEintraege(item.title, item));
   return eintraege;
 }
 
@@ -10412,6 +10491,8 @@ function favoriteCard(favorite, allowRemove, options = {}) {
     }
   });
 
+  eintraege.push(...profilEintraege(displayFavoriteTitle(favorite), null, favorite));
+
   if (options.allowLibraryRemove && verlaufLohnt) {
     eintraege.push({
       gruppe: "info",
@@ -10828,6 +10909,8 @@ function sidebarRouteForAction(action) {
   if (action === "calendar") return "calendar";
   if (action === "settings") return "settings";
   if (action === "add-provider") return "add-provider";
+  // Ein Fenster, keine Ansicht: leuchtet nie als "hier bist du".
+  if (action === "profile") return "profile";
   if (action === "help") return "help";
   return "start";
 }

@@ -35,7 +35,8 @@ const bruecke = window.elfixSpieler || {
   fehler() {}, schliessen() {}, vollbild() {}, miniStatus() {}, folgen() {}, wechseln() {}, hoster() {}, filler() { return Promise.resolve(null); },
   anbieterSeite() { return Promise.resolve("fehlgeschlagen"); },
   takt() {}, aktion() {}, aufLeiste() {}, tempo() {}, aufTempo() {},
-  chatStatus() { return Promise.resolve({ active: false, messages: [] }); }, chatSenden() { return Promise.resolve({ ok: false }); }, aufChat() {}
+  chatStatus() { return Promise.resolve({ active: false, messages: [] }); }, chatSenden() { return Promise.resolve({ ok: false }); }, aufChat() {},
+  aufAnfrage() {}, anfrageAntwort() {}
 };
 
 /*
@@ -2372,7 +2373,7 @@ function bereitFuerStart(stelle, hoechstens) {
 // Skript gebaut: es gehoert zu keinem Bedienelement.
 let sprachHinweisUhr = 0;
 let sprachHinweisFeld = null;
-function sprachHinweisZeigen(text) {
+function sprachHinweisZeigen(text, symbol = "🎙") {
   const inhalt = String(text || "").slice(0, 160);
   if (!inhalt) return;
   let feld = sprachHinweisFeld;
@@ -2387,11 +2388,44 @@ function sprachHinweisZeigen(text) {
       + "text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis";
     document.body.appendChild(feld);
   }
-  feld.textContent = `🎙 ${inhalt}`;
+  feld.textContent = `${symbol} ${inhalt}`;
   feld.style.opacity = "1";
   clearTimeout(sprachHinweisUhr);
   sprachHinweisUhr = setTimeout(() => { feld.style.opacity = "0"; }, 2400);
 }
+
+// "Mia möchte mitschauen" - die Frage steht oben im Bild, bis sie beantwortet
+// ist oder verfällt. Der Name kommt von jemand anderem: nur textContent.
+const mitschauFelder = new Map();
+bruecke.aufAnfrage?.(({ id, text, weg } = {}) => {
+  const alt = mitschauFelder.get(id);
+  if (alt) { clearTimeout(alt.uhr); alt.feld.remove(); mitschauFelder.delete(id); }
+  if (weg || !id || !text) return;
+  const feld = document.createElement("div");
+  feld.setAttribute("role", "alertdialog");
+  feld.setAttribute("aria-label", "Anfrage zum Mitschauen");
+  feld.style.cssText = `position:fixed;top:${76 + mitschauFelder.size * 64}px;left:50%;transform:translateX(-50%);z-index:2147483000;display:flex;align-items:center;gap:10px;`
+    + "padding:10px 12px 10px 18px;border-radius:16px;background:rgba(10,10,14,.92);color:#fff;font:600 15px/1.3 system-ui,sans-serif;box-shadow:0 8px 28px rgba(0,0,0,.45);max-width:86vw";
+  const satz = document.createElement("span");
+  satz.textContent = String(text).slice(0, 200);
+  feld.append(satz);
+  for (const [name, ja, farbe] of [["Annehmen", true, "#3b82f6"], ["Ablehnen", false, "rgba(255,255,255,.16)"]]) {
+    const knopf = document.createElement("button");
+    knopf.type = "button";
+    knopf.textContent = name;
+    knopf.style.cssText = `border:0;border-radius:11px;padding:9px 14px;background:${farbe};color:#fff;font:inherit;cursor:pointer;white-space:nowrap`;
+    knopf.addEventListener("click", (ereignis) => {
+      ereignis.stopPropagation();
+      clearTimeout(mitschauFelder.get(id)?.uhr);
+      feld.remove();
+      mitschauFelder.delete(id);
+      bruecke.anfrageAntwort(id, ja);
+    });
+    feld.append(knopf);
+  }
+  document.body.append(feld);
+  mitschauFelder.set(id, { feld, uhr: setTimeout(() => { feld.remove(); mitschauFelder.delete(id); }, 3 * 60 * 1000) });
+});
 
 function fernSteuern(auftragFern) {
   const befehl = auftragFern.befehl;
