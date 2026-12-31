@@ -2058,7 +2058,7 @@ public class MainActivity extends Activity {
         chromeHolder.addView(appChrome, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        appChrome.addView(brandLogoView(), new LinearLayout.LayoutParams(dp(116), dp(42)));
+        appChrome.addView(brandLogoView(), new LinearLayout.LayoutParams(dp(106), dp(42)));
 
         // Die Knoepfe stehen in einer eigenen Leiste, und die Leiste in einem
         // Schieber.
@@ -2169,7 +2169,7 @@ public class MainActivity extends Activity {
     private LinearLayout.LayoutParams headerSlot() {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        params.leftMargin = dp(6);
+        params.leftMargin = dp(5);
         return params;
     }
 

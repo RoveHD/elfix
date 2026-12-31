@@ -28,7 +28,7 @@ const VIDEO = process.env.VIDEO || "";
 const RELAY_PORT = 8787;
 const SEITE_PORT = 8790;
 const RELAY = `ws://127.0.0.1:${RELAY_PORT}`;
-const FOLGE = `http://127.0.0.1:${SEITE_PORT}/anime/stream/probe/staffel-1/episode-5`;
+const FOLGE = `http://127.0.0.1:${SEITE_PORT}/anime/stream/probe/staffel-1/episode-5/probe`; // so geschrieben bleibt es bei der Anbieterseite: der eigene Player braeuchte einen echten Hoster
 
 const adb = (...a) => execFileSync("adb", a, { encoding: "utf8", maxBuffer: 1 << 26, timeout: 60000 });
 const schale = (befehl) => adb("shell", befehl);
@@ -208,14 +208,14 @@ async function freunde() {
   const feld = await bis(() => sicht().find((e) => /EditText/.test(e.art)));
   schale(`input tap ${Math.round(feld.x)} ${Math.round(feld.y)}`);
   await warte(1500);
-  schreiben("Gleich Probe");
+  schreiben("Gleich");
   await r.app.schicken(elias.id, "text", { text: "Sag Bescheid" });
   await finde("Sag Bescheid");
   bild("tastatur");
-  pruefe("Beim Schreiben kommt eine Nachricht, und das Getippte bleibt", sicht().some((e) => /EditText/.test(e.art) && e.text === "Gleich Probe"), sicht().filter((e) => /EditText/.test(e.art)));
+  pruefe("Beim Schreiben kommt eine Nachricht, und das Getippte bleibt", sicht().some((e) => /EditText/.test(e.art) && e.text === "Gleich"), sicht().filter((e) => /EditText/.test(e.art)));
   await tippe("Senden");
-  pruefe("David liest die Antwort", await bis(() => r.gemeldet.some((t) => t.endsWith("Gleich Probe"))), r.gemeldet);
-  pruefe("Das Feld ist wieder leer", await bis(() => sicht().some((e) => /EditText/.test(e.art) && e.text !== "Gleich Probe")));
+  pruefe("David liest die Antwort", await bis(() => r.gemeldet.some((t) => t.endsWith("Gleich"))), r.gemeldet);
+  pruefe("Das Feld ist wieder leer", await bis(() => sicht().some((e) => /EditText/.test(e.art) && e.text !== "Gleich")));
   schale("input keyevent 111");
   await warte(700);
   bild("chat");
@@ -283,6 +283,7 @@ async function freunde() {
   if (VIDEO) seiteAnbieten();
   for (const p of [RELAY_PORT, SEITE_PORT]) adb("reverse", `tcp:${p}`, `tcp:${p}`);
   adb("logcat", "-c");
+  schale("settings put secure immersive_mode_confirmations confirmed");
   ablegen("shared_prefs/elflix_watchparty.xml", `<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map><boolean name="enabled" value="false" /><string name="serverUrl">${RELAY}</string></map>\n`);
   ablegen("files/providers.json", JSON.stringify([{ id: "probe", name: "Probe", startUrl: `http://127.0.0.1:${SEITE_PORT}/`, searchUrl: "", logo: "PR", enabled: true, adblockEnabled: true, sortOrder: 0 }]));
   await starten();
