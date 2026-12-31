@@ -1905,12 +1905,6 @@ public class MainActivity extends Activity {
         View logo = brandLogoView();
         appChrome.addView(logo, new LinearLayout.LayoutParams(dp(96), dp(30)));
         appChrome.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
-        // Der Weg zu den Anbietern. Die untere Leiste ist voll - fuenf Reiter
-        // sind das Aeusserste, was dort lesbar bleibt -, und auf der
-        // Startseite stehen die Kacheln nicht mehr von selbst. Also hier, wo
-        // er auf jeder eigenen Seite dasteht.
-        appChrome.addView(MobileViews.iconButton(this, R.drawable.ic_nav_anbieter,
-            this::zeigeAnbieter), new LinearLayout.LayoutParams(dp(MobileViews.TOUCH_TARGET), dp(MobileViews.TOUCH_TARGET)));
         appChrome.addView(MobileViews.iconButton(this, R.drawable.ic_nav_search,
             () -> showGlobalSearch("")), new LinearLayout.LayoutParams(dp(MobileViews.TOUCH_TARGET), dp(MobileViews.TOUCH_TARGET)));
         profilKnopf = new FrameLayout(this);
@@ -2058,7 +2052,7 @@ public class MainActivity extends Activity {
         chromeHolder.addView(appChrome, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        appChrome.addView(brandLogoView(), new LinearLayout.LayoutParams(dp(106), dp(42)));
+        appChrome.addView(brandLogoView(), new LinearLayout.LayoutParams(dp(132), dp(42)));
 
         // Die Knoepfe stehen in einer eigenen Leiste, und die Leiste in einem
         // Schieber.
@@ -2096,12 +2090,6 @@ public class MainActivity extends Activity {
         // unteren Leiste; die wird am Fernseher ausgeblendet.
         kopfLeiste.addView(tvNavTab("home", R.drawable.ic_nav_home, "Start",
             this::showHome), headerSlot());
-        // Die Anbieter. Sie standen als Reihe auf der Startseite und sonst
-        // nirgends - wer sie dort ausblendet, hatte keinen Weg mehr zu ihnen.
-        // Jetzt stehen sie hier, auf jeder Seite erreichbar, und die Reihe auf
-        // der Startseite ist freiwillig geworden.
-        kopfLeiste.addView(tvNavTab("anbieter", R.drawable.ic_nav_anbieter, "Anbieter",
-            this::zeigeAnbieter), headerSlot());
         kopfLeiste.addView(tvNavTab("search", R.drawable.ic_nav_search, "Suche",
             () -> showGlobalSearch("")), headerSlot());
         kopfLeiste.addView(tvNavTab("favorites", R.drawable.ic_nav_favorite, "Favoriten",
@@ -2122,8 +2110,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams profilMasse = new LinearLayout.LayoutParams(dp(44), dp(44));
         profilMasse.leftMargin = dp(8);
         // Neben dem Schieber, nicht darin: mit ihm war die Leiste breiter als der
-        // Platz, und der Knopf stand unsichtbar hinter dem rechten Rand. Das
-        // kleinere Logo und die engeren Abstaende geben die 52 dp wieder her.
+        // Platz, und der Knopf stand unsichtbar hinter dem rechten Rand.
         profilKnopf.setId(View.generateViewId());
         profilKnopf.setNextFocusRightId(profilKnopf.getId());
         appChrome.addView(profilKnopf, profilMasse);
@@ -2169,7 +2156,7 @@ public class MainActivity extends Activity {
     private LinearLayout.LayoutParams headerSlot() {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        params.leftMargin = dp(5);
+        params.leftMargin = dp(10);
         return params;
     }
 
@@ -2587,8 +2574,7 @@ public class MainActivity extends Activity {
         // Er war die Reihe, durch die man jedes Mal hindurchblaetterte: drei
         // Kacheln, die sich nie aendern, mitten zwischen dem, was laeuft, und
         // dem, was vorgeschlagen wird. Erreichbar sind die Anbieter weiterhin
-        // immer - "Anbieter" in der Kopfzeile fuehrt auf ihre eigene Seite,
-        // und von dort geht es mit einem Druck hinein.
+        // ueber Suche, Verlauf und diese Reihe (Einstellungen > Startseite).
         if (zeigt(Startseite.ANBIETER)) {
             addSpacing(page, TvViews.sectionHeader(this, "Deine Anbieter", "Alle anzeigen",
                 this::zeigeAnbieter), TvViews.SECTION_GAP);
@@ -4301,8 +4287,7 @@ public class MainActivity extends Activity {
                 Bibliothek.WEITERSCHAUEN, 8);
         }
 
-        // Der Anbieterrost steht hier nur noch, wenn er bestellt ist - er hat
-        // seine eigene Seite bekommen (der Knopf oben rechts). Begruendung
+        // Der Anbieterrost steht hier nur noch, wenn er bestellt ist. Begruendung
         // steht bei Startseite.ANBIETER.
         if (zeigt(Startseite.ANBIETER)) {
             addSpacing(page, MobileViews.sectionHeader(this, "Deine Anbieter", "Alle anzeigen",
@@ -6864,10 +6849,9 @@ public class MainActivity extends Activity {
      * was vorgeschlagen wird - gemeldet als genau das: eine Reihe, durch die
      * man jedes Mal hindurchblaettert. Hier stehen sie, wenn man sie sucht.
      *
-     * <p>Der Weg hierher ist auf beiden Geraeten einer, den es vorher nicht
-     * gab: am Fernseher der Knopf "Anbieter" in der Kopfzeile, auf dem Telefon
-     * der daneben oben rechts. Beide stehen auf jeder eigenen Seite - anders
-     * als der Rost, den es nur auf der Startseite gab.
+     * <p>Der Weg hierher ist "Alle anzeigen" ueber der Anbieterreihe der
+     * Startseite. Einen eigenen Knopf in der Kopfzeile gibt es seit 2.1.35
+     * nicht mehr (auf Wunsch).
      */
     void zeigeAnbieter() {
         currentScreen = "anbieter";

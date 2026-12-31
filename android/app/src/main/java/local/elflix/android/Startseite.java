@@ -64,10 +64,9 @@ public final class Startseite {
      * <p>Er beginnt aus, und das ist eine Aenderung. Die Kacheln standen
      * mitten in der Startseite - gemeldet als das, was sie dort waren: eine
      * Reihe, durch die man jedes Mal hindurchblaettert, um an das zu kommen,
-     * weswegen man die App aufgemacht hat. Weg sind die Anbieter damit nicht;
-     * sie haben ihre eigene Seite bekommen (am Fernseher den Knopf "Anbieter"
-     * in der Kopfzeile, auf dem Telefon den oben rechts). Wer sie trotzdem
-     * lieber gleich auf der Startseite hat, schaltet sie hier wieder ein.
+     * weswegen man die App aufgemacht hat. Auch der Knopf in der Kopfzeile
+     * ist seit 2.1.35 weg. Wer die Anbieter direkt haben will, schaltet die
+     * Reihe hier wieder ein.
      */
     public static final String ANBIETER = "showProviders";
 
@@ -86,8 +85,7 @@ public final class Startseite {
         new Reihe(KATEGORIEN, "Anime, Serien und Filme",
             "Die drei Vorschlagsreihen nach Art.", true),
         new Reihe(ANBIETER, "Deine Anbieter",
-            "Die Anbieterkacheln mitten auf der Startseite. Aus steht sie auf ihrer eigenen "
-                + "Seite - am Fernseher \"Anbieter\" in der Kopfzeile, am Telefon oben rechts.",
+            "Die Anbieterkacheln mitten auf der Startseite.",
             false),
         new Reihe(RUECKBLICK, "Rückblick",
             "Deine gemessene Zeit und der Jahresrückblick auf der Startseite - "
