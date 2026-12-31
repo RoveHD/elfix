@@ -62,7 +62,7 @@ function sicht() {
   return [...xml.matchAll(/<node [^>]*>/g)].map(([n]) => {
     const feld = (name) => klar((new RegExp(` ${name}="([^"]*)"`).exec(n) || [])[1] || "");
     const [, l, o, r, u] = (/\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]/.exec(feld("bounds")) || [0, 0, 0, 0, 0]).map(Number);
-    return { text: feld("text"), was: feld("content-desc"), art: feld("class"), x: (l + r) / 2, y: (o + u) / 2, fokus: feld("focused") === "true" };
+    return { l, o, r, u, text: feld("text"), was: feld("content-desc"), art: feld("class"), x: (l + r) / 2, y: (o + u) / 2, fokus: feld("focused") === "true" };
   });
 }
 const passt = (suche) => (e) => [e.text, e.was].some((t) => (suche instanceof RegExp ? suche.test(t) : t === suche));
@@ -70,9 +70,24 @@ const finde = (suche, ms) => bis(() => sicht().find(passt(suche)), ms);
 async function tippe(suche, ms) {
   const e = await finde(suche, ms);
   if (!pruefe(`„${suche}“ ist da`, Boolean(e), e ? undefined : sicht().map((x) => x.text || x.was).filter(Boolean))) return false;
-  schale(`input tap ${Math.round(e.x)} ${Math.round(e.y)}`);
-  await warte(500);
-  return true;
+  return hin(suche, e);
+}
+/** Am Fernseher kommt ein Tippen nicht an: dort geht es mit dem Steuerkreuz hin wie mit der Fernbedienung. */
+async function hin(suche, e) {
+  if (ART !== "tv") { schale(`input tap ${Math.round(e.x)} ${Math.round(e.y)}`); await warte(500); return true; }
+  for (let i = 0; i < 30; i += 1) {
+    const alle = sicht();
+    const ziel = alle.find(passt(suche)) || e;
+    const da = alle.filter((x) => x.fokus).at(-1);
+    const drin = da && ziel.x >= da.l && ziel.x <= da.r && ziel.y >= da.o && ziel.y <= da.u && (da.r - da.l) * (da.u - da.o) < 1000000;
+    if (drin) { schale("input keyevent 23"); await warte(700); return true; }
+    const dx = da ? ziel.x - da.x : 0; const dy = da ? ziel.y - da.y : 1;
+    // Abwechselnd, falls eine Richtung am Rand feststeckt.
+    const quer = Math.abs(dx) > Math.abs(dy) !== (i % 4 === 3);
+    schale(`input keyevent ${quer && dx ? (dx > 0 ? 22 : 21) : (dy > 0 ? 20 : 19)}`);
+    await warte(250);
+  }
+  return pruefe(`Die Fernbedienung kommt zu „${suche}“`, false, sicht().filter((x) => x.fokus));
 }
 /** Nach unten blaettern, bis es zu sehen ist. */
 async function rollen(suche, mal = 8) {
@@ -158,7 +173,7 @@ async function profile() {
   await tippe("Profil: Lena");
   const haupt = await bis(() => sicht().filter((e) => e.text && !/^(Lena|Neues Profil|Gast|Schließen|Wer schaut\?|ELFIX|L|PIN|Kinderprofil)$/.test(e.text) && e.text.length > 1)[0]);
   if (!pruefe("Das Hauptprofil steht zur Wahl", Boolean(haupt), sicht().map((e) => e.text))) return;
-  schale(`input tap ${Math.round(haupt.x)} ${Math.round(haupt.y)}`);
+  await hin(haupt.text, haupt);
   pruefe("Und zurueck", await bis(() => sicht().some((e) => /^Profil: (?!Lena)/.test(e.was)), 60000));
   await warte(3000);
 }
