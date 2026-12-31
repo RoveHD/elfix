@@ -71,7 +71,7 @@ jobs:
 
       - name: App bauen
         working-directory: android
-        run: bash ./gradlew :app:assembleDebug -q
+        run: bash ./gradlew :app:assembleDebug -q -PelfixFassung=99.0.0
 
       - name: Emulator starten
         run: |

@@ -66,7 +66,8 @@ function sicht() {
   });
 }
 const passt = (suche) => (e) => [e.text, e.was].some((t) => (suche instanceof RegExp ? suche.test(t) : t === suche));
-const finde = (suche, ms) => bis(() => sicht().find(passt(suche)), ms);
+// Das Letzte liegt oben: unter einer Flaeche steht die Seite dahinter weiter im Baum.
+const finde = (suche, ms) => bis(() => sicht().findLast(passt(suche)), ms);
 async function tippe(suche, ms) {
   const e = await finde(suche, ms);
   if (!pruefe(`„${suche}“ ist da`, Boolean(e), e ? undefined : sicht().map((x) => x.text || x.was).filter(Boolean))) return false;
@@ -77,7 +78,7 @@ async function hin(suche, e) {
   if (ART !== "tv") { schale(`input tap ${Math.round(e.x)} ${Math.round(e.y)}`); await warte(500); return true; }
   for (let i = 0; i < 30; i += 1) {
     const alle = sicht();
-    const ziel = alle.find(passt(suche)) || e;
+    const ziel = alle.findLast(passt(suche)) || e;
     const da = alle.filter((x) => x.fokus).at(-1);
     const drin = da && ziel.x >= da.l && ziel.x <= da.r && ziel.y >= da.o && ziel.y <= da.u && (da.r - da.l) * (da.u - da.o) < 1000000;
     if (drin) { schale("input keyevent 23"); await warte(700); return true; }
@@ -157,6 +158,9 @@ async function profile() {
   bild("neuesprofil");
   if (ART === "tv") schale("input keyevent 111"); // Bildschirmtastatur weg
   await tippe("Anlegen");
+  pruefe("Lena steht zur Wahl", await finde("Lena"));
+  bild("angelegt");
+  await tippe("Lena");
   pruefe("ELFIX startet im neuen Profil", await finde("Profil: Lena", 60000));
   await warte(3000);
   bild("lena");
@@ -171,10 +175,10 @@ async function profile() {
     await warte(800);
   }
   await tippe("Profil: Lena");
-  const haupt = await bis(() => sicht().filter((e) => e.text && !/^(Lena|Neues Profil|Gast|Schließen|Wer schaut\?|ELFIX|L|PIN|Kinderprofil)$/.test(e.text) && e.text.length > 1)[0]);
+  const haupt = await finde("Ich");
   if (!pruefe("Das Hauptprofil steht zur Wahl", Boolean(haupt), sicht().map((e) => e.text))) return;
   await hin(haupt.text, haupt);
-  pruefe("Und zurueck", await bis(() => sicht().some((e) => /^Profil: (?!Lena)/.test(e.was)), 60000));
+  pruefe("Und zurueck", await bis(() => sicht().some((e) => e.was === "Profil: Ich"), 60000));
   await warte(3000);
 }
 
