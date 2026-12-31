@@ -287,7 +287,7 @@ public final class Kern {
     }
 
     private static File zwischenDatei(Context context, String art) {
-        return new File(new File(context.getFilesDir(), ZWISCHEN_ORDNER), art + ".json");
+        return new File(new File(Profile.ordner(context), ZWISCHEN_ORDNER), art + ".json");
     }
 
     /**

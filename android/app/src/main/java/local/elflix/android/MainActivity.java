@@ -1030,6 +1030,10 @@ public class MainActivity extends Activity {
         activeProvider = null;
         kern = new Kern(this, this::kernEreignis);
         kern.starten();
+        // Vor allem anderen: die Vorschlaege fragen im Kern schon danach, ob
+        // ein Kinderprofil offen ist.
+        profile = new ProfilSteuerung(this, kern, profilUmgebung());
+        profile.starten();
         kern.wennBereit(this::kernSelbsttest);
         bestand = new Bestand(this, kern, this::bestandGeaendert, this::showToast);
         bestand.laden();
@@ -1466,6 +1470,7 @@ public class MainActivity extends Activity {
             bestand.nachschubHinweiseBereinigen();
             geraete.vorbereiten();
             geraete.netzBeobachten();
+            relayAbgleichen();
             // Die erste Anbieterseite ist oft schon fertig, bevor der Kern
             // steht - sie bekommt das Suchskript deshalb hier nachgereicht.
             if (activeProvider != null) {
@@ -1506,6 +1511,29 @@ public class MainActivity extends Activity {
         // Die Seite soll dastehen, wenn es sich hebt, und nicht danach
         // entstehen.
         stillZeichnen(this::showHome);
+        profilAnsicht = new ProfilAnsicht(this, profile, isTelevision(), new ProfilAnsicht.Umgebung() {
+            @Override
+            public void neuStarten() {
+                profilNeustart();
+            }
+
+            @Override
+            public void verlassen() {
+                finish();
+            }
+
+            @Override
+            public void fertig() {
+                if (isTelevision() && content != null) content.post(() -> content.requestFocus());
+            }
+        });
+        if (!isTelevision()) {
+            freundeEinrichten();
+            freunde.starten();
+        } else {
+            watchparty.setzeFreundeRaeume(new java.util.HashSet<>());
+        }
+        if (profile.gesperrt()) profilAnsicht.warten();
         deepLinkOeffnen(getIntent());
         // Der Pruefstand. Im Release ist das ein leerer Aufruf: dort uebersetzt
         // Gradle die Fassung aus src/release/java, und die tut nichts.
@@ -1885,6 +1913,22 @@ public class MainActivity extends Activity {
             this::zeigeAnbieter), new LinearLayout.LayoutParams(dp(MobileViews.TOUCH_TARGET), dp(MobileViews.TOUCH_TARGET)));
         appChrome.addView(MobileViews.iconButton(this, R.drawable.ic_nav_search,
             () -> showGlobalSearch("")), new LinearLayout.LayoutParams(dp(MobileViews.TOUCH_TARGET), dp(MobileViews.TOUCH_TARGET)));
+        profilKnopf = new FrameLayout(this);
+        MobileViews.addPressFeedback(profilKnopf, MobileViews.shape(this, Color.TRANSPARENT, 24, Color.TRANSPARENT, 0),
+            MobileViews.shape(this, Theme.PRIMARY_MUTED, 24, Color.TRANSPARENT, 0));
+        profilKnopf.setOnClickListener(v -> profilAnsicht.auswahl());
+        freundeKnopf = new FrameLayout(this);
+        View freundeBild = MobileViews.iconButton(this, R.drawable.ic_nav_freunde, this::freundeOeffnen);
+        freundeKnopf.addView(freundeBild, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        View punkt = new View(this);
+        punkt.setBackground(MobileViews.shape(this, Theme.PRIMARY, 6, Theme.BACKGROUND, 2));
+        FrameLayout.LayoutParams punktMasse = new FrameLayout.LayoutParams(dp(12), dp(12), Gravity.TOP | Gravity.END);
+        punktMasse.setMargins(0, dp(9), dp(9), 0);
+        freundeKnopf.addView(punkt, punktMasse);
+        appChrome.addView(freundeKnopf, new LinearLayout.LayoutParams(dp(MobileViews.TOUCH_TARGET), dp(MobileViews.TOUCH_TARGET)));
+        freundeKnopfZeichnen();
+        appChrome.addView(profilKnopf, new LinearLayout.LayoutParams(dp(MobileViews.TOUCH_TARGET), dp(MobileViews.TOUCH_TARGET)));
+        profilKnopfZeichnen();
 
         collapsedChrome = new LinearLayout(this);
         collapsedChrome.setOrientation(LinearLayout.HORIZONTAL);
@@ -2071,6 +2115,14 @@ public class MainActivity extends Activity {
             this::zeigeWatchparty), headerSlot());
         kopfLeiste.addView(tvNavTab("settings", R.drawable.ic_nav_settings, "Einstellungen",
             this::showSettings), headerSlot());
+        profilKnopf = new FrameLayout(this);
+        TvViews.applyFocus(profilKnopf, TvViews.shape(this, Color.TRANSPARENT, 26, Color.TRANSPARENT, 0),
+            TvViews.shape(this, Theme.PRIMARY_MUTED, 26, Theme.PRIMARY, 2));
+        profilKnopf.setOnClickListener(v -> profilAnsicht.auswahl());
+        LinearLayout.LayoutParams profilMasse = new LinearLayout.LayoutParams(dp(44), dp(44));
+        profilMasse.leftMargin = dp(8);
+        kopfLeiste.addView(profilKnopf, profilMasse);
+        profilKnopfZeichnen();
 
         collapsedChrome = new LinearLayout(this);
         collapsedChrome.setOrientation(LinearLayout.HORIZONTAL);
@@ -3194,7 +3246,9 @@ public class MainActivity extends Activity {
         // Erst was man braucht (Status, Schluessel, Geraete), dann die Auskunft
         // in einer kurzen Karte statt drei langen (8.12.2026: "viel Text").
         geraeteStatusKarte(koerper, fernseher, luecke);
-        schluesselKarte(koerper, fernseher, luecke);
+        if (Profile.istHaupt(this)) schluesselKarte(koerper, fernseher, luecke);
+        else festeKarte(koerper, fernseher, luecke, "Schlüssel",
+            "Den Schlüssel änderst du im Hauptprofil. Dieses Profil kommt damit von selbst auf deine anderen Geräte.");
         lebendeKarte(koerper, fernseher, luecke, "Geräte in diesem Abgleich", this::geraeteListeText);
 
         lebendeKarte(koerper, fernseher, luecke, "Server",
@@ -3469,6 +3523,7 @@ public class MainActivity extends Activity {
 
     private void eigeneGeraeteLiveLoeschen() {
         if (geraete != null) geraete.liveSetzen(null);
+        if (freunde != null) freunde.spieltNichts();
     }
 
     /**
@@ -3515,6 +3570,13 @@ public class MainActivity extends Activity {
                 .put("duration", laufzeit)
                 .put("paused", pausiert);
             geraete.liveSetzen(stand);
+            if (freunde != null) {
+                freunde.spielt(new JSONObject().put("titel", titel.trim()).put("url", adresse)
+                    .put("staffel", staffel).put("folge", folge)
+                    .put("typ", eintrag == null ? "" : eintrag.type())
+                    .put("anbieter", eintrag == null ? "" : eintrag.providerName())
+                    .put("bild", eintrag == null ? "" : eintrag.bild()), Math.max(0, position), pausiert);
+            }
         } catch (org.json.JSONException ignoriert) { }
     }
 
@@ -3543,6 +3605,8 @@ public class MainActivity extends Activity {
                 return;
             }
             showToast("Schlüssel übernommen — wird abgeglichen");
+            profile.neuerSchluessel();
+            relayAbgleichen();
             einstellungenAuffrischen();
         });
     }
@@ -3568,6 +3632,7 @@ public class MainActivity extends Activity {
                     return;
                 }
                 showToast("Neuer Schlüssel erzeugt");
+                relayAbgleichen();
                 einstellungenAuffrischen();
             }));
     }
@@ -3603,6 +3668,7 @@ public class MainActivity extends Activity {
                 + "Hier bleibt alles stehen, was du geschaut hast — es läuft nur nicht mehr mit.",
             () -> {
                 geraete.trennen();
+                relayAbgleichen();
                 showToast("Getrennt");
                 einstellungenAuffrischen();
             });
@@ -5356,7 +5422,7 @@ public class MainActivity extends Activity {
             if (watchparty != null) {
                 for (String code : watchparty.raumcodes()) {
                     if (code.equals(wrappedPartyRaum)) continue;
-                    extraKnopf(extra, fernseher, "Raum " + code, () -> zeigeWrappedParty(wrappedJahr, code));
+                    extraKnopf(extra, fernseher, Watchparty.raumTitel(code), () -> zeigeWrappedParty(wrappedJahr, code));
                 }
             }
         }
@@ -7083,6 +7149,9 @@ public class MainActivity extends Activity {
     private void einstellungsAbschnitte(LinearLayout page, boolean fernseher) {
         int luecke = fernseher ? TvViews.ITEM_GAP : MobileViews.ITEM_GAP;
 
+        abschnitt(page, fernseher, "profile", "Profile", this::standProfile,
+            koerper -> profilEinstellungen(koerper, fernseher, luecke));
+
         abschnitt(page, fernseher, "startseite", "Startseite", this::standStartseite,
             koerper -> startseitenEinstellungen(koerper, fernseher));
 
@@ -7268,9 +7337,9 @@ public class MainActivity extends Activity {
         // Auch hier keine eigene Ueberschrift - siehe geraeteEinstellungen.
         lebendeKarte(koerper, fernseher, fernseher ? luecke : abstand, "Verbindung",
             this::watchpartyStandText,
-            () -> watchparty.istEingeschaltet() ? "Ausschalten" : "Einschalten",
+            () -> watchparty.istEingerichtet() ? "Ausschalten" : "Einschalten",
             () -> {
-                watchparty.setzeEingeschaltet(!watchparty.istEingeschaltet());
+                watchparty.setzeEingeschaltet(!watchparty.istEingerichtet());
                 einstellungenAuffrischen();
             });
 
@@ -7345,7 +7414,7 @@ public class MainActivity extends Activity {
      * einzeln da, samt dem Handgriff, der ihn behebt.
      */
     private String watchpartyStandText() {
-        if (!watchparty.istEingeschaltet()) {
+        if (!watchparty.istEingerichtet()) {
             return "Aus. Einschalten, um gemeinsam zu schauen.";
         }
         if (watchparty.serverUrl().isEmpty()) {
@@ -7508,6 +7577,7 @@ public class MainActivity extends Activity {
             // beim naechsten Start. Ohne das blieb eine korrigierte Adresse
             // wirkungslos, bis jemand die App neu startete.
             if (geraete != null) geraete.anwenden();
+            relayAbgleichen();
             if (empfehlungen != null) empfehlungen.erneutStarten(wert);
             einstellungenAuffrischen();
         });
@@ -7515,6 +7585,11 @@ public class MainActivity extends Activity {
 
     /** Eine Eingabe in einem Fenster. Die Tastatur verdeckt sie nicht - der Dialog rückt hoch. */
     private void textFrage(String titel, String hinweis, String vorbelegung,
+                           java.util.function.Consumer<String> beiOk) {
+        textFrage(titel, hinweis, vorbelegung, "Speichern", beiOk);
+    }
+
+    private void textFrage(String titel, String hinweis, String vorbelegung, String ja,
                            java.util.function.Consumer<String> beiOk) {
         EditText feld = new EditText(this);
         feld.setHint(hinweis);
@@ -7539,7 +7614,7 @@ public class MainActivity extends Activity {
             .setTitle(titel)
             .setView(rahmen)
             .setNegativeButton("Abbrechen", null)
-            .setPositiveButton("Speichern", (welcher, was) -> beiOk.accept(feld.getText().toString().trim()))
+            .setPositiveButton(ja, (welcher, was) -> beiOk.accept(feld.getText().toString().trim()))
             .create();
         // Die Bildschirmtastatur ausdruecklich anfordern. Auf dem Telefon kommt
         // sie ohnehin, sobald das Feld beruehrt wird; am Fernseher gibt es
@@ -7728,6 +7803,312 @@ public class MainActivity extends Activity {
             .create();
         Bewegung.dialogAuftritt(dialog);
         dialog.show();
+    }
+
+    // --- Profile -------------------------------------------------------------
+
+    private ProfilSteuerung profile;
+    private ProfilAnsicht profilAnsicht;
+    /** Nur auf dem Telefon; am Fernseher bleiben beide {@code null}. */
+    private FreundeSteuerung freunde;
+    private FreundeAnsicht freundeAnsicht;
+    private FrameLayout freundeKnopf;
+    private android.app.AlertDialog mitschauFrage;
+    private String mitschauFrageId = "";
+    /** Das runde Bild in der Kopfzeile: wer gerade schaut, und der Weg zum Wechseln. */
+    private FrameLayout profilKnopf;
+
+    /** Profile und Freunde fahren zum selben Relay wie Watchparty und Geraeteabgleich. */
+    private void relayAbgleichen() {
+        profile.abgleichen(geraete, watchparty);
+        if (freunde != null) freunde.abgleichen(geraete);
+    }
+
+    private void freundeEinrichten() {
+        freunde = new FreundeSteuerung(this, kern, watchparty, mitschauen, new FreundeSteuerung.Umgebung() {
+            @Override
+            public JSONArray favoriten() {
+                return bestand == null ? new JSONArray() : bestand.roh();
+            }
+
+            @Override
+            public JSONArray sitzungen() {
+                return statistik == null ? new JSONArray() : statistik.alle();
+            }
+
+            @Override
+            public void sagen(String text, String freund) {
+                // Was schon im offenen Gespraech steht, braucht keinen Hinweis.
+                if (!freundeAnsicht.zeigt(freund)) freundeMelden(text);
+            }
+
+            @Override
+            public void standGeaendert() {
+                freundeKnopfZeichnen();
+                freundeAnsicht.auffrischen();
+            }
+
+            @Override
+            public void mitschauFrage(String id, String text) {
+                mitschauFrageWeg(mitschauFrageId);
+                if (isFinishing()) return;
+                mitschauFrageId = id;
+                mitschauFrage = new android.app.AlertDialog.Builder(MainActivity.this)
+                    .setTitle("Zusammen schauen?").setMessage(text)
+                    .setNegativeButton("Ablehnen", (dialog, was) -> freundeAntwort(id, false))
+                    .setPositiveButton("Annehmen", (dialog, was) -> freundeAntwort(id, true))
+                    .create();
+                // Ein Tipp daneben gilt dem Film und ist keine Absage.
+                mitschauFrage.setCanceledOnTouchOutside(false);
+                mitschauFrage.show();
+            }
+
+            @Override
+            public void mitschauFrageWeg(String id) {
+                if (mitschauFrage == null || !mitschauFrageId.equals(id)) return;
+                if (mitschauFrage.isShowing()) mitschauFrage.dismiss();
+                mitschauFrage = null;
+                mitschauFrageId = "";
+            }
+
+            @Override
+            public void titelOeffnen(String key, String raum) {
+                freundeAnsicht.schliessen();
+                watchpartyEintragOeffnen(key, raum);
+            }
+        });
+        freundeAnsicht = new FreundeAnsicht(this, freunde, new FreundeAnsicht.Umgebung() {
+            @Override
+            public void sagen(String text) {
+                freundeMelden(text);
+            }
+
+            @Override
+            public void textFrage(String titel, String hinweis, String vorbelegung, java.util.function.Consumer<String> beiOk) {
+                MainActivity.this.textFrage(titel, hinweis, vorbelegung, "Weiter", beiOk);
+            }
+
+            @Override
+            public void kopieren(String text) {
+                android.content.ClipboardManager ablage = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                if (ablage == null) return;
+                ablage.setPrimaryClip(android.content.ClipData.newPlainText("ELFIX", text));
+                freundeMelden("Code kopiert.");
+            }
+
+            @Override
+            public void teilen(String text) {
+                android.content.Intent absicht = new android.content.Intent(android.content.Intent.ACTION_SEND)
+                    .setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, text);
+                startActivity(android.content.Intent.createChooser(absicht, "Freundescode teilen"));
+            }
+
+            @Override
+            public void oeffnen(String url, String titel, String anbieter) {
+                Provider ziel = anbieterZuAdresse(url);
+                if (ziel == null) {
+                    freundeMelden("Für diesen Titel ist kein Anbieter eingerichtet.");
+                    return;
+                }
+                freundeAnsicht.schliessen();
+                serieOeffnen(ziel, url, titel);
+            }
+        });
+    }
+
+    private void freundeOeffnen() {
+        if (freundeAnsicht != null) freundeAnsicht.oeffnen();
+    }
+
+    private void freundeAntwort(String id, boolean ja) {
+        mitschauFrage = null;
+        mitschauFrageId = "";
+        freunde.auftrag("mitantwort", Kern.args(id, ja), antwort -> {
+            String text = antwort.optString("text");
+            if (!antwort.optBoolean("ok")) freundeMelden(text.isEmpty() ? "Das ging gerade nicht." : text);
+        });
+    }
+
+    private void freundeMelden(String text) {
+        if (text != null && !text.isEmpty()) android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_LONG).show();
+    }
+
+    private void freundeKnopfZeichnen() {
+        if (freundeKnopf == null) return;
+        int offen = freunde == null ? 0 : freunde.offenes();
+        freundeKnopf.getChildAt(1).setVisibility(offen > 0 ? View.VISIBLE : View.GONE);
+        freundeKnopf.getChildAt(0).setContentDescription(offen > 0 ? "Freunde, " + offen + " Neues" : "Freunde");
+    }
+
+    private ProfilSteuerung.Umgebung profilUmgebung() {
+        return new ProfilSteuerung.Umgebung() {
+            @Override
+            public JSONArray sitzungen() {
+                return statistik == null ? new JSONArray() : statistik.fuerAbgleich();
+            }
+
+            @Override
+            public boolean schaut() {
+                return direktWiedergabe != null || "provider".equals(currentScreen);
+            }
+
+            @Override
+            public void schliessen() {
+                disarmAutoStart("Profil");
+                if (startvorhang != null) startvorhang.auf("Profil");
+                if (!schaut()) return;
+                hideFullscreen();
+                direktSchliessen();
+                showHome();
+            }
+
+            @Override
+            public void sagen(String text) {
+                android.widget.Toast.makeText(MainActivity.this, text, android.widget.Toast.LENGTH_LONG).show();
+            }
+
+            @Override
+            public void standGeaendert(boolean aktivesWeg) {
+                if (aktivesWeg) {
+                    // Auf einem anderen Geraet geloescht: weiter geht es im Hauptprofil.
+                    sagen("Dieses Profil wurde gelöscht.");
+                    profilNeustart();
+                    return;
+                }
+                profilKnopfZeichnen();
+                if (profilAnsicht != null) {
+                    if (profile.gesperrt() && !profilAnsicht.liegt()) profilAnsicht.auswahl();
+                    else if (!profile.gesperrt() && profilAnsicht.wartet()) profilAnsicht.schliessen();
+                    else profilAnsicht.auffrischen();
+                }
+                settingsGeaendert();
+            }
+
+            @Override
+            public boolean fernseher() {
+                return isTelevision();
+            }
+        };
+    }
+
+    private void profilKnopfZeichnen() {
+        if (profilKnopf == null || profile == null) return;
+        JSONObject aktives = profile.aktives();
+        profilKnopf.removeAllViews();
+        profilKnopf.setVisibility(aktives == null ? View.INVISIBLE : View.VISIBLE);
+        if (aktives == null) return;
+        int groesse = dp(isTelevision() ? 34 : 30);
+        profilKnopf.addView(ProfilAnsicht.bild(this, aktives, groesse),
+            new FrameLayout.LayoutParams(groesse, groesse, Gravity.CENTER));
+        profilKnopf.setContentDescription("Profil: " + aktives.optString("name"));
+    }
+
+    private String standProfile() {
+        JSONObject aktives = profile.aktives();
+        if (aktives == null) return "";
+        int anzahl = profile.anzahl();
+        return aktives.optString("name") + (anzahl > 1 ? "  ·  " + anzahl + " Profile" : "");
+    }
+
+    private void profilEinstellungen(LinearLayout koerper, boolean fernseher, int luecke) {
+        lebendeKarte(koerper, fernseher, luecke, "Wer schaut?",
+            () -> "Jedes Profil hat seine eigene Mediathek, seinen Verlauf, seine Vorschläge und seine Räume. "
+                + "Anbieter und Anmeldungen sind gemeinsam.",
+            () -> profile.anzahl() > 1 ? "Profil wechseln" : "Profil anlegen", profilAnsicht::auswahl);
+        if (freundeAnsicht != null) {
+            lebendeKarte(koerper, fernseher, luecke, "Freunde",
+                () -> freunde.an() ? "Schreiben, vergleichen und zusammen schauen." : "Sehen, was deine Freunde schauen, und zusammen schauen.",
+                () -> "Öffnen", this::freundeOeffnen);
+        }
+        lebendeKarte(koerper, fernseher, luecke, "Beim Start fragen",
+            () -> profilFragt() ? "ELFIX fragt bei jedem Start, wer schaut." : "ELFIX öffnet das Profil vom letzten Mal.",
+            () -> profilFragt() ? "Nicht fragen" : "Fragen",
+            () -> {
+                boolean an = !profilFragt();
+                profilAnsicht.mitPin("fragen", pin -> new JSONArray().put(an).put(pin), this::profilAntwort);
+            });
+        if (profile.aktives() != null && profile.aktives().optJSONObject("limit") != null) {
+            lebendeKarte(koerper, fernseher, luecke, "Zeitlimit", () -> "Mehr Zeit für heute, mit der PIN des Hauptprofils.",
+                () -> "30 Minuten mehr",
+                () -> profilAnsicht.mitPin("zeitmehr", pin -> new JSONArray().put(30).put(pin).put(profile.heute()), this::profilAntwort));
+        }
+        lebendeKarte(koerper, fernseher, luecke, "Name", () -> profile.aktives() == null ? "" : profile.aktives().optString("name"),
+            () -> "Umbenennen", this::profilUmbenennen);
+        lebendeKarte(koerper, fernseher, luecke, "Profil löschen", () -> "Ein anderes Profil auf allen deinen Geräten entfernen.",
+            () -> "Auswählen", this::profilLoeschenWaehlen);
+        festeKarte(koerper, fernseher, luecke, "PIN, Kinderprofil und Zeitlimit",
+            "Einrichten geht am Rechner. Hier gilt beides genauso, sobald deine Geräte abgeglichen sind.");
+    }
+
+    private boolean profilFragt() {
+        return profile.stand() != null && profile.stand().optBoolean("fragen");
+    }
+
+    private void profilAntwort(JSONObject antwort) {
+        String text = antwort.optString("text");
+        if (text.isEmpty() && !antwort.optBoolean("ok")) text = "Das ging gerade nicht.";
+        if (!text.isEmpty()) android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_LONG).show();
+        einstellungenAuffrischen();
+    }
+
+    private void profilUmbenennen() {
+        JSONObject aktives = profile.aktives();
+        if (aktives == null || aktives.optBoolean("gast")) return;
+        String id = aktives.optString("id");
+        profilAnsicht.nameFragen("Name ändern", "", aktives.optString("name"), "Speichern",
+            name -> profilAnsicht.mitPin("umbenennen", pin -> new JSONArray().put(id).put(name).put(pin), this::profilAntwort));
+    }
+
+    private void profilLoeschenWaehlen() {
+        ArrayList<JSONObject> andere = new ArrayList<>();
+        JSONArray alle = profile.stand() == null ? new JSONArray() : profile.stand().optJSONArray("profile");
+        for (int i = 0; alle != null && i < alle.length(); i += 1) {
+            JSONObject satz = alle.optJSONObject(i);
+            if (satz != null && !satz.optBoolean("aktiv") && !satz.optBoolean("gast") && !Profile.HAUPT.equals(satz.optString("id"))) andere.add(satz);
+        }
+        if (andere.isEmpty()) {
+            android.widget.Toast.makeText(this, "Es gibt kein anderes Profil zum Löschen.", android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
+        String[] namen = new String[andere.size()];
+        for (int i = 0; i < namen.length; i += 1) namen[i] = andere.get(i).optString("name");
+        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
+            .setTitle("Welches Profil löschen?")
+            .setNegativeButton("Abbrechen", null)
+            .setItems(namen, (welcher, nummer) -> frage(namen[nummer] + " löschen?",
+                "Mediathek, Verlauf und Räume dieses Profils verschwinden auf allen deinen Geräten.",
+                () -> profilAnsicht.mitPin("loeschen", pin -> new JSONArray().put(andere.get(nummer).optString("id")).put(pin), this::profilAntwort)))
+            .create();
+        Bewegung.dialogAuftritt(dialog);
+        dialog.show();
+    }
+
+    /**
+     * In das andere Profil wechseln heisst neu starten: Mediathek, Verlauf,
+     * Raeume und Vorschlaege liegen an vielen Stellen im Speicher, und keine
+     * davon soll noch den Menschen von eben meinen.
+     */
+    private void profilNeustart() {
+        direktSchliessen();
+        if (messung != null) messung.anhalten();
+        if (statistik != null) {
+            statistik.schliessen(null);
+            statistik.speichern();
+        }
+        if (bestand != null) bestand.ausstehendesJetztSchreiben();
+        // Wo beim Anbieter zuletzt jemand war, geht den Naechsten nichts an.
+        for (Provider provider : providers) provider.lastUrl = "";
+        ProviderStore.speichern(this, providers);
+        android.webkit.CookieManager.getInstance().flush();
+        // Erst wenn die Antworten des Kerns verarbeitet sind (die Liste kommt
+        // als Ereignis) - und dann nichts mehr anfangen.
+        takt.postDelayed(() -> {
+            FavoriteStore.ausschreiben();
+            for (String name : new String[]{"elflix_watchparty", "elflix_startseite"}) Profile.prefs(this, name).edit().commit();
+            getSharedPreferences("elflix_settings", MODE_PRIVATE).edit().commit();
+            startActivity(android.content.Intent.makeRestartActivityTask(getComponentName()));
+            Runtime.getRuntime().exit(0);
+        }, 250);
     }
 
     // --- Neue Fassungen ------------------------------------------------------
@@ -8059,6 +8440,10 @@ public class MainActivity extends Activity {
             }
         }
         pool.shutdownNow();
+        ArrayList<String[]> adressen = new ArrayList<>();
+        for (SearchResult treffer : found) adressen.add(new String[]{treffer.provider == null ? "" : treffer.provider.id, treffer.url});
+        Set<String> erlaubt = profile.sucheFiltern(adressen);
+        if (erlaubt != null) found.removeIf(treffer -> !erlaubt.contains(treffer.url));
         return found;
     }
 
@@ -9085,7 +9470,7 @@ public class MainActivity extends Activity {
                 if (raum.equals(eintrag.optString("room", ""))) karten.add(eintrag);
             }
             if (mehrereRaeume) {
-                String kopf = raum.isEmpty() ? "Ohne Raum" : "Raum " + raum;
+                String kopf = raum.isEmpty() ? "Ohne Raum" : Watchparty.raumTitel(raum);
                 addSpacing(page, fernseher
                     ? TvViews.sectionTitle(this, kopf + "  ·  " + raumStatus(raum))
                     : MobileViews.sectionHeader(this, kopf + "  ·  " + raumStatus(raum), null, null),
@@ -9119,7 +9504,7 @@ public class MainActivity extends Activity {
      * Name links, Knopf rechts, der Hinweis einmal darunter statt in jeder Karte.
      */
     private void sprachchatKarten(LinearLayout page, boolean fernseher) {
-        List<String> raeume = watchparty.raumcodes();
+        List<String> raeume = watchparty.aktiveRaeume();
         if (raeume.isEmpty()) return;
         if (fernseher) {
             // Ein Kasten statt einer bildschirmhohen Karte je Raum (7.12.2026:
@@ -9134,7 +9519,7 @@ public class MainActivity extends Activity {
             LinearLayout knoepfe = new LinearLayout(this);
             knoepfe.setOrientation(LinearLayout.HORIZONTAL);
             for (String sprachraum : raeume) {
-                TextView knopf = TvViews.pillButton(this, "Raum " + sprachraum, () -> sprachchat.oeffnen(sprachraum));
+                TextView knopf = TvViews.pillButton(this, Watchparty.raumTitel(sprachraum), () -> sprachchat.oeffnen(sprachraum));
                 knopf.setTag("tv:wp:voice:" + sprachraum);
                 LinearLayout.LayoutParams lage = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -9471,7 +9856,7 @@ public class MainActivity extends Activity {
         for (int i = 0; i < raeume.length(); i += 1) {
             JSONObject raum = raeume.optJSONObject(i);
             if (raum == null || !raum.optBoolean("connected", false)) continue;
-            stehen.add(raum.optString("room", ""));
+            stehen.add(Watchparty.raumName(raum.optString("room", "")));
             JSONArray leute = raum.optJSONArray("peers");
             andere = Math.max(andere, Math.max(0, (leute == null ? 1 : leute.length()) - 1));
         }
@@ -11082,7 +11467,7 @@ public class MainActivity extends Activity {
     }
 
     private String standWatchparty() {
-        if (watchparty == null || !watchparty.istEingeschaltet()) return "Ausgeschaltet";
+        if (watchparty == null || !watchparty.istEingerichtet()) return "Ausgeschaltet";
         List<String> codes = watchparty.raumcodes();
         String raeume = codes.isEmpty() ? "kein Raum"
             : (codes.size() == 1 ? "Raum " + codes.get(0) : codes.size() + " Räume");
@@ -11235,8 +11620,10 @@ public class MainActivity extends Activity {
         // Vor der Weiche zum Direktspieler, damit beide Wege ihn finden.
         String filmAdresse = Folgenadresse.filmUmzug(url);
         if (!filmAdresse.isEmpty()) url = filmAdresse;
+        String gewollt = url;
+        if (profile.aufhalten(provider, gewollt, () -> openProvider(provider, gewollt, preserveFavoriteProgress))) return;
         if (kern != null && DirektWiedergabe.passt(url) && !url.equals(direktBrowserAusnahme)) {
-            direktOeffnen(provider, url, preserveFavoriteProgress);
+            direktStarten(provider, url, preserveFavoriteProgress);
             return;
         }
         direktSchliessen();
@@ -11326,6 +11713,11 @@ public class MainActivity extends Activity {
     }
 
     private void direktOeffnen(Provider provider, String url, boolean fortsetzen) {
+        if (profile.aufhalten(provider, url, () -> direktOeffnen(provider, url, fortsetzen))) return;
+        direktStarten(provider, url, fortsetzen);
+    }
+
+    private void direktStarten(Provider provider, String url, boolean fortsetzen) {
         direktSchliessen(true);
         eigeneGeraeteLiveLoeschen();
         hideFullscreen();
@@ -12360,6 +12752,7 @@ public class MainActivity extends Activity {
         // Und der Runde sagen, dass hier wieder jemand sitzt. Ab jetzt zaehlen
         // Pause und Weiter wieder als Entscheidung.
         if (mitschauen != null) mitschauen.vordergrund(true);
+        if (freunde != null) freunde.vordergrund(true);
         WebView webView = activeProvider == null ? null : webViews.get(activeProvider.id);
         if (webView != null && direktWiedergabe == null) {
             webView.onResume();
@@ -12411,6 +12804,7 @@ public class MainActivity extends Activity {
             eigeneGeraeteLiveLoeschen();
         }
         if (mitschauen != null && !pip) mitschauen.vordergrund(false);
+        if (freunde != null && !pip) freunde.vordergrund(false);
         super.onStop();
     }
 
@@ -12470,6 +12864,9 @@ public class MainActivity extends Activity {
             statistik.speichern();
         }
         if (nachschub != null) nachschub.anhalten();
+        if (profile != null) profile.beenden();
+        if (freunde != null) freunde.beenden();
+        if (mitschauFrage != null) mitschauFrage.dismiss();
         Pruefstand.abbauen(this, pruefumgebung);
         if (kern != null) kern.beenden();
         super.onDestroy();
@@ -12538,13 +12935,19 @@ public class MainActivity extends Activity {
         }
         if (ziel == null || !ziel.startsWith("http")) return;
 
+        Provider anbieter = anbieterZuAdresse(ziel);
+        if (anbieter != null) openProvider(anbieter, ziel);
+        else showToast("Diese Adresse gehört zu keinem eingerichteten Anbieter");
+    }
+
+    private Provider anbieterZuAdresse(String ziel) {
         String host;
         try {
             host = stripWww(new URI(ziel).getHost());
         } catch (Exception fehler) {
-            return;
+            return null;
         }
-        if (host == null || host.isEmpty()) return;
+        if (host == null || host.isEmpty()) return null;
 
         for (Provider provider : providers) {
             String anbieterHost;
@@ -12555,11 +12958,10 @@ public class MainActivity extends Activity {
             }
             if (anbieterHost == null) continue;
             if (host.equals(anbieterHost) || host.endsWith("." + anbieterHost) || anbieterHost.endsWith("." + host)) {
-                openProvider(provider, ziel);
-                return;
+                return provider;
             }
         }
-        showToast("Diese Adresse gehört zu keinem eingerichteten Anbieter");
+        return null;
     }
 
     /**
@@ -13226,6 +13628,8 @@ public class MainActivity extends Activity {
     }
 
     private void kernEreignis(String name, String nutzlastJson) {
+        if (profile != null && profile.ereignis(name, nutzlastJson)) return;
+        if (freunde != null && freunde.ereignis(name, nutzlastJson)) return;
         if ("youtubeparty:state".equals(name)) {
             raumQueueYoutubeCommit(nutzlastJson);
             return;
@@ -13588,6 +13992,8 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (profilAnsicht != null && profilAnsicht.zurueckTaste()) return;
+        if (freundeAnsicht != null && freundeAnsicht.zurueckTaste()) return;
         if (sprachchat != null && sprachchat.zurueck()) return;
         if (direktWiedergabe != null) {
             if (!direktWiedergabe.zurueck()) { direktSchliessen(); showHome(); }
@@ -13663,6 +14069,7 @@ public class MainActivity extends Activity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        if (profilAnsicht != null && profilAnsicht.liegt()) return profilAnsicht.taste(event) || super.dispatchKeyEvent(event);
         if (sprachchat != null && sprachchat.istSichtbar()) return super.dispatchKeyEvent(event);
         if (direktWiedergabe != null) return direktWiedergabe.taste(event) || super.dispatchKeyEvent(event);
         logRemoteKey(event);
@@ -16025,6 +16432,12 @@ public class MainActivity extends Activity {
             String url = request.getUrl().toString();
             if (request.hasGesture() && DirektWiedergabe.passt(url) && !url.equals(direktBrowserAusnahme)) {
                 direktOeffnen(provider, url, false);
+                return true;
+            }
+            // Im Kinderprofil ist auch ein Klick auf der Anbieterseite ein neuer
+            // Titel. Die Weiterleitung zum Hoster gehoert zur erlaubten Folge.
+            if (Profile.kinderprofil(MainActivity.this) && isPopupFirstParty(provider, url) && !url.contains("/redirect/") && !url.contains("/r?")) {
+                profile.pruefen(provider, url, () -> view.loadUrl(url), () -> { });
                 return true;
             }
             // Only http(s) is ever handed to the WebView. These sites push intent://, market://

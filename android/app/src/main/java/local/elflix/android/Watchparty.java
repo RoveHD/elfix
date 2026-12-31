@@ -80,6 +80,12 @@ public final class Watchparty {
     /** Privater Besitznachweis des Relays; nie Anzeige-, Export- oder Abgleichsdaten. */
     private String geraetGeheimnis = "";
     private final List<String> raumcodes = new ArrayList<>();
+    /**
+     * Raeume mit Freunden: nur fuer diesen Abend. Sie stehen in keiner
+     * Einstellung, keiner Sicherung und keinem Geraeteabgleich - und gehen auch
+     * dann, wenn die Watchparty selbst ausgeschaltet ist.
+     */
+    private final Set<String> freundeRaeume = new java.util.LinkedHashSet<>();
     /** Beitritte, die von einem anderen Geraet kamen und noch nachzutragen sind. */
     private final List<String[]> offeneBeitritte = new ArrayList<>();
     /** Dauerhafter Kontostand mit Join-/Leave- und Raum-Tombstones. */
@@ -178,10 +184,13 @@ public final class Watchparty {
     /* -------------------------------------------------------- Einstellungen */
 
     private void laden() {
-        SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        eingeschaltet = prefs.getBoolean("enabled", false);
-        serverUrl = prefs.getString("serverUrl", "");
-        geraetName = prefs.getString("deviceName", "");
+        SharedPreferences prefs = Profile.prefs(context, PREFS);
+        // Das Relay gehoert dem Geraet, Raeume und Kennung dem Profil. Ein
+        // weiteres Profil heisst in der Runde, wie es heisst - wie am Rechner.
+        SharedPreferences gemeinsam = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        eingeschaltet = gemeinsam.getBoolean("enabled", false);
+        serverUrl = gemeinsam.getString("serverUrl", "");
+        geraetName = Profile.istHaupt(context) ? prefs.getString("deviceName", "") : Profile.name(context);
         geraetId = prefs.getString("deviceId", "");
         geraetGeheimnis = prefs.getString("deviceSecret", "");
         if (!geraetGeheimnis.matches("[A-Za-z0-9_-]{43}")) geraetGeheimnis = "";
@@ -220,6 +229,8 @@ public final class Watchparty {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putBoolean("enabled", eingeschaltet)
             .putString("serverUrl", serverUrl)
+            .apply();
+        Profile.prefs(context, PREFS).edit()
             .putString("deviceName", geraetName)
             .putString("deviceId", geraetId)
             .putString("deviceSecret", geraetGeheimnis)
@@ -228,7 +239,13 @@ public final class Watchparty {
             .apply();
     }
 
+    /** Laeuft gerade ueberhaupt eine Runde mit - eigene Raeume oder der eines Freundes? */
     public boolean istEingeschaltet() {
+        return eingeschaltet || !freundeRaeume.isEmpty();
+    }
+
+    /** Was in den Einstellungen steht. */
+    public boolean istEingerichtet() {
         return eingeschaltet;
     }
 
@@ -251,6 +268,25 @@ public final class Watchparty {
         return geraetName;
     }
 
+    /**
+     * Womit sich dieses Geraet im Raum der Profilliste meldet: immer mit der
+     * Kennung des Hauptprofils, egal welches offen ist - sonst gaelte dasselbe
+     * Geraet dort je Profil als ein weiteres.
+     */
+    JSONObject hauptKennung() {
+        SharedPreferences haupt = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        JSONObject kennung = new JSONObject();
+        try {
+            kennung.put("serverUrl", serverUrl);
+            kennung.put("geraetId", haupt.getString("deviceId", geraetId));
+            kennung.put("geraetName", haupt.getString("deviceName", ""));
+            kennung.put("geraetGeheimnis", haupt.getString("deviceSecret", ""));
+        } catch (Exception fehler) {
+            Log.e(TAG, "Kennung nicht gebaut", fehler);
+        }
+        return kennung;
+    }
+
     /** Nur fuer den lokalen Geräteabgleich; nie an Anzeige oder Export geben. */
     String geraetGeheimnisFuerAbgleich() {
         return geraetGeheimnis;
@@ -258,6 +294,44 @@ public final class Watchparty {
 
     public List<String> raumcodes() {
         return new ArrayList<>(raumcodes);
+    }
+
+    /** Die eigenen Raeume und die mit Freunden. */
+    public List<String> aktiveRaeume() {
+        List<String> alle = eingeschaltet ? new ArrayList<>(raumcodes) : new ArrayList<>();
+        for (String code : freundeRaeume) if (!alle.contains(code)) alle.add(code);
+        return alle;
+    }
+
+    void setzeFreundeRaeume(Set<String> codes) {
+        boolean anders = !freundeRaeume.equals(codes);
+        freundeRaeume.clear();
+        freundeRaeume.addAll(codes);
+        if (anders) anwenden();
+        // Was ein vergangener Abend gebunden hat, gehoert wieder einem selbst.
+        if (bestand != null) bestand.freundeRaeumeLoesen(freundeRaeume);
+        if (!anders) return;
+        if (mitschauen != null) mitschauen.lageVerwerfen();
+        if (beobachter != null) beobachter.watchpartyGeaendert();
+    }
+
+    private static final java.util.regex.Pattern FREUNDE_RAUM =
+        java.util.regex.Pattern.compile("^((?:[\\p{L}\\p{N}]+-){1,2})[0-9a-f]{12}$");
+
+    /** Zwilling von {@code shared/raumname.js}. */
+    static boolean istFreundeRaum(String code) {
+        return code != null && FREUNDE_RAUM.matcher(code).matches();
+    }
+
+    /** "Elias-David-0720cd43f6e3" heisst auf dem Bildschirm "Elias &amp; David". */
+    static String raumName(String code) {
+        if (!istFreundeRaum(code)) return code == null ? "" : code;
+        return code.substring(0, code.length() - 13).replace("-", " & ");
+    }
+
+    /** "Raum Wohnzimmer" - oder nur "Elias &amp; David". */
+    static String raumTitel(String code) {
+        return istFreundeRaum(code) ? raumName(code) : "Raum " + code;
     }
 
     public void setzeEingeschaltet(boolean wert) {
@@ -847,8 +921,9 @@ public final class Watchparty {
         JSONObject einstellungen = new JSONObject();
         try {
             JSONArray codes = new JSONArray();
-            for (String code : raumcodes) codes.put(code);
-            einstellungen.put("enabled", eingeschaltet);
+            for (String code : aktiveRaeume()) codes.put(code);
+            einstellungen.put("enabled", istEingeschaltet());
+            einstellungen.put("fluechtig", new JSONArray(freundeRaeume));
             einstellungen.put("serverUrl", serverUrl);
             einstellungen.put("rooms", codes);
             einstellungen.put("deviceName", geraetName);
@@ -988,7 +1063,7 @@ public final class Watchparty {
             if (neueId.isEmpty() && neuesGeheimnis.isEmpty()) return;
             if (!neueId.isEmpty()) geraetId = neueId;
             if (!neuesGeheimnis.isEmpty()) geraetGeheimnis = neuesGeheimnis;
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            Profile.prefs(context, PREFS).edit()
                 .putString("deviceId", geraetId)
                 .putString("deviceSecret", geraetGeheimnis)
                 .apply();
@@ -1166,7 +1241,7 @@ public final class Watchparty {
      * bliebe er auf dem Telefon aus "Gemeinsam weiterschauen" verschwunden.
      */
     private String raumzustandKennzeichen() {
-        return raumzustandKennzeichen(letzteRaumEintraege, raumcodes, raumAbgleichVersion);
+        return raumzustandKennzeichen(letzteRaumEintraege, aktiveRaeume(), raumAbgleichVersion);
     }
 
     static String raumzustandKennzeichen(JSONArray eintraege, List<String> raeume, long abgleichVersion) {
@@ -1424,7 +1499,7 @@ public final class Watchparty {
      * meldet er nichts, und dann liefe der Abgleich nur in eine Richtung.
      */
     public void beitreten(String key, String raum, Kern.Antwort antwort) {
-        beitretenIntern(key, raum, antwort, true);
+        beitretenIntern(key, raum, antwort, !freundeRaeume.contains(raum));
     }
 
     private void beitretenIntern(String key, String raum, Kern.Antwort antwort,
@@ -1447,7 +1522,7 @@ public final class Watchparty {
 
     /** Die Runde verlassen - der Eintrag wird wieder privat. */
     public void verlassen(String key, String raum, Kern.Antwort antwort) {
-        verlassenIntern(key, raum, antwort, true);
+        verlassenIntern(key, raum, antwort, !freundeRaeume.contains(raum));
     }
 
     private void verlassenIntern(String key, String raum, Kern.Antwort antwort,
@@ -1643,7 +1718,7 @@ public final class Watchparty {
 
     /** Audio-only Signalling benutzt die bestehende authentifizierte Raumverbindung. */
     public void voiceSenden(String raum, JSONObject nachricht, Kern.Antwort antwort) {
-        if (kern == null || !kern.istBereit() || raum == null || !raumcodes.contains(raum)) {
+        if (kern == null || !kern.istBereit() || raum == null || !aktiveRaeume().contains(raum)) {
             melde(antwort, null, "Dieser Sprachraum ist nicht eingerichtet");
             return;
         }
@@ -1652,7 +1727,7 @@ public final class Watchparty {
 
     /** Eine Nachricht der Rueckblick-Party in genau einen Raum. */
     public void wrappedSenden(String raum, JSONObject nachricht, Kern.Antwort antwort) {
-        if (kern == null || !kern.istBereit() || raum == null || !raumcodes.contains(raum)) {
+        if (kern == null || !kern.istBereit() || raum == null || !aktiveRaeume().contains(raum)) {
             melde(antwort, null, "Dieser Raum ist nicht eingerichtet");
             return;
         }
@@ -1660,7 +1735,7 @@ public final class Watchparty {
     }
 
     boolean raumVerbunden(String code) {
-        if (!istEingeschaltet() || !raumcodes.contains(code)) return false;
+        if (!aktiveRaeume().contains(code)) return false;
         JSONArray raeume = raeume();
         for (int i = 0; i < raeume.length(); i++) {
             JSONObject raum = raeume.optJSONObject(i);

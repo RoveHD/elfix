@@ -162,9 +162,9 @@ pruefe("Hochrechner von Haus aus an, eigene Wahl bleibt",
   && /settings\.hochrechner = \{ \.\.\.\(settings\.hochrechner \|\| \{\}\), enabled: Boolean\(an\), gewaehlt: true \};/.test(main));
 // Weiterarbeiten bei geschlossenem Fenster (2.0.94): nur mit Hochrechner und
 // Schluessel, Autostart nur in der installierten Fassung.
-pruefe("Hochrechner arbeitet im Infobereich weiter",
+pruefe("Hochrechner arbeitet nach dem Schliessen weiter",
   /mainWindow\.on\("close", \(ereignis\) => \{\s*if \(elfixBeenden \|\| !hintergrundErwuenscht\(\)\) return;/.test(main)
-  && /function hintergrundAutostartAbgleichen\(\) \{\s*if \(!app\.isPackaged/.test(main)
+  && /function hintergrundAutostartAbgleichen\(\) \{\s*hintergrundAuftragSchreiben\(\);\s*if \(!app\.isPackaged/.test(main)
   && /app\.isPackaged && !app\.requestSingleInstanceLock\(\)/.test(main));
 const dienst = fs.readFileSync(path.join(__dirname, "../src/hochrechner-dienst.js"), "utf8").replace(/\r\n/g, "\n");
 pruefe("ffmpeg wird gegen die SHA-256 von GitHub geprueft", /Pruefsumme von ffmpeg stimmt nicht/.test(dienst));
@@ -332,7 +332,7 @@ pruefe("Fernseher ohne libplacebo: Anime4K meldet den Fehler ohne Modellwechsel"
   && dienst.includes('throw new Error(`Anime4K braucht Vulkan-Speicher')
   && !dienst.includes(': ersatz ? this.ajiStufeWaehlen("performance") : null;'));
 pruefe("Einstellung: Verfahren und Stufe ueberstehen das Speichern",
-  /verfahren: quelle\.verfahren === "animejanai" \? "animejanai" : "anime4k"/.test(main)
+  main.includes('verfahren: quelle.esrganFuerAlles === true ? hochrechnerRegeln.verfahrenNormalisieren(quelle.verfahren) : "realesrgan",')
   && /ipcMain\.handle\("hochrechner:verfahren"/.test(main));
 
 /* ------------------------------------------- Real-ESRGAN (10.12.2026) */

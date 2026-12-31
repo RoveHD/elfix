@@ -765,7 +765,7 @@ final class DirektWiedergabe {
         Hochrechner rechner = umgebung.hochrechner();
         boolean anime = animationSeite || Anime4k.istAnime(adresse);
         boolean pcSerienfolge = istPcSerienfolge(adresse);
-        if (rechner != null && hochrechnerGefragt != id && (anime || pcSerienfolge)) {
+        if (rechner != null && hochrechnerGefragt != id && pcSerienfolge) {
             hochrechnerGefragt = id;
             spieler.status(anime ? "Frage den PC nach Anime-Upscaling …" : "Frage den PC nach Serien-Upscaling …");
             int[] bild = bildGroesse();
@@ -807,6 +807,7 @@ final class DirektWiedergabe {
                     }, () -> weitererHoster(index, stelle, id, automatisch));
                     return;
                 }
+                if (filmAmPc(ergebnis, link, index, stelle, id)) return;
                 if (uebernehmen(ergebnis, link, stelle, id)) return;
                 String ziel = ergebnis.optString("seite", "");
                 if (!ziel.isEmpty()) {
@@ -816,6 +817,50 @@ final class DirektWiedergabe {
             } catch (Exception ignoriert) { }
             weitererHoster(index, stelle, id, automatisch);
         });
+    }
+
+    /**
+     * Filme: ihre Seite gibt die Hosterlinks nur im Browser heraus, der PC kann
+     * sie nicht selbst lesen. Darum erst hier aufloesen und ihm die fertige
+     * HLS-Quelle nennen. Sagt er ab, spielt der Fernseher genau diese Quelle.
+     */
+    private boolean filmAmPc(JSONObject ergebnis, JSONObject link, int index, double stelle, int id) {
+        Hochrechner rechner = umgebung.hochrechner();
+        JSONObject medien = filmQuelle(ergebnis, link.optString("hoster"));
+        if (rechner == null || medien == null || hochrechnerGefragt == id || !istFolge(adresse)) return false;
+        hochrechnerGefragt = id;
+        spieler.status("Frage den PC nach Film-Upscaling …");
+        int[] bild = bildGroesse();
+        rechner.sitzung(adresse, stelle, link.optString("sprache"), titel, bild[0], bild[1],
+            animationSeite ? "anime" : "realfilm", medien, (sitzung, grund) -> {
+            if (!aktuell(id)) return;
+            if (sitzung != null && hochrechnerSpielen(sitzung, link, stelle, id)) {
+                hochrechnerAuftrag = id;
+                hochrechnerIndex = index;
+                ersatzErgebnis = ergebnis;
+                ersatzLaeuft = false;
+                ersatzGewollt = false;
+                return;
+            }
+            hochrechnerGrundZeigen(grund);
+            if (!uebernehmen(ergebnis, link, stelle, id)) weitererHoster(index, stelle, id, true);
+        });
+        return true;
+    }
+
+    /** Die aufgeloeste Quelle fuer den PC - nur HLS ueber https, sonst null. */
+    static JSONObject filmQuelle(JSONObject ergebnis, String hoster) {
+        JSONObject quelle = ergebnis == null || !ergebnis.optBoolean("ok") ? null : ergebnis.optJSONObject("quelle");
+        if (quelle == null || !"hls".equals(quelle.optString("typ")) || !quelle.optString("adresse").startsWith("https://")) return null;
+        JSONObject kopf = ergebnis.optJSONObject("kopfzeilen");
+        String referer = "";
+        if (kopf != null) for (java.util.Iterator<String> k = kopf.keys(); k.hasNext();) {
+            String name = k.next();
+            if ("referer".equalsIgnoreCase(name)) referer = kopf.optString(name);
+        }
+        try {
+            return new JSONObject().put("adresse", quelle.optString("adresse")).put("referer", referer).put("hoster", hoster);
+        } catch (org.json.JSONException unmoeglich) { return null; }
     }
 
     /** Der Strom des PCs laeuft gerade fuer diese Folge. */
@@ -888,10 +933,10 @@ final class DirektWiedergabe {
         if (hochrechnerGrundGezeigt || grund == null || grund.isEmpty() || "aus".equals(grund)) return;
         hochrechnerGrundGezeigt = true;
         String text = "kein Rechner im Netz".equals(grund)
-            ? "Kein PC für Anime4K gefunden. Am PC einschalten: Einstellungen › Meine Geräte › „Anime für den Fernseher hochrechnen“ – PC an und im selben WLAN."
+            ? "Kein PC zum Hochrechnen gefunden. Am PC einschalten: Einstellungen › Meine Geräte › „Für den Fernseher hochrechnen“ – PC an und im selben WLAN."
             : "kein Ausweis".equals(grund)
-                ? "Anime4K vom PC braucht den Geräteabgleich mit deinem PC (Einstellungen › Meine Geräte)."
-                : "Anime4K vom PC ging gerade nicht (" + grund + ") – die Folge läuft normal.";
+                ? "Hochrechnen am PC braucht den Geräteabgleich mit deinem PC (Einstellungen › Meine Geräte)."
+                : "Hochrechnen am PC ging gerade nicht (" + grund + ") – die Folge läuft normal.";
         spieler.kurzeAnsage(text, 7000);
     }
 

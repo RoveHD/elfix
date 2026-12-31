@@ -52,8 +52,10 @@ public final class FavoriteStore {
 
     /** Die Liste, wie der Kern sie erwartet: rohe Objekte in der Reihenfolge der Ablage. */
     public static JSONArray ladeRoh(Context context) {
-        File datei = new File(context.getFilesDir(), DATEI);
+        File datei = new File(Profile.ordner(context), DATEI);
         if (!datei.isFile()) {
+            // Die alte Ablage gehoerte dem Hauptprofil.
+            if (!Profile.istHaupt(context)) return new JSONArray();
             JSONArray uebernommen = altenBestandUebernehmen(context);
             if (uebernommen.length() > 0) speichereRoh(context, uebernommen);
             return uebernommen;
@@ -97,8 +99,17 @@ public final class FavoriteStore {
         // nicht threadsicher, und die Liste aendert sich mit jeder Meldung.
         // Nur das Schreiben - das, was auf dem Flash wartet - geht hinaus.
         final byte[] daten = eintraege.toString().getBytes(StandardCharsets.UTF_8);
-        final File verzeichnis = context.getFilesDir();
+        final File verzeichnis = Profile.ordner(context);
         SCHREIBER.execute(() -> schreiben(verzeichnis, daten));
+    }
+
+    /** Warten, bis alles Angestossene auf der Platte liegt - vor einem Neustart des Programms. */
+    static void ausschreiben() {
+        try {
+            SCHREIBER.submit(() -> { }).get(4, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (Exception fehler) {
+            Log.w(TAG, "favorites.json war beim Neustart noch nicht fertig: " + fehler);
+        }
     }
 
     static void schreiben(File verzeichnis, byte[] daten) {

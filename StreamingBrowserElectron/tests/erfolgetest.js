@@ -167,4 +167,24 @@ pruefe("Vergleichskarte: Zahl aller, einzeln nur die juengsten, und sie passt du
   assert.equal(karten.saeubern({ v: 1, erfolge: [{ id: "gibtesnicht" }], aktivitaeten: [{ art: "erfolg", titel: "<b>" }] }).aktivitaeten.length, 0);
 });
 
+pruefe("Was auf dem Handy oder Fernseher lief, zaehlt am Rechner mit", () => {
+  // Die echte Funktion aus main.js, mit Sitzungen in der Form des Geraeteabgleichs.
+  const main = require("node:fs").readFileSync(require("node:path").join(__dirname, "../src/main.js"), "utf8").replace(/\r\n/g, "\n");
+  const ab = main.indexOf("\nfunction uebernimmGeraeteSitzung(");
+  let gerechnet = 0;
+  const c = require("node:vm").createContext({ statistik, sitzungenSpeicher: [s("Hier", 1, [2026, 12, 1])], sitzungenSchmutzig: false,
+    erfolgeSpaeter: () => { gerechnet += 1; } });
+  c.loadSitzungen = () => c.sitzungenSpeicher;
+  require("node:vm").runInContext(main.slice(ab, main.indexOf("\n}\n", ab) + 2), c);
+  const vorher = messen([...c.sitzungenSpeicher]);
+  const vomHandy = JSON.parse(JSON.stringify(reihe(12, (i) => s("Dort", i + 1, [2026, 12, 2 + i]))));
+  for (const sitzung of vomHandy) assert.equal(c.uebernimmGeraeteSitzung(sitzung), true);
+  assert.equal(c.uebernimmGeraeteSitzung(vomHandy[0]), false, "doppelt zaehlt nicht");
+  assert.equal(gerechnet, 12);
+  const nachher = messen([...c.sitzungenSpeicher]);
+  assert.equal(nachher.werte.folgen - vorher.werte.folgen, 12);
+  const stand = (m) => erfolge.auswerten(m, erfolge.auswerten(vorher, null).bekannt);
+  assert.ok(stand(nachher).neu.length > 0, "und bringt Erfolge");
+});
+
 console.log(`${anzahl}/${anzahl} bestanden`);

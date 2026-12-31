@@ -26,7 +26,9 @@ function umgebung({ mini = false, seiteHaengt = false, vollbild = false } = {}) 
     console: { log() {}, warn: (...a) => log.push(a.join(" ")) }, Promise, Boolean, Date,
     setTimeout: (tun, ms) => { setTimeout(tun, Math.min(ms, 30)); return {}; },
     HINTERGRUND_FRIST_MS: 3000, imHintergrund: false, hintergrundRaeumt: null, hintergrundStart: false,
-    hauptfensterBereit: true, isContentFullscreen: vollbild, settings: {}, app: { isReady: () => true },
+    elfixBeenden: false, hintergrundAbgabe: null, clearTimeout, updateState: {}, hochrechner: null, HOCHRECHNER_DIR: "x", process: { env: {} },
+    hintergrundAuftragSchreiben: () => true, hintergrundDienst: { starten: () => { log.push("dienst"); return true; } },
+    hauptfensterBereit: true, isContentFullscreen: vollbild, settings: {}, app: { isReady: () => true, quit: () => log.push("ende") },
     providerViews: new Map([["yt", seite]]), attachedProviderViews: new Set(), webContentsProvider: new Map(),
     providerResumeState: new Map(), providers: [{ id: "yt" }], overlayReasons: new Set(),
     activeProviderId: "yt", activeFavoriteId: "f1", activeView: seite,
@@ -50,7 +52,7 @@ function umgebung({ mini = false, seiteHaengt = false, vollbild = false } = {}) 
     pauseProviderForSwitch: async () => {}, stopMediaProgressPolling() {}, folgenWerkbaenkeSchliessen() {},
     sendActiveState() {}, clearBrowserDataPreservingLogin: async () => {}, spielerLageSetzen() {}
   });
-  vm.runInContext(["inDenHintergrund", "fensterAusDemHintergrund", "enterHomeMode"].map(funktion).join("\n"), c);
+  vm.runInContext(["inDenHintergrund", "hintergrundAbgeben", "fensterAusDemHintergrund", "enterHomeMode"].map(funktion).join("\n"), c);
   return { c, log, ton, sichtbar: () => sichtbar };
 }
 
@@ -62,11 +64,30 @@ pruefe("X schliesst Player und Seite, sichert den Stand und zeigt die Startseite
   c.inDenHintergrund();
   assert.equal(ton.fenster, true); assert.equal(ton.seite, true); // sofort still
   await c.hintergrundRaeumt;
-  for (const schritt of ["player zu", "stand gesichert", "seite zu", "sprachchat zu", "mikrofon zu", "app:zeige-start", "versteckt", "symbol", "sitzung zu"]) {
+  for (const schritt of ["player zu", "stand gesichert", "seite zu", "sprachchat zu", "mikrofon zu", "app:zeige-start", "versteckt", "sitzung zu", "dienst", "ende"]) {
     assert.ok(log.includes(schritt), schritt);
   }
   assert.equal(c.activeView, null); assert.equal(c.activeFavoriteId, null); assert.equal(c.providerViews.size, 0);
   assert.equal(c.imHintergrund, true); assert.equal(c.hintergrundRaeumt, null);
+});
+pruefe("Erst wenn der Fernseher fertig ist, uebernimmt der Dienst und ELFIX endet", async () => {
+  const { c, log } = umgebung();
+  c.hochrechner = { sitzungen: { size: 1 } };
+  c.inDenHintergrund(); await c.hintergrundRaeumt;
+  assert.ok(log.includes("symbol")); assert.ok(!log.includes("ende")); assert.ok(!log.includes("dienst"));
+  c.hochrechner.sitzungen.size = 0;
+  await new Promise((f) => setTimeout(f, 60));
+  assert.ok(log.indexOf("dienst") >= 0 && log.indexOf("ende") > log.indexOf("dienst"));
+});
+pruefe("Ein wartendes Update bekommt keinen Dienst in den Weg", async () => {
+  const { c, log } = umgebung(); c.updateState = { downloaded: true };
+  c.inDenHintergrund(); await c.hintergrundRaeumt;
+  assert.ok(log.includes("ende")); assert.ok(!log.includes("dienst"));
+});
+pruefe("Tragbar bleibt ELFIX im Infobereich", async () => {
+  const { c, log } = umgebung(); c.process.env.PORTABLE_EXECUTABLE_FILE = "E:/ELFIX.exe";
+  c.inDenHintergrund(); await c.hintergrundRaeumt;
+  assert.ok(log.includes("symbol")); assert.ok(!log.includes("ende"));
 });
 pruefe("Auch der Mini-Player geht zu", async () => {
   const { c, log } = umgebung({ mini: true });
@@ -86,6 +107,7 @@ pruefe("Zweites X raeumt nicht noch einmal auf", async () => {
 pruefe("Wiederoeffnen wartet auf das Aufraeumen, auch bei haengender Seite", async () => {
   for (const seiteHaengt of [false, true]) {
     const { c, log, sichtbar } = umgebung({ seiteHaengt });
+    c.hochrechner = { sitzungen: { size: 1 } }; // der Fernseher schaut: ELFIX ist noch da
     c.inDenHintergrund();
     const raeumt = c.hintergrundRaeumt;
     c.fensterAusDemHintergrund();

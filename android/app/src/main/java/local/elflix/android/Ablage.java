@@ -40,7 +40,7 @@ public final class Ablage {
 
     /** Die Eintraege, ohne den Rahmen aus Fassungsnummer und Feldnamen. */
     public JSONObject lesen() {
-        File ziel = new File(context.getFilesDir(), datei);
+        File ziel = new File(Profile.ordner(context), datei);
         if (!ziel.isFile()) return new JSONObject();
         try (InputStream strom = new FileInputStream(ziel)) {
             byte[] roh = new byte[(int) ziel.length()];
@@ -67,8 +67,8 @@ public final class Ablage {
      * Schritt, den das Dateisystem nicht halb ausfuehrt.
      */
     public void schreiben(JSONObject eintraege) {
-        File ziel = new File(context.getFilesDir(), datei);
-        File zwischen = new File(context.getFilesDir(), datei + ".neu");
+        File ziel = new File(Profile.ordner(context), datei);
+        File zwischen = new File(Profile.ordner(context), datei + ".neu");
         try {
             JSONObject inhalt = new JSONObject();
             inhalt.put("version", schema);

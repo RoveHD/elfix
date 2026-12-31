@@ -1212,6 +1212,18 @@ public final class Bestand {
         return true;
     }
 
+    /** Eintraege aus Raeumen mit Freunden, die es nicht mehr gibt, zaehlen wieder nur hier. */
+    void freundeRaeumeLoesen(java.util.Set<String> aktive) {
+        boolean geloest = false;
+        for (Favorite eintrag : alle()) {
+            String raum = eintrag.watchpartyRaum();
+            if (!Watchparty.istFreundeRaum(raum) || aktive.contains(raum)) continue;
+            raumSetzen(eintrag.id(), "");
+            geloest = true;
+        }
+        if (geloest) doppelteZusammenfuehren();
+    }
+
     /**
      * Uebernimmt einen Stand aus der Runde.
      *

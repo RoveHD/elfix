@@ -507,6 +507,22 @@ async function textHolen(abruf, adresse, referer) {
 }
 
 /**
+ * Darf der PC diese vom Fernseher genannte Adresse laden? Nur https im offenen
+ * Netz: keine IP-Adressen, keine Namen aus dem Heimnetz. Gefragt werden kann
+ * ohnehin nur mit dem Geraeteausweis.
+ */
+async function medienadressePruefen(adresse, nachschlagen = require("node:dns").promises.lookup) {
+  let ziel;
+  try { ziel = new URL(String(adresse || "")); } catch { return false; }
+  if (ziel.protocol !== "https:" || ziel.username || net.isIP(ziel.hostname.replace(/^\[|\]$/g, ""))) return false;
+  if (!ziel.hostname.includes(".") || /\.(local|lan|home|internal|localhost|arpa|box)$/i.test(ziel.hostname)) return false;
+  try {
+    const orte = await nachschlagen(ziel.hostname, { all: true });
+    return orte.length > 0 && orte.every(({ address }) => !regeln.istHeimnetz(address) && !/^(0\.|::$|f[cd]|fe[89ab])/i.test(address));
+  } catch { return false; }
+}
+
+/**
  * Von der Folgenseite zur besten HLS-Variante - derselbe Weg wie der eigene
  * Player ohne Browser (direktquelle.js): Hoster waehlen, Weiterleitungen
  * folgen, VOE entschluesseln.
@@ -610,6 +626,14 @@ class Hochrechner {
     if (!tempo) return modell;
     if ((tempo[modell] || 0) >= AJI_MIN_FPS) return modell;
     return null;
+  }
+
+  tvAnimeWahl() {
+    if (this.verfahrenGeladen("realesrgan")) {
+      if (this.esrganModellWaehlen("anime")) return { verfahren: "realesrgan", stufe: "anime", ohneModellwechsel: true, linien: false };
+    } else void this.esrganVorbereiten();
+    if (this.aji && this.ajiStufeWaehlen("balanced")) return { verfahren: "animejanai", stufe: "balanced", linien: true };
+    return { verfahren: "anime4k" };
   }
 
   esrganTempoGrund(wunsch) {
@@ -780,6 +804,7 @@ class Hochrechner {
           catch (fehler) { this.log(`[ELFIX HOCHRECHNER] ${this.sdGrund}: ${String(fehler?.message || fehler)}`); }
         }
       }
+      if (this.wunsch.verfahren === "realesrgan") await this.esrganVorbereiten(fortschritt);
     } catch (fehler) {
       this.zustand = "fehler";
       this.grund = speicherplatzFehler(fehler) ? SPEICHERPLATZ_HINWEIS : String(fehler.message || fehler);
@@ -913,7 +938,7 @@ class Hochrechner {
    * Der Desktop-Player gibt seine eigene Wahl vor. Der Fernseher meldet den
    * Inhaltstyp, damit Realserien das dafür vorgesehene Modell bekommen.
    */
-  async sitzungAnlegen({ url, start = 0, bild = {}, fassung = "", titel = "", wahl = null, vorrat = false, inhalt = "", playerHls, playerDatei }, desktop = true) {
+  async sitzungAnlegen({ url, start = 0, bild = {}, fassung = "", titel = "", wahl = null, vorrat = false, inhalt = "", medien = null, playerHls, playerDatei }, desktop = true) {
     if (this.zustand !== "bereit") throw new Error("Hochrechner nicht bereit");
     if (!/^https?:\/\//.test(String(url || ""))) throw new Error("Folgenadresse fehlt");
     if (!wahl && inhalt === "realfilm") {
@@ -925,6 +950,10 @@ class Hochrechner {
       }
       wahl = { verfahren: "realesrgan", stufe: "allgemein", ohneModellwechsel: true, linien: false };
     }
+    // Anime am Fernseher: Real-ESRGAN mit seinem Anime-Modell. Fehlt es noch
+    // oder ist die Karte dafuer zu langsam, rechnet solange das bisherige
+    // Verfahren - ein Anime ganz ohne Hochrechnen waere der schlechtere Tausch.
+    if (!wahl && !desktop && this.wunsch.verfahren === "realesrgan") wahl = this.tvAnimeWahl();
     const art = wahl ? regeln.verfahrenNormalisieren(wahl.verfahren) : this.wunsch.verfahren;
     const w = wahl ? { verfahren: art, stufe: art === "realesrgan" ? regeln.esrganModell(wahl.stufe) : regeln.ajiStufe(wahl.stufe),
       linien: wahl.linien !== false, ohneModellwechsel: wahl.ohneModellwechsel === true } : this.wunsch;
@@ -965,6 +994,12 @@ class Hochrechner {
           quelle.ffmpegTonAdresse = tonZugang.adresse;
         }
       }
+    } else if (!desktop && medien?.adresse) {
+      // Filmseiten geben ihre Hosterlinks nur im Browser heraus. Der Fernseher
+      // hat die Quelle dort schon gefunden und nennt sie dem PC.
+      if (!await medienadressePruefen(medien.adresse)) throw new Error("Diese Medienadresse lädt der PC nicht.");
+      const referer = /^https:\/\/[^\s]+$/.test(String(medien.referer || "")) ? String(medien.referer) : "";
+      quelle = await hlsQuelleLesen(this.abruf, medien.adresse, referer, String(medien.hoster || "Hoster").slice(0, 40), fassung);
     } else {
       quelle = await quelleAufloesen(this.abruf, url, fassung, desktop);
     }
@@ -1538,6 +1573,6 @@ async function sitzungsresteAufraeumen(ordner, inBenutzung = () => false) {
   return { anzahl, bytes };
 }
 
-module.exports = { Hochrechner, sitzungsresteAufraeumen, ffmpegBereitstellen, ffmpegKann, gpuWaehlen, quelleAufloesen, animejanaiBereitstellen,
+module.exports = { Hochrechner, medienadressePruefen, sitzungsresteAufraeumen, ffmpegBereitstellen, ffmpegKann, gpuWaehlen, quelleAufloesen, animejanaiBereitstellen,
   realesrganBereitstellen, realesrganVorhanden, animejanaiVorhanden,
   firewallVorhanden, firewallFreigeben, FIREWALL_NAME };

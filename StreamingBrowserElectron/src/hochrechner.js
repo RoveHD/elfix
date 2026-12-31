@@ -34,8 +34,9 @@ const vm = require("node:vm");
 const { SPUR_FLAGGE, bezeichnung } = require("./fassung");
 
 const STUECK_S = 4;
-const PORT = 47820;
-const SUCH_PORT = 47821;
+// Die Umgebungsvariable ist fuer Pruefungen neben einem laufenden ELFIX.
+const PORT = Number(process.env.ELFIX_HOCHRECHNER_PORT) || 47820;
+const SUCH_PORT = PORT + 1;
 const SUCH_FRAGE = "ELFIX-HOCHRECHNER?";
 // Ab wie vielen Stuecken Abstand zum gerade Gerechneten neu gestartet wird.
 // Darunter lohnt das Warten: der Rechner ist schneller als Echtzeit.

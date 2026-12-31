@@ -2151,6 +2151,19 @@ public final class Mitschauen {
         antwort.fertig("", null);
     }
 
+    /** Was hier schon laeuft, gehoert ab jetzt zu dieser Runde. */
+    void inRunde(String key, String raum, String url, Kern.Antwort antwort) {
+        String offen = umgebung.adresse();
+        if (offen == null || !serienTeil(offen).equals(serienTeil(url))) {
+            antwort.fertig(null, "Der Titel läuft nicht mehr");
+            return;
+        }
+        lageAdresse = offen;
+        lageKey = key;
+        lageRaum = raum;
+        liveBeitreten(antwort);
+    }
+
     /**
      * Dieser Folge wieder live folgen.
      *

@@ -2,6 +2,7 @@ package local.elflix.android;
 
 import android.webkit.JavascriptInterface;
 
+import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
@@ -115,10 +116,18 @@ public final class Krypto {
      */
     @JavascriptInterface
     public String gcmZu(String schluesselHex, String ivHex, String klartext) {
+        return gcmZuMit(schluesselHex, ivHex, klartext, "");
+    }
+
+    /** Dasselbe mit Beigabe ({@code setAAD}) - die Post zwischen Freunden bindet daran den Absender. */
+    @JavascriptInterface
+    public String gcmZuMit(String schluesselHex, String ivHex, String klartext, String beigabeHex) {
         try {
             Cipher chiffre = Cipher.getInstance("AES/GCM/NoPadding");
             chiffre.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(bytes(schluesselHex), "AES"),
                 new GCMParameterSpec(128, bytes(ivHex)));
+            byte[] beigabe = bytes(beigabeHex);
+            if (beigabe.length > 0) chiffre.updateAAD(beigabe);
             byte[] alles = chiffre.doFinal(
                 (klartext == null ? "" : klartext).getBytes(StandardCharsets.UTF_8));
             int schnitt = alles.length - 16;
@@ -142,6 +151,11 @@ public final class Krypto {
      */
     @JavascriptInterface
     public String gcmAuf(String schluesselHex, String ivHex, String datenHex, String markeHex) {
+        return gcmAufMit(schluesselHex, ivHex, datenHex, markeHex, "");
+    }
+
+    @JavascriptInterface
+    public String gcmAufMit(String schluesselHex, String ivHex, String datenHex, String markeHex, String beigabeHex) {
         try {
             byte[] daten = bytes(datenHex);
             byte[] marke = bytes(markeHex);
@@ -151,10 +165,164 @@ public final class Krypto {
             Cipher chiffre = Cipher.getInstance("AES/GCM/NoPadding");
             chiffre.init(Cipher.DECRYPT_MODE, new SecretKeySpec(bytes(schluesselHex), "AES"),
                 new GCMParameterSpec(128, bytes(ivHex)));
+            byte[] beigabe = bytes(beigabeHex);
+            if (beigabe.length > 0) chiffre.updateAAD(beigabe);
             return new String(chiffre.doFinal(alles), StandardCharsets.UTF_8);
         } catch (Exception fehler) {
             return "";
         }
+    }
+
+    private static final BigInteger P25519 = BigInteger.ONE.shiftLeft(255).subtract(BigInteger.valueOf(19));
+    private static final BigInteger A24 = BigInteger.valueOf(121665);
+
+    /**
+     * X25519 (RFC 7748) - der gemeinsame Schluessel zweier Freunde. Android
+     * bringt es erst ab 13 mit, ELFIX laeuft ab 8.
+     *
+     * @param punktHex der oeffentliche Teil des anderen; leer rechnet den eigenen aus
+     * @return leer bei Unsinn - auch, wenn nur Nullen herauskaemen
+     */
+    @JavascriptInterface
+    public String x25519(String privatHex, String punktHex) {
+        try {
+            byte[] k = bytes(privatHex);
+            byte[] u = new byte[32];
+            u[0] = 9;
+            if (punktHex != null && !punktHex.isEmpty()) u = bytes(punktHex);
+            if (k.length != 32 || u.length != 32) return "";
+            k[0] &= (byte) 248;
+            k[31] &= 127;
+            k[31] |= 64;
+            u[31] &= 127;
+            BigInteger x1 = new BigInteger(1, gedreht(u)).mod(P25519);
+            BigInteger x2 = BigInteger.ONE;
+            BigInteger z2 = BigInteger.ZERO;
+            BigInteger x3 = x1;
+            BigInteger z3 = BigInteger.ONE;
+            boolean getauscht = false;
+            for (int t = 254; t >= 0; t -= 1) {
+                boolean bit = ((k[t >> 3] >> (t & 7)) & 1) == 1;
+                if (bit != getauscht) {
+                    BigInteger x = x2;
+                    x2 = x3;
+                    x3 = x;
+                    BigInteger z = z2;
+                    z2 = z3;
+                    z3 = z;
+                }
+                getauscht = bit;
+                BigInteger a = x2.add(z2);
+                BigInteger b = x2.subtract(z2);
+                BigInteger aa = a.multiply(a).mod(P25519);
+                BigInteger bb = b.multiply(b).mod(P25519);
+                BigInteger e = aa.subtract(bb);
+                BigInteger da = x3.subtract(z3).multiply(a).mod(P25519);
+                BigInteger cb = x3.add(z3).multiply(b).mod(P25519);
+                BigInteger summe = da.add(cb);
+                BigInteger differenz = da.subtract(cb);
+                x3 = summe.multiply(summe).mod(P25519);
+                z3 = x1.multiply(differenz.multiply(differenz).mod(P25519)).mod(P25519);
+                x2 = aa.multiply(bb).mod(P25519);
+                z2 = e.multiply(aa.add(A24.multiply(e))).mod(P25519);
+            }
+            BigInteger ergebnis = (getauscht ? x3 : x2)
+                .multiply((getauscht ? z3 : z2).modPow(P25519.subtract(BigInteger.valueOf(2)), P25519)).mod(P25519);
+            if (ergebnis.signum() == 0) return "";
+            byte[] roh = ergebnis.toByteArray();
+            byte[] voll = new byte[32];
+            int nehmen = Math.min(32, roh.length);
+            System.arraycopy(roh, roh.length - nehmen, voll, 32 - nehmen, nehmen);
+            return hex(gedreht(voll));
+        } catch (Exception fehler) {
+            return "";
+        }
+    }
+
+    private static byte[] gedreht(byte[] bytes) {
+        byte[] aus = new byte[bytes.length];
+        for (int i = 0; i < bytes.length; i += 1) aus[i] = bytes[bytes.length - 1 - i];
+        return aus;
+    }
+
+    /**
+     * scrypt (RFC 7914) - daraus ist die PIN eines Profils gerechnet, am Rechner
+     * mit {@code crypto.scryptSync}. javax.crypto kennt es nicht.
+     */
+    @JavascriptInterface
+    public String scrypt(String passwortHex, String salzHex, int n, int r, int p, int laenge) {
+        try {
+            if (n < 2 || n > 1 << 15 || Integer.bitCount(n) != 1 || r != 8 || p < 1 || p > 4 || laenge < 1 || laenge > 128) return "";
+            byte[] passwort = bytes(passwortHex);
+            byte[] block = pbkdf2Einmal(passwort, bytes(salzHex), p * 128 * r);
+            java.nio.IntBuffer sicht = java.nio.ByteBuffer.wrap(block).order(java.nio.ByteOrder.LITTLE_ENDIAN).asIntBuffer();
+            int breite = 32 * r;
+            int[] x = new int[breite];
+            for (int i = 0; i < p; i += 1) {
+                sicht.position(i * breite);
+                sicht.get(x);
+                romix(x, n, r);
+                sicht.position(i * breite);
+                sicht.put(x);
+            }
+            return hex(pbkdf2Einmal(passwort, block, laenge));
+        } catch (Exception fehler) {
+            return "";
+        }
+    }
+
+    /** PBKDF2-HMAC-SHA256 mit einer einzigen Runde - mehr verlangt scrypt nicht. */
+    private static byte[] pbkdf2Einmal(byte[] passwort, byte[] salz, int laenge) throws Exception {
+        byte[] aus = new byte[laenge];
+        byte[] ein = java.util.Arrays.copyOf(salz, salz.length + 4);
+        for (int nummer = 1, stelle = 0; stelle < laenge; nummer += 1, stelle += 32) {
+            java.nio.ByteBuffer.wrap(ein, salz.length, 4).putInt(nummer);
+            byte[] teil = hmacRoh(passwort, ein);
+            System.arraycopy(teil, 0, aus, stelle, Math.min(32, laenge - stelle));
+        }
+        return aus;
+    }
+
+    private static void romix(int[] x, int n, int r) {
+        int breite = x.length;
+        int[] v = new int[n * breite];
+        int[] y = new int[breite];
+        for (int i = 0; i < n; i += 1) {
+            System.arraycopy(x, 0, v, i * breite, breite);
+            blockmix(x, y, r);
+        }
+        for (int i = 0; i < n; i += 1) {
+            int j = (x[breite - 16] & (n - 1)) * breite;
+            for (int k = 0; k < breite; k += 1) x[k] ^= v[j + k];
+            blockmix(x, y, r);
+        }
+    }
+
+    private static void blockmix(int[] b, int[] y, int r) {
+        int[] x = new int[16];
+        System.arraycopy(b, b.length - 16, x, 0, 16);
+        for (int i = 0; i < 2 * r; i += 1) {
+            for (int k = 0; k < 16; k += 1) x[k] ^= b[i * 16 + k];
+            salsa8(x);
+            System.arraycopy(x, 0, y, ((i & 1) * r + (i >> 1)) * 16, 16);
+        }
+        System.arraycopy(y, 0, b, 0, b.length);
+    }
+
+    private static void salsa8(int[] b) {
+        int[] x = b.clone();
+        for (int i = 0; i < 4; i += 1) {
+            viertel(x, 0, 4, 8, 12); viertel(x, 5, 9, 13, 1); viertel(x, 10, 14, 2, 6); viertel(x, 15, 3, 7, 11);
+            viertel(x, 0, 1, 2, 3); viertel(x, 5, 6, 7, 4); viertel(x, 10, 11, 8, 9); viertel(x, 15, 12, 13, 14);
+        }
+        for (int i = 0; i < 16; i += 1) b[i] += x[i];
+    }
+
+    private static void viertel(int[] x, int a, int b, int c, int d) {
+        x[b] ^= Integer.rotateLeft(x[a] + x[d], 7);
+        x[c] ^= Integer.rotateLeft(x[b] + x[a], 9);
+        x[d] ^= Integer.rotateLeft(x[c] + x[b], 13);
+        x[a] ^= Integer.rotateLeft(x[d] + x[c], 18);
     }
 
     // --- Umrechnen ---------------------------------------------------------

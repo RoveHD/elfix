@@ -60,7 +60,7 @@ function sicherSchreiben(datei, text, optionen = {}) {
   const verzeichnis = path.dirname(datei);
   fs.mkdirSync(verzeichnis, { recursive: true });
   const zwischen = path.join(verzeichnis,
-    `.${path.basename(datei)}${ZWISCHEN_MARKE}${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.tmp`);
+    `.${path.basename(datei)}${ZWISCHEN_MARKE}${globalThis.process?.pid || 0}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.tmp`);
   const handle = fs.openSync(zwischen, "w");
   try {
     const inhalt = String(text);

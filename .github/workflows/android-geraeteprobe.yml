@@ -1,0 +1,96 @@
+name: Android-Geraeteprobe
+
+# Profile und Freunde an einem laufenden Android: Handy und Fernseher, mit
+# echtem Relay und einem nachgestellten Freund. Unit-Tests sehen weder die
+# Oberflaeche noch die Bruecke zwischen Java und dem Kern im WebView.
+#
+# Laeuft auf Linux, weil nur dort ein Emulator mit Beschleunigung bereitsteht.
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "android/**"
+      - ".github/workflows/android-geraeteprobe.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: geraeteprobe-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    name: ${{ matrix.art }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - art: handy
+            abbild: system-images;android-34;google_apis;x86_64
+            geraet: pixel_6
+          - art: tv
+            abbild: system-images;android-34;android-tv;x86
+            geraet: tv_1080p
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Abhaengigkeiten
+        run: |
+          (cd StreamingBrowserElectron && npm ci --ignore-scripts)
+          (cd sync-server && npm ci --omit=dev)
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
+          ffmpeg -loglevel error -f lavfi -i testsrc=size=320x180:rate=10:duration=900 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -movflags +faststart "$RUNNER_TEMP/video.mp4"
+
+      - name: Emulator holen
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin"
+          yes | "$SDKM/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "platform-tools" "emulator" "${{ matrix.abbild }}" > /dev/null
+          echo no | "$SDKM/avdmanager" create avd -n probe -k "${{ matrix.abbild }}" -d "${{ matrix.geraet }}"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+
+      - name: App bauen
+        working-directory: android
+        run: bash ./gradlew :app:assembleDebug -q
+
+      - name: Emulator starten
+        run: |
+          nohup "$ANDROID_HOME/emulator/emulator" -avd probe -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 3072 -cores 4 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb install -g "$(find android/app/build/outputs/apk/debug -name '*.apk' | head -1)"
+
+      - name: Probe
+        env:
+          BILDER: ${{ runner.temp }}/bilder
+          VIDEO: ${{ runner.temp }}/video.mp4
+        run: node android/geraeteprobe/probe.js ${{ matrix.art }}
+
+      - name: Protokoll sichern
+        if: always()
+        run: adb logcat -d > "$RUNNER_TEMP/bilder/logcat.txt" || true
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: geraeteprobe-${{ matrix.art }}
+          path: ${{ runner.temp }}/bilder
+          retention-days: 5

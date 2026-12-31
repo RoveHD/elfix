@@ -10,6 +10,7 @@
  *   gesehen(key, staffel, folge)
  *   vergleichen()               zeigt dieses Profil seine Zahlen?
  *   karte()                     die eigene Vergleichskarte
+ *   karteRuht()                 ein anderes Geraet fuehrt sie, oder die Zahlen fehlen noch (darf fehlen)
  *   melden(text, freund)        ein Hinweis fuer den Menschen
  *   geaendert()                 die Oberflaeche braucht einen neuen Stand
  */
@@ -208,7 +209,7 @@ class FreundeApp {
   }
 
   async karteVerteilen() {
-    if (!this.client.status().verbunden) return;
+    if (!this.client.status().verbunden || this.umgebung.karteRuht?.()) return;
     this.kartenZuletzt = this.jetzt();
     const an = this.umgebung.vergleichen();
     const eigenes = this.paar();

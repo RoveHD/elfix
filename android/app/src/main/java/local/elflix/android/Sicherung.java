@@ -130,7 +130,7 @@ public final class Sicherung {
         try {
             JSONObject wp = new JSONObject();
             if (watchparty != null) {
-                wp.put("enabled", watchparty.istEingeschaltet());
+                wp.put("enabled", watchparty.istEingerichtet());
                 wp.put("serverUrl", watchparty.serverUrl());
                 wp.put("deviceName", watchparty.geraetName());
                 JSONArray codes = new JSONArray();
@@ -174,7 +174,7 @@ public final class Sicherung {
     /** Die fertige Sicherung ablegen und alte wegraeumen. */
     private String schreiben(String anlass, String inhalt) {
         try {
-            File ordner = new File(context.getFilesDir(), ORDNER);
+            File ordner = new File(Profile.ordner(context), ORDNER);
             if (!ordner.isDirectory() && !ordner.mkdirs()) {
                 Log.w(TAG, "Sicherungsordner nicht angelegt");
                 return "";
@@ -275,7 +275,7 @@ public final class Sicherung {
     /** Die vorhandenen Sicherungen - fuer die Anzeige in den Einstellungen. */
     public List<File> vorhandene() {
         List<File> liste = new ArrayList<>();
-        File ordner = new File(context.getFilesDir(), ORDNER);
+        File ordner = new File(Profile.ordner(context), ORDNER);
         File[] dateien = ordner.listFiles();
         if (dateien == null) return liste;
         java.util.Arrays.sort(dateien, (links, rechts) ->

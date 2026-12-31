@@ -37,7 +37,7 @@ public final class Zwischenspeicher {
     }
 
     private static File datei(Context context, String name) {
-        File ordner = new File(context.getFilesDir(), ORDNER);
+        File ordner = new File(Profile.ordner(context), ORDNER);
         if (!ordner.isDirectory() && !ordner.mkdirs()) return null;
         // Nur was hier als Name vergeben wird, nicht was von aussen kommt: der
         // Name landet in einem Pfad.
@@ -104,7 +104,7 @@ public final class Zwischenspeicher {
 
     /** Alles wegwerfen - beim "Alles neu laden" der Einstellungen. */
     public static void alleLoeschen(Context context) {
-        File ordner = new File(context.getFilesDir(), ORDNER);
+        File ordner = new File(Profile.ordner(context), ORDNER);
         File[] inhalt = ordner.listFiles();
         if (inhalt == null) return;
         for (File datei : inhalt) {

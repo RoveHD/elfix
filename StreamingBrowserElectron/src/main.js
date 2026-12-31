@@ -60,6 +60,7 @@ const geraeteSchluessel = require("./geraete-schluessel");
 const geraeteStand = require("./geraete-stand");
 const { Hochrechner, sitzungsresteAufraeumen, animejanaiVorhanden, realesrganVorhanden } = require("./hochrechner-dienst");
 const hochrechnerRegeln = require("./hochrechner");
+const hintergrundDienst = require("./hochrechner-hintergrund");
 // Die beste Bildstufe beim Hoster. Eigenes Modul, damit die Auswahl gegen
 // nachgebaute Stufenlisten pruefbar bleibt statt nur als Zeichenkette zu reisen.
 const voeQualitaet = require("./voe-qualitaet");
@@ -553,11 +554,14 @@ app.commandLine.appendSwitch("mse-audio-buffer-size-limit-mb", "40");
  * Der Hintergrund: ELFIX als Hochrechner fuer den Fernseher, ohne Fenster.
  *
  * "Anime4K from the PC soll auch funktionieren wenn elfix aus ist" (8.12.2026).
- * Ein eigener Dienst neben der App waere ein zweites Programm mit eigener
- * Installation und eigenem Ausweis. Stattdessen bleibt ELFIX selbst im
- * Infobereich, wenn man das Fenster schliesst - aber nur, solange es dort
- * etwas zu tun gibt: Hochrechner an, ein Geraeteschluessel da. Und mit
- * "--hintergrund" startet es nach der Windows-Anmeldung gleich unsichtbar.
+ * Seit dem 30.12.2026 geht ELFIX beim Schliessen ganz zu, und nur ein kleiner
+ * Dienst rechnet weiter (hochrechner-hintergrund.js) - solange es dort etwas zu
+ * tun gibt: Hochrechner an, ein Geraeteschluessel da. "--hintergrund" startet
+ * nach der Windows-Anmeldung nur noch diesen Dienst (start.js).
+ *
+ * Unsichtbar im Infobereich bleibt ELFIX nur noch, wenn der Wechsel den
+ * Fernseher mitten in der Folge unterbraeche, und in der tragbaren Fassung:
+ * deren Programmdatei liegt in einem Ordner, der mit ELFIX verschwindet.
  *
  * Nur eine ELFIX-Instanz: ein zweiter Start holt das versteckte Fenster nach
  * vorn, statt einen zweiten Hochrechner auf denselben Port zu setzen. In der
@@ -565,6 +569,7 @@ app.commandLine.appendSwitch("mse-audio-buffer-size-limit-mb", "40");
  */
 let hintergrundStart = process.argv.includes("--hintergrund");
 let elfixBeenden = false;
+let elfixKommtWieder = false;
 let hintergrundSymbol = null;
 // Kein Fenster zu sehen, nur der Hochrechner arbeitet. Solange das gilt, geht
 // weder ein Player noch eine Anbieterseite auf - siehe inDenHintergrund().
@@ -573,7 +578,13 @@ let hintergrundRaeumt = null;
 if (app.isPackaged && !app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on("second-instance", (_event, argumente) => { fensterAusDemHintergrund(); elfixLink(argumente); });
+  app.on("second-instance", (_event, argumente) => {
+    // Neu gestartet, waehrend das alte ELFIX noch zugeht: gleich danach kommt es wieder.
+    if (elfixBeenden) {
+      if (!updateState.installing && !elfixKommtWieder) { elfixKommtWieder = true; app.relaunch({ args: argumente.slice(1).filter((a) => a !== "--hintergrund") }); }
+      return;
+    }
+    fensterAusDemHintergrund(); elfixLink(argumente); });
 }
 
 function hintergrundErwuenscht() {
@@ -633,7 +644,6 @@ function inDenHintergrund() {
     // Das Verlassen des Vollbilds kann das Fenster kurz noch einmal zeigen.
     imHintergrund = true;
   }
-  hintergrundSymbolZeigen();
   // Das Aufraeumen traegt noch den letzten Stand der Anbieterseiten ein. Eine
   // Seite, die nicht mehr antwortet, haelt das Wiederoeffnen nicht auf.
   const raeumt = Promise.race([
@@ -642,14 +652,53 @@ function inDenHintergrund() {
   ]).then(() => {
     sitzungenSchliessen();
     if (hintergrundRaeumt === raeumt) hintergrundRaeumt = null;
+    hintergrundAbgeben();
   });
   hintergrundRaeumt = raeumt;
-  appProtokoll.schreiben("info", "ELFIX laeuft im Hintergrund weiter (Hochrechner)");
+}
+
+/** Was der Dienst wissen muss, liegt auf der Platte: nach der Anmeldung startet er ohne ELFIX. */
+function hintergrundAuftragSchreiben() {
+  try {
+    hintergrundDienst.auftragSchreiben(HOCHRECHNER_DIR, hintergrundErwuenscht() ? { zugaenge: hochrechnerZugaenge(),
+      verfahren: { verfahren: settings.hochrechner?.verfahren, stufe: settings.hochrechner?.stufe, linien: settings.hochrechner?.linien !== false } } : null);
+    return true;
+  } catch (fehler) {
+    console.warn("[ELFIX HINTERGRUND] Auftrag:", fehler?.message || fehler);
+    return false;
+  }
+}
+
+/**
+ * Das Fenster ist zu und aufgeraeumt: der kleine Dienst uebernimmt, ELFIX endet.
+ * Schaut der Fernseher gerade, erst danach - sonst risse dort die Folge ab.
+ */
+let hintergrundAbgabe = null;
+function hintergrundAbgeben() {
+  clearTimeout(hintergrundAbgabe);
+  hintergrundAbgabe = null;
+  if (!imHintergrund || elfixBeenden) return;
+  const tragbar = Boolean(process.env.PORTABLE_EXECUTABLE_FILE);
+  if (hintergrundErwuenscht() && (tragbar || hochrechner?.sitzungen.size)) {
+    hintergrundSymbolZeigen();
+    if (tragbar) return;
+    hintergrundAbgabe = setTimeout(hintergrundAbgeben, 15000);
+    return;
+  }
+  // Ein Update beim Beenden ersetzt die Programmdatei; der Dienst stuende im Weg.
+  const dienst = hintergrundErwuenscht() && !updateState.installing && !updateState.downloaded
+    && hintergrundAuftragSchreiben() && hintergrundDienst.starten(HOCHRECHNER_DIR);
+  appProtokoll.schreiben("info", dienst ? "Der Hintergrunddienst uebernimmt den Hochrechner" : "Kein Hintergrunddienst gestartet");
+  elfixBeenden = true;
+  app.quit();
 }
 
 const HINTERGRUND_FRIST_MS = 3000;
 
 function fensterAusDemHintergrund() {
+  // Ist ELFIX schon am Gehen, oeffnet nur noch ein neuer Start.
+  if (elfixBeenden) return;
+  clearTimeout(hintergrundAbgabe);
   // Sonst schloesse das Aufraeumen eine Seite, die gerade erst wieder aufging.
   if (hintergrundRaeumt) { hintergrundRaeumt.then(() => fensterAusDemHintergrund()); return; }
   hintergrundStart = false;
@@ -670,6 +719,7 @@ function fensterAusDemHintergrund() {
 // Fassung traegt sich ein; die Entwicklungsfassung wuerde electron.exe in den
 // Autostart schreiben.
 function hintergrundAutostartAbgleichen() {
+  hintergrundAuftragSchreiben();
   if (!app.isPackaged || process.platform !== "win32") return;
   const soll = hintergrundErwuenscht();
   try {
@@ -1093,7 +1143,7 @@ function hauptfensterZeigen() {
   // als Hochrechner. Hat sich das erledigt (kein Fernseher, Hochrechner aus),
   // braucht es keinen Hintergrund - dann gibt es auch nichts zu tun.
   if (hintergrundStart) {
-    if (hintergrundErwuenscht()) { hintergrundSymbolZeigen(); return; }
+    if (hintergrundErwuenscht()) { hintergrundAbgeben(); return; }
     elfixBeenden = true;
     app.quit();
     return;
@@ -10762,21 +10812,12 @@ profilHandler("profil:zeitmehr", (minuten, pin) => {
   const alt = profilAblage.zugaben[id];
   const dazu = Math.min(240, Math.max(5, Number(minuten) || 30));
   // Ab jetzt so lange - nicht ab dem Ende, das vielleicht eine Stunde her ist.
-  const vorbei = zeitLage().frei ? 0 : zeitUeberzogen(limit);
+  const vorbei = zeitLage().frei ? 0 : profilSchutz.zeitUeberzogen(limit, profilSchutz.heuteGesehen(loadSitzungen()), new Date(), alt?.tag === heute() ? alt.minuten : 0);
   profilAblage.zugaben = { [id]: { tag: heute(), minuten: (alt?.tag === heute() ? alt.minuten : 0) + dazu + vorbei } };
   profilAblage.schreiben();
   zeitGewarnt = Infinity;
   return { text: `Noch ${dazu} Minuten.` };
 });
-/** Wie viele Minuten das Limit schon ueberschritten ist, samt bisheriger Zugabe. */
-function zeitUeberzogen(limit) {
-  const zugabe = profilAblage.zugaben[profilAblage.aktiv];
-  const frei = zugabe?.tag === heute() ? zugabe.minuten : 0;
-  const nun = new Date();
-  const gesehen = limit.minuten ? Math.floor(profilSchutz.heuteGesehen(loadSitzungen()) / 60) - limit.minuten - frei : 0;
-  const [h, m] = (limit.bis || "24:00").split(":").map(Number);
-  return Math.max(0, gesehen, nun.getHours() * 60 + nun.getMinutes() - h * 60 - m - frei);
-}
 profilHandler("profil:loeschen", async (id, pin) => {
   const profil = profilAblage.eintrag(String(id));
   if (!profil) throw new Error("Dieses Profil gibt es nicht mehr.");
@@ -11198,6 +11239,7 @@ function geraeteSettings() {
  */
 let hochrechner = null;
 let hochrechnerLauf = Promise.resolve();
+let hochrechnerWartetAufDienst = null;
 
 function hochrechnerZugang() {
   const { enabled, key } = hauptWerte().geraete || {};
@@ -11215,7 +11257,7 @@ function hochrechnerMelden(text = "") {
   const status = { ...(hochrechner ? hochrechner.status() : { zustand: "aus", grund: "" }),
     an: settings.hochrechner?.enabled === true, fortschritt: text, schluessel: Boolean(hochrechnerZugang()),
     hintergrund: settings.hochrechner?.hintergrund !== false,
-    wunsch: settings.hochrechner?.verfahren === "animejanai" ? "animejanai" : "anime4k",
+    wunsch: hochrechnerRegeln.verfahrenNormalisieren(settings.hochrechner?.verfahren),
     stufe: ["performance", "sdhd"].includes(settings.hochrechner?.stufe) ? settings.hochrechner.stufe : "balanced",
     linien: settings.hochrechner?.linien !== false };
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("hochrechner:status", status);
@@ -11280,6 +11322,15 @@ function hochrechnerDarfLaden(laden) {
 
 function syncHochrechner({ laden = false } = {}) {
   hochrechnerLauf = hochrechnerLauf.then(async () => {
+    // Rechnet noch der Hintergrunddienst? Er macht Platz, sobald der Fernseher
+    // nichts mehr darueber schaut.
+    if (!hochrechner?.server && !await hintergrundDienst.abloesen(HOCHRECHNER_DIR)) {
+      clearTimeout(hochrechnerWartetAufDienst);
+      hochrechnerWartetAufDienst = setTimeout(() => syncHochrechner({ laden }), 15000);
+      hochrechnerWartetAufDienst.unref?.();
+      hochrechnerMelden("Der Fernseher schaut gerade über den Hintergrunddienst.");
+      return;
+    }
     const fernseher = settings.hochrechner?.enabled === true && Boolean(hochrechnerZugang());
     // Auch bei ausgeschaltetem Upscaling kann der Player das lokale Original lesen.
     const soll = fernseher || (desktopAnimeJaNai() && (hochrechnerWerkzeugeDa() || hochrechnerDarfLaden(laden)))
@@ -11597,8 +11648,9 @@ ipcMain.handle("hochrechner:hintergrund", async (_event, an) => {
 ipcMain.handle("hochrechner:verfahren", async (_event, wahl = {}) => {
   settings.hochrechner = { ...(settings.hochrechner || {}),
     // Die Feinwahl im Player-Bereich schickt kein Verfahren - dann bleibt das des Fernsehers.
-    verfahren: (wahl?.verfahren ?? settings.hochrechner?.verfahren) === "animejanai" ? "animejanai" : "anime4k",
-    stufe: ["performance", "sdhd"].includes(wahl?.stufe) ? wahl.stufe : "balanced",
+    verfahren: hochrechnerRegeln.verfahrenNormalisieren(wahl?.verfahren ?? settings.hochrechner?.verfahren),
+    // Die Stufe gehoert AnimeJaNai und gilt auch im Player - Real-ESRGAN schickt keine.
+    stufe: hochrechnerRegeln.ajiStufe(wahl?.stufe ?? settings.hochrechner?.stufe),
     linien: wahl?.linien !== false };
   saveSettings();
   await syncHochrechner();
@@ -11907,6 +11959,8 @@ function uebernimmGeraeteSitzung(sitzung) {
   if (!dazu) return false;
   sitzungenSpeicher = sitzungen;
   sitzungenSchmutzig = true;
+  // Was am Fernseher oder Handy lief, zaehlt fuer die Erfolge genauso.
+  erfolgeSpaeter();
   return true;
 }
 
@@ -22125,7 +22179,10 @@ function normalizeSettings(raw) {
       // "verfahren": Anime4K oder AnimeJaNai V3.1 (8.12.2026), "stufe" fuer
       // AnimeJaNai: balanced oder performance.
       return { enabled: gewaehlt ? quelle.enabled === true : true, gewaehlt, hintergrund: quelle.hintergrund !== false,
-        verfahren: quelle.verfahren === "animejanai" ? "animejanai" : "anime4k",
+        // Real-ESRGAN fuer alles am Fernseher (30.12.2026). Aeltere Wahlen
+        // wechseln einmal mit; was man danach einstellt, bleibt.
+        verfahren: quelle.esrganFuerAlles === true ? hochrechnerRegeln.verfahrenNormalisieren(quelle.verfahren) : "realesrgan",
+        esrganFuerAlles: true,
         stufe: ["performance", "sdhd"].includes(quelle.stufe) ? quelle.stufe : "balanced",
         // AnimeJaNai plus dunkle Linien wie Anime4K - von Haus aus an.
         linien: quelle.linien !== false };

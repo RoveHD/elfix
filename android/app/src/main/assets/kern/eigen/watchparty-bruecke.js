@@ -54,6 +54,10 @@
   let raeume = null;
   let letzterStatus = null;
   let queueRoom = "";
+  /** Raeume mit Freunden: nur fuer diesen Abend, in keiner Einstellung. */
+  let fluechtig = new Set();
+  /** Wer in welchem Titel gerade wo steht - der letzte Stand des Relays. */
+  const staende = new Map();
   let ytQueueRoom = "";
   /** Das Player-Promise meldet damit erst nach Seek und Pufferung Bereitschaft. */
   const MELDE_BEREIT = "__elfix:wp:bereit:";
@@ -88,7 +92,10 @@
       },
       onDeviceIdentity: (identitaet) => ereignis("watchparty:identitaet", identitaet),
       onControl: (steuerung) => ereignis("watchparty:steuerung", steuerung),
-      onWatchstate: (stand) => ereignis("watchparty:stand", stand),
+      onWatchstate: (stand) => {
+        if (stand && stand.key) staende.set(`${stand.room || ""}|${stand.key}`, stand.members || []);
+        ereignis("watchparty:stand", stand);
+      },
       onChat: (zeile) => ereignis("watchparty:chat", zeile),
       onVoice: (nachricht) => ereignis("watchparty:voice", nachricht),
       onWrapped: (nachricht) => ereignis("watchparty:wrapped", nachricht),
@@ -147,6 +154,7 @@
    */
   function konfigurieren(einstellungen) {
     const wp = sicherstellen();
+    fluechtig = new Set((einstellungen && einstellungen.fluechtig) || []);
     // Wer die Watchparty ausschaltet, meint auch keinen offenen Autostart mehr.
     // Einen oertlichen aber schon: der hat mit der Runde nichts zu tun, und
     // ihn hier mitzuloeschen hiesse, dass "Weiterschauen" nicht mehr startet,
@@ -336,7 +344,8 @@
     const treffer = raeume.eintraege().filter((eintrag) => (
       eintrag.joined && taste.urlSchluessel(eintrag.url || "") === gesucht
     ));
-    const eintrag = treffer[0];
+    // Laeuft der Titel auch in einem Dauerraum, gilt der Abend mit dem Freund.
+    const eintrag = treffer.find((e) => fluechtig.has(e.room)) || treffer[0];
     if (!eintrag) return leer;
     const stand = eintrag.progress || null;
     return {
@@ -1199,8 +1208,15 @@
     trennen: () => { if (raeume) raeume.trennen(); }
   };
 
+  /** Laeuft der Titel in dieser Runde bei jemand anderem? */
+  function andereSpielen(key, room) {
+    const ich = raeume ? raeume.geraetId : "";
+    return (staende.get(`${room || ""}|${key}`) || []).some((m) => m && m.id !== ich && !m.paused);
+  }
+
   // Als Modul im Kern erreichbar: Java ruft "watchparty-bruecke.konfigurieren".
   module.exports = Object.assign({
+    andereSpielen,
     konfigurieren,
     status,
     eintraege,

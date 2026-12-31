@@ -1,0 +1,276 @@
+"use strict";
+/*
+ * Profile und Freunde an einem echten Android: node probe.js handy|tv
+ *
+ * Bedient wird die Oberflaeche selbst (uiautomator und Tippen). Der Freund ist
+ * der echte Client vom Rechner, dazwischen ein echtes Relay. Statt eines
+ * Anbieters im Netz liefert ein eigener kleiner Server die Folge.
+ */
+const fs = require("fs");
+const http = require("http");
+const os = require("os");
+const path = require("path");
+const crypto = require("crypto");
+const { spawn, execFileSync } = require("child_process");
+
+const APP = path.join(__dirname, "../../StreamingBrowserElectron");
+const WS = require("../../sync-server/node_modules/ws");
+const schluessel = require(path.join(APP, "src/geraete-schluessel"));
+const { Freunde } = require(path.join(APP, "src/freunde"));
+const { FreundeApp } = require(path.join(APP, "src/freunde-app"));
+const { WatchpartyRaeume } = require(path.join(APP, "src/watchparty-raeume"));
+const karten = require(path.join(APP, "src/freunde-karte"));
+
+const PAKET = "local.elflix.android.debug";
+const ART = process.argv[2] === "tv" ? "tv" : "handy";
+const BILDER = process.env.BILDER || path.join(os.tmpdir(), "elfix-bilder");
+const VIDEO = process.env.VIDEO || "";
+const RELAY_PORT = 8787;
+const SEITE_PORT = 8790;
+const RELAY = `ws://127.0.0.1:${RELAY_PORT}`;
+const FOLGE = `http://127.0.0.1:${SEITE_PORT}/anime/stream/probe/staffel-1/episode-5`;
+
+const adb = (...a) => execFileSync("adb", a, { encoding: "utf8", maxBuffer: 1 << 26, timeout: 60000 });
+const schale = (befehl) => adb("shell", befehl);
+const warte = (ms) => new Promise((f) => setTimeout(f, ms));
+let fehler = 0;
+let nr = 0;
+
+function bild(name) {
+  nr += 1;
+  try { fs.writeFileSync(path.join(BILDER, `${ART}-${String(nr).padStart(2, "0")}-${name}.png`), execFileSync("adb", ["exec-out", "screencap", "-p"], { maxBuffer: 1 << 26, timeout: 60000 })); } catch (f) { console.log(`(kein Bild: ${f.message})`); }
+}
+function pruefe(name, gut, detail) {
+  console.log(`${gut ? "OK  " : "FAIL"}  ${name}${gut || detail === undefined ? "" : `   -> ${JSON.stringify(detail).slice(0, 1500)}`}`);
+  if (!gut) { fehler += 1; bild(`fehler-${name.replace(/[^\p{L}\p{N}]+/gu, "-").slice(0, 40)}`); }
+  return gut;
+}
+async function bis(bedingung, ms = 20000) {
+  for (const ende = Date.now() + ms; ;) {
+    const wert = await bedingung();
+    if (wert) return wert;
+    if (Date.now() > ende) return null;
+    await warte(250);
+  }
+}
+
+/** Was gerade zu sehen ist: Text, Beschreibung und Mitte jedes Elements. */
+function sicht() {
+  let xml = "";
+  try { schale("uiautomator dump /sdcard/elfix.xml"); xml = schale("cat /sdcard/elfix.xml"); } catch { return []; }
+  const klar = (t) => t.replace(/&quot;/g, "\"").replace(/&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&amp;/g, "&");
+  return [...xml.matchAll(/<node [^>]*>/g)].map(([n]) => {
+    const feld = (name) => klar((new RegExp(` ${name}="([^"]*)"`).exec(n) || [])[1] || "");
+    const [, l, o, r, u] = (/\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]/.exec(feld("bounds")) || [0, 0, 0, 0, 0]).map(Number);
+    return { text: feld("text"), was: feld("content-desc"), art: feld("class"), x: (l + r) / 2, y: (o + u) / 2, fokus: feld("focused") === "true" };
+  });
+}
+const passt = (suche) => (e) => [e.text, e.was].some((t) => (suche instanceof RegExp ? suche.test(t) : t === suche));
+const finde = (suche, ms) => bis(() => sicht().find(passt(suche)), ms);
+async function tippe(suche, ms) {
+  const e = await finde(suche, ms);
+  if (!pruefe(`„${suche}“ ist da`, Boolean(e), e ? undefined : sicht().map((x) => x.text || x.was).filter(Boolean))) return false;
+  schale(`input tap ${Math.round(e.x)} ${Math.round(e.y)}`);
+  await warte(500);
+  return true;
+}
+/** Nach unten blaettern, bis es zu sehen ist. */
+async function rollen(suche, mal = 8) {
+  for (let i = 0; i < mal; i += 1) {
+    const e = sicht().find(passt(suche));
+    if (e) return e;
+    schale("input swipe 500 1500 500 700 300");
+    await warte(600);
+  }
+  return null;
+}
+const schreiben = (text) => schale(`input text '${text.replace(/ /g, "%s")}'`);
+
+function ablegen(ziel, inhalt) {
+  const hier = path.join(os.tmpdir(), "elfix-ablage");
+  fs.writeFileSync(hier, inhalt);
+  adb("push", hier, "/data/local/tmp/elfix-ablage");
+  schale("chmod 644 /data/local/tmp/elfix-ablage");
+  schale(`run-as ${PAKET} sh -c 'mkdir -p ${path.posix.dirname(ziel)} && cp /data/local/tmp/elfix-ablage ${ziel}'`);
+}
+
+function seiteAnbieten() {
+  http.createServer((req, res) => {
+    if (req.url.startsWith("/video")) {
+      const alles = fs.readFileSync(VIDEO);
+      const [, ab, bisHier] = /bytes=(\d+)-(\d*)/.exec(req.headers.range || "") || [0, "0", ""];
+      const von = Number(ab); const ende = bisHier ? Number(bisHier) : alles.length - 1;
+      res.writeHead(req.headers.range ? 206 : 200, { "content-type": "video/mp4", "accept-ranges": "bytes", "content-length": ende - von + 1, "content-range": `bytes ${von}-${ende}/${alles.length}` });
+      res.end(alles.subarray(von, ende + 1));
+      return;
+    }
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    res.end("<!doctype html><title>Probe</title><body style='margin:0;background:#223'><h1 style='color:#fff'>Probe</h1><video src='/video.mp4' controls autoplay muted playsinline style='width:100%'></video>");
+  }).listen(SEITE_PORT, "127.0.0.1");
+}
+
+/** David am Rechner - dieselben Module wie in main.js. */
+function rechner() {
+  const key = schluessel.erzeugen();
+  const r = { hinweise: [], gemeldet: [], gespeichert: null };
+  const karte = karten.bauen({ woche: { folgen: 5, sekunden: 7000 }, alles: { folgen: 40, sekunden: 57000 }, favoriten: [{ title: "Bleach", url: "https://aniworld.to/anime/stream/bleach", type: "serie", season: 1, episode: 9, lastWatchedAt: new Date().toISOString() }] });
+  r.f = new Freunde({ WebSocketKlasse: WS, onHinweis: (h) => r.hinweise.push(h), onStand: () => r.app.standNeu(), onPost: (e) => r.app.postEmpfangen(e), onKarte: (k) => r.app.karteEmpfangen(k), seit: () => r.app.seit });
+  r.app = new FreundeApp({ client: r.f, lesen: () => r.gespeichert, schreiben: (d) => { r.gespeichert = d; }, umgebung: { schluessel: () => key, notizen: () => ({}),
+    gesehen: () => true, vergleichen: () => true, karte: () => karte, melden: (t) => r.gemeldet.push(t), geaendert() {} } });
+  r.f.konfigurieren({ an: true, serverUrl: RELAY, nachweis: schluessel.freundeNachweis(key), pub: r.app.paar().pub, profil: { name: "David", farbe: "#22c55e", zeichen: "", at: 1 } });
+  r.wp = new WatchpartyRaeume({ WebSocketImpl: WS });
+  r.raeume = (...rooms) => r.wp.konfigurieren({ enabled: rooms.length > 0, serverUrl: RELAY, rooms, name: "David", deviceId: "pc-1", deviceSecret: crypto.createHash("sha256").update("pc-1").digest("base64url"), konto: "" });
+  return r;
+}
+
+async function starten() {
+  schale(`am start -n ${PAKET}/local.elflix.android.MainActivity${ART === "tv" ? " -c android.intent.category.LEANBACK_LAUNCHER" : ""}`);
+}
+
+/** Ein zweites Profil anlegen, darin landen und wieder zurueck. */
+async function profile() {
+  pruefe("Die Startseite steht", await finde(/^Profil: /, 90000));
+  await warte(4000);
+  bild("start");
+  if (!await tippe(/^Profil: /)) return;
+  pruefe("Die Auswahl fragt, wer schaut", await finde("Wer schaut?"));
+  bild("auswahl");
+  await tippe("Neues Profil");
+  await finde("Anlegen");
+  schreiben("Lena");
+  await warte(800);
+  bild("neuesprofil");
+  if (ART === "tv") schale("input keyevent 111"); // Bildschirmtastatur weg
+  await tippe("Anlegen");
+  pruefe("ELFIX startet im neuen Profil", await finde("Profil: Lena", 60000));
+  await warte(3000);
+  bild("lena");
+  pruefe("Lena hat ihren eigenen Ordner", /[0-9a-f]{12}/.test(schale(`run-as ${PAKET} ls files/profile`)), schale(`run-as ${PAKET} ls -R files`).slice(0, 1200));
+  if (ART === "tv") {
+    // Der Weg mit der Fernbedienung: die Auswahl muss einen Fokus haben.
+    await tippe("Profil: Lena");
+    await finde("Wer schaut?");
+    pruefe("Die Fernbedienung hat etwas zum Druecken", await bis(() => sicht().find((e) => e.fokus), 8000));
+    bild("fokus");
+    schale("input keyevent 4");
+    await warte(800);
+  }
+  await tippe("Profil: Lena");
+  const haupt = await bis(() => sicht().filter((e) => e.text && !/^(Lena|Neues Profil|Gast|Schließen|Wer schaut\?|ELFIX|L|PIN|Kinderprofil)$/.test(e.text) && e.text.length > 1)[0]);
+  if (!pruefe("Das Hauptprofil steht zur Wahl", Boolean(haupt), sicht().map((e) => e.text))) return;
+  schale(`input tap ${Math.round(haupt.x)} ${Math.round(haupt.y)}`);
+  pruefe("Und zurueck", await bis(() => sicht().some((e) => /^Profil: (?!Lena)/.test(e.was)), 60000));
+  await warte(3000);
+}
+
+async function freunde() {
+  const r = rechner();
+  await bis(() => r.f.status().verbunden);
+  if (!await tippe("Freunde")) return;
+  await finde("Freunde einschalten");
+  bild("freunde-aus");
+  await tippe("Freunde einschalten");
+  const code = await bis(() => (sicht().map((e) => e.text).find((t) => /^[0-9A-Z]{4}-?[0-9A-Z]{4}$/.test(t))), 30000);
+  if (!pruefe("Der eigene Code steht da", Boolean(code), sicht().map((e) => e.text))) return;
+  bild("code");
+
+  pruefe("David findet das Handy", (await r.f.hinzufuegen(code.replace("-", ""))).ok);
+  pruefe("Die Anfrage erscheint", await finde("Möchte mit dir befreundet sein"));
+  bild("anfrage");
+  await tippe("Annehmen");
+  pruefe("David ist online", await finde(/^\d von 1 online$/));
+  const elias = await bis(() => r.f.status().freunde[0]);
+
+  await bis(async () => (await r.app.schicken(elias.id, "text", { text: "Na, was schaust du?" })).ok !== false, 15000);
+  await warte(1500);
+  bild("ungelesen");
+  await tippe("David");
+  pruefe("Seine Nachricht steht im Chat", await finde("Na, was schaust du?"));
+  const feld = await bis(() => sicht().find((e) => /EditText/.test(e.art)));
+  schale(`input tap ${Math.round(feld.x)} ${Math.round(feld.y)}`);
+  await warte(1500);
+  schreiben("Gleich Probe");
+  await r.app.schicken(elias.id, "text", { text: "Sag Bescheid" });
+  await finde("Sag Bescheid");
+  bild("tastatur");
+  pruefe("Beim Schreiben kommt eine Nachricht, und das Getippte bleibt", sicht().some((e) => /EditText/.test(e.art) && e.text === "Gleich Probe"), sicht().filter((e) => /EditText/.test(e.art)));
+  await tippe("Senden");
+  pruefe("David liest die Antwort", await bis(() => r.gemeldet.some((t) => t.endsWith("Gleich Probe"))), r.gemeldet);
+  pruefe("Das Feld ist wieder leer", await bis(() => sicht().some((e) => /EditText/.test(e.art) && e.text !== "Gleich Probe")));
+  schale("input keyevent 111");
+  await warte(700);
+  bild("chat");
+  await tippe("Vergleich");
+  pruefe("Der Vergleich zeigt beide", await finde("Folgen diese Woche", 30000), sicht().map((e) => e.text));
+  bild("vergleich");
+  schale("input keyevent 4");
+  await finde("Diese Woche", 8000);
+  bild("liste");
+  await rollen("Freunde-Profil vom Relay löschen");
+  bild("liste-unten");
+  const teilen = sicht().find(passt("Zeigen, was ich schaue")) || await (async () => { for (let i = 0; i < 5; i += 1) { schale("input swipe 500 700 500 1300 300"); await warte(500); const e = sicht().find(passt("Zeigen, was ich schaue")); if (e) return e; } return null; })();
+  if (teilen) schale(`input tap ${Math.round(teilen.x)} ${Math.round(teilen.y)}`);
+  schale("input keyevent 4");
+  await warte(800);
+  if (!VIDEO) return;
+
+  // --- Das Handy schaut, David fragt ---
+  schale(`am start -a android.intent.action.VIEW -d 'elfix://open?url=${encodeURIComponent(FOLGE)}' ${PAKET}`);
+  const spielt = await bis(() => r.f.status().freunde[0].spielt, 60000);
+  bild("folge");
+  if (!pruefe("David sieht, was laeuft", Boolean(spielt), r.f.status().freunde[0])) return;
+  await r.f.mitschauen(elias.id);
+  pruefe("Ueber dem Film steht die Frage", await finde("Zusammen schauen?"));
+  bild("frage");
+  await tippe(/^annehmen$/i);
+  const ja = await bis(() => r.hinweise.find((h) => h.art === "mitschauen-ja"), 40000);
+  if (!pruefe("David bekommt Raum und Titel", Boolean(ja && ja.raum), r.hinweise)) return;
+  r.raeume(ja.raum);
+  const eintrag = await bis(() => r.wp.eintraege().find((e) => e.key === ja.key), 30000);
+  pruefe("Der Titel steht im Raum", Boolean(eintrag), r.wp.eintraege());
+  pruefe("Und das Handy schaut darin", await bis(() => (r.wp.eintraege().find((e) => e.key === ja.key)?.memberIds || r.wp.eintraege().find((e) => e.key === ja.key)?.members || []).length > 0, 20000), r.wp.eintraege());
+  const einstellungen = schale(`run-as ${PAKET} cat shared_prefs/elflix_watchparty.xml`);
+  pruefe("Der Raum ist nirgends gespeichert", !einstellungen.includes(ja.raum), einstellungen);
+  await warte(2000);
+  bild("runde");
+
+  // --- Schluss, dann andersherum: David schaut, das Handy fragt ---
+  schale("input keyevent 3");
+  await warte(1500);
+  await starten();
+  await warte(1500);
+  for (let i = 0; i < 5 && !sicht().some(passt("Freunde")); i += 1) { schale("input keyevent 4"); await warte(1500); }
+  r.wp.teilen({ key: "serie:probe", title: "Probe", url: FOLGE, type: "serie", providerName: "Probe", season: 1, episode: 5 }, ja.raum);
+  r.wp.beitreten("serie:probe", ja.raum);
+  r.f.spieltSetzen({ titel: "Probe", staffel: 1, folge: 5 });
+  await tippe(/^Freunde(,.*)?$/);
+  pruefe("In der Liste steht, was David schaut", await finde(/Schaut Probe/));
+  bild("david-schaut");
+  if (sicht().some(passt("Mitschauen"))) {
+    await tippe("Mitschauen");
+    await bis(() => r.hinweise.find((h) => h.art === "mitschauen"));
+    await r.f.mitschauenAntwort(elias.id, { ja: true, raum: ja.raum, key: "serie:probe", titel: "Probe" });
+    pruefe("Die Folge geht am Handy auf", await bis(() => /Watchparty öffnet 127\.0\.0\.1/.test(adb("logcat", "-d", "-s", "ELFLIX:*", "ELFIX:*")), 40000));
+    await warte(5000);
+    bild("dazu");
+  } else console.log("(schaut noch zusammen - kein zweiter Anlauf noetig)");
+}
+
+(async () => {
+  fs.mkdirSync(BILDER, { recursive: true });
+  const ablage = fs.mkdtempSync(path.join(os.tmpdir(), "elfix-relay-"));
+  const relay = spawn(process.execPath, [path.join(__dirname, "../../sync-server/server.js")], { env: { ...process.env, PORT: String(RELAY_PORT), STATE_DIRECTORY: ablage }, stdio: "ignore" });
+  process.on("exit", () => relay.kill());
+  if (VIDEO) seiteAnbieten();
+  for (const p of [RELAY_PORT, SEITE_PORT]) adb("reverse", `tcp:${p}`, `tcp:${p}`);
+  adb("logcat", "-c");
+  ablegen("shared_prefs/elflix_watchparty.xml", `<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map><boolean name="enabled" value="false" /><string name="serverUrl">${RELAY}</string></map>\n`);
+  ablegen("files/providers.json", JSON.stringify([{ id: "probe", name: "Probe", startUrl: `http://127.0.0.1:${SEITE_PORT}/`, searchUrl: "", logo: "PR", enabled: true, adblockEnabled: true, sortOrder: 0 }]));
+  await starten();
+  await profile();
+  if (ART === "handy") await freunde();
+  const abstuerze = adb("logcat", "-d").split("\n").filter((z) => /FATAL EXCEPTION|ANR in local\.elflix/.test(z));
+  pruefe("Nichts ist abgestuerzt", !abstuerze.length, abstuerze);
+  console.log(`\n${fehler ? `${fehler} FEHLER` : "Alles in Ordnung"}`);
+  process.exit(fehler ? 1 : 0);
+})().catch((f) => { console.error("FAIL ", f); bild("abbruch"); process.exit(1); });

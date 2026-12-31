@@ -28,6 +28,10 @@
 (function () {
   const empfehlungslauf = require("empfehlungslauf");
   const metadatenModul = require("metadaten");
+  const taste = require("taste");
+  const profilSchutz = require("profil-schutz");
+  // Erst beim Aufruf: die Profil-Bruecke fragt ihrerseits hier nach.
+  const filtern = (liste) => require("profil-bruecke").filtern(liste);
 
   // So lange wird gesammelt, bevor der Cache wirklich auf die Platte geht. Am
   // Rechner sind es 1,5 Sekunden; hier etwas mehr, weil jedes Sichern die
@@ -204,19 +208,54 @@
 
   async function neuesVonAnbietern(proAnbieter, refresh) {
     if (!lauf) return [];
-    return lauf.neuesVonAnbietern(Number(proAnbieter) || 6, Boolean(refresh));
+    return filtern(await lauf.neuesVonAnbietern(Number(proAnbieter) || 6, Boolean(refresh)));
   }
 
   async function persoenlich(limit, art, refresh, ohneHaupt) {
     if (!lauf) return [];
-    return lauf.persoenlich(Number(limit) || 24, Boolean(refresh),
-      String(art || ""), ohneHaupt !== false);
+    return filtern(await lauf.persoenlich(Number(limit) || 24, Boolean(refresh),
+      String(art || ""), ohneHaupt !== false));
   }
 
   async function entdeckungsSeite(art, versatz, limit, refresh) {
     if (!lauf) return { items: [], versatz: 0, gesamt: 0, fertig: true, waechst: false };
-    return lauf.entdeckungsSeite(String(art || ""), Number(versatz) || 0,
+    const seite = await lauf.entdeckungsSeite(String(art || ""), Number(versatz) || 0,
       Number(limit) || 30, Boolean(refresh));
+    return { ...seite, items: filtern(seite.items) };
+  }
+
+  // Altersfreigaben stehen auf den Anbieterseiten und liegen im Cache der
+  // Vorschlaege. Nachgeschlagen wird ueber die Adresse des Titels - wie am Rechner.
+  let fskIndex = { groesse: -1, karte: new Map() };
+  function fskBekannt(url) {
+    const seiten = (geschmack && geschmack.pages) || {};
+    const groesse = Object.keys(seiten).length;
+    if (groesse !== fskIndex.groesse) {
+      fskIndex = { groesse, karte: new Map(Object.entries(seiten).filter(([, s]) => s && s.meta)
+        .map(([adresse, s]) => [taste.urlSchluessel(adresse), profilSchutz.fskAusSeite(s)])) };
+    }
+    return fskIndex.karte.get(taste.urlSchluessel(url));
+  }
+
+  /** Die Genres eines Titels, soweit seine Seite schon einmal gelesen wurde. */
+  let genreIndex = { groesse: -1, karte: new Map() };
+  function genresVon(url) {
+    const seiten = (geschmack && geschmack.pages) || {};
+    const groesse = Object.keys(seiten).length;
+    if (groesse !== genreIndex.groesse) {
+      genreIndex = { groesse, karte: new Map(Object.entries(seiten).filter(([, s]) => s && Array.isArray(s.genres) && s.genres.length)
+        .map(([adresse, s]) => [taste.urlSchluessel(adresse), s.genres])) };
+    }
+    return genreIndex.karte.get(taste.urlSchluessel(url)) || [];
+  }
+
+  async function fskHolen(providerId, url) {
+    const provider = anbieter.find((p) => p && p.id === providerId);
+    if (!provider) return undefined;
+    // Gleich nach dem Start liest der Lauf noch seinen Cache.
+    for (let i = 0; !lauf && i < 40; i += 1) await new Promise((weiter) => setTimeout(weiter, 200));
+    if (!lauf) return undefined;
+    return profilSchutz.fskAusSeite(await lauf.titelseite(url, provider).catch(() => null));
   }
 
   function vergissMuedigkeit(url, titel, art) {
@@ -255,6 +294,9 @@
     entdeckungsSeite,
     vergissMuedigkeit,
     poolVerwerfen,
-    skipKontext
+    skipKontext,
+    fskBekannt,
+    genresVon,
+    fskHolen
   };
 })();

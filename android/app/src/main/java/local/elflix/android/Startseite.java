@@ -98,7 +98,7 @@ public final class Startseite {
     private final SharedPreferences prefs;
 
     public Startseite(Context context) {
-        this.prefs = context.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        this.prefs = Profile.prefs(context.getApplicationContext(), PREFS);
     }
 
     public boolean zeigt(String schluessel) {

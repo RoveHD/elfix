@@ -141,6 +141,13 @@ function zeitStand(limit, gesehenSekunden, jetzt = new Date(), zugabe = 0) {
   return rest > 0 ? { frei: true, rest, grund: "" } : { frei: false, rest: 0, grund };
 }
 
+/** Wie viele Minuten das Limit schon ueberschritten ist, samt bisheriger Zugabe. */
+function zeitUeberzogen(limit, gesehenSekunden, jetzt = new Date(), zugabe = 0) {
+  const gesehen = limit.minuten ? Math.floor(gesehenSekunden / 60) - limit.minuten - zugabe : 0;
+  const [h, m] = (limit.bis || "24:00").split(":").map(Number);
+  return Math.max(0, gesehen, minuteDesTages(jetzt) - h * 60 - m - zugabe);
+}
+
 // --- Verstecktes und Notizen -----------------------------------------------------------
 
 /** @returns {{key, titel}[]} */
@@ -167,4 +174,4 @@ function notizenSaeubern(roh, text) {
 }
 
 module.exports = { FSK, pinErzeugen, pinPasst, pinSaeubern, nachFehler, kindSaeubern, limitSaeubern, geschuetzt, wechselPin, aenderPin,
-  fskErlaubt, fskAusSeite, heuteGesehen, zeitStand, verstecktSaeubern, notizenSaeubern };
+  fskErlaubt, fskAusSeite, heuteGesehen, zeitStand, zeitUeberzogen, verstecktSaeubern, notizenSaeubern };

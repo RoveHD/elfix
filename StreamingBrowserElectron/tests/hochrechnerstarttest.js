@@ -172,11 +172,34 @@ function pruefe(name, bedingung, detail) {
       const langsam = await bestellen({ inhalt: "realfilm" });
       pruefe("3d. Zu langsames Realfilm-Modell liefert einen Rückfallgrund", !langsam.ok && /zu langsam/.test((await langsam.json()).fehler));
       h.esrgan = null;
+      h.esrgan = { tempo: { allgemein: 38, anime: 80 } };
+      h.wunsch = { verfahren: "realesrgan", stufe: "allgemein", linien: true };
+      h.verfahrenGeladen = () => true;
+      h.sitzungBeenden(anime.id);
+      const animeEsrgan = await (await bestellen({ inhalt: "anime" })).json();
+      pruefe("3d.1 Auch Anime rechnet Real-ESRGAN, mit seinem eigenen Modell",
+        animeEsrgan.verfahren === "Real-ESRGAN Anime" && animeEsrgan.plan.modell === "4x_realesr-animevideov3_fp16", JSON.stringify(animeEsrgan));
+      h.sitzungBeenden(animeEsrgan.id);
+      h.esrgan.tempo.anime = 12;
+      const ausweich = await (await bestellen({ inhalt: "anime" })).json();
+      pruefe("3d.2 Ist die Karte dafür zu langsam, läuft Anime mit AnimeJaNai weiter", /AnimeJaNai/.test(ausweich.verfahren), JSON.stringify(ausweich));
+      h.sitzungBeenden(ausweich.id);
+      delete h.verfahrenGeladen;
+      const heimnetz = [];
+      for (const adresse of ["http://quelle.example/hls.m3u8", "https://192.168.1.1/x.m3u8", "https://[::1]/x.m3u8", "https://fritz.box/x.m3u8", "https://localhost/x", "file:///c:/x"])
+        heimnetz.push((await bestellen({ inhalt: "realfilm", medien: { adresse } })).ok);
+      pruefe("3d.3 Der PC lädt für den Fernseher keine Adressen aus dem Heimnetz", heimnetz.every(ok => !ok), heimnetz.join());
+      const { medienadressePruefen } = require("../src/hochrechner-dienst");
+      const ort = (address) => async () => [{ address }];
+      pruefe("3d.4 ... auch nicht über einen Namen, der dorthin zeigt",
+        !await medienadressePruefen("https://quelle.example/x", ort("192.168.1.20")) && !await medienadressePruefen("https://quelle.example/x", ort("fd00::1"))
+        && await medienadressePruefen("https://quelle.example/x", ort("93.184.216.34")));
+      h.wunsch = { verfahren: "animejanai", stufe: "balanced", linien: true };
+      h.esrgan = null;
       const download = await bestellen({ inhalt: "realfilm" });
       pruefe("3e. Fehlendes Modell startet im Hintergrund und hält den TV nicht auf",
-        !download.ok && /vorbereitet/.test((await download.json()).fehler) && vorbereitet === 3);
+        !download.ok && /vorbereitet/.test((await download.json()).fehler) && vorbereitet >= 3);
       h.sitzungBeenden(serie.id);
-      h.sitzungBeenden(anime.id);
       fs.writeFileSync(path.join(ordner, "animejanai.conf"), "alter Profilstand");
       let sdVorbereitet = 0;
       h.sdVorbereiten = async () => { sdVorbereitet++; };

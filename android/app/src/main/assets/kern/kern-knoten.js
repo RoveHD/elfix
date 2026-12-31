@@ -87,6 +87,7 @@
     puffer.toString = function (kodierung) {
       if (kodierung === "hex") return hexAus(this);
       if (kodierung === "base64") return base64Aus(this);
+      if (kodierung === "base64url") return base64Aus(this).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
       return utf8Aus(this);
     };
     // subarray gibt von Haus aus ein nacktes Uint8Array zurueck - ohne
@@ -102,6 +103,10 @@
     if (typeof wert === "string") {
       if (kodierung === "hex") return ElfixBuffer(hexNach(wert));
       if (kodierung === "base64") return ElfixBuffer(base64Nach(wert));
+      if (kodierung === "base64url") {
+        var gewoehnlich = wert.replace(/-/g, "+").replace(/_/g, "/").replace(/=+$/, "");
+        return ElfixBuffer(base64Nach(gewoehnlich + "===".slice((gewoehnlich.length + 3) % 4)));
+      }
       return ElfixBuffer(utf8Nach(wert));
     }
     if (wert instanceof ArrayBuffer) return ElfixBuffer(new Uint8Array(wert));
@@ -119,6 +124,10 @@
       stelle += teile[i].length;
     }
     return ElfixBuffer(aus);
+  };
+
+  ElfixBuffer.byteLength = function (text) {
+    return utf8Nach(String(text)).length;
   };
 
   ElfixBuffer.isBuffer = function (wert) {
@@ -198,10 +207,47 @@
         var hex = brief.hash(text);
         if (kodierung === "hex") return hex;
         var puffer = ElfixBuffer(hexNach(hex));
-        if (kodierung === "base64") return puffer.toString("base64");
+        if (kodierung === "base64" || kodierung === "base64url") return puffer.toString(kodierung);
         return puffer;
       }
     };
+  }
+
+  /**
+   * X25519, so weit die Post zwischen Freunden es braucht: aus 32 Byte wird ein
+   * Schluessel, aus zweien ein gemeinsames Geheimnis. Node will die DER-Form
+   * hinein und gibt sie heraus - die Koepfe sind fest, gerechnet wird in Krypto.java.
+   */
+  var OEFFENTLICH_KOPF = "302a300506032b656e032100";
+
+  function x25519(privatHex, punktHex) {
+    var brief = java();
+    if (!brief || typeof brief.x25519 !== "function") throw new Error("Krypto-Bruecke fehlt");
+    var hex = brief.x25519(privatHex, punktHex);
+    if (!hex) throw new Error("Schluesseltausch fehlgeschlagen");
+    return hex;
+  }
+
+  function createPrivateKey(angaben) {
+    return { privat: hexAus(ElfixBuffer.from(angaben.key)).slice(-64) };
+  }
+
+  function createPublicKey(angaben) {
+    var punkt = angaben.privat ? x25519(angaben.privat, "") : hexAus(ElfixBuffer.from(angaben.key)).slice(-64);
+    return { punkt: punkt, export: function () { return ElfixBuffer(hexNach(OEFFENTLICH_KOPF + punkt)); } };
+  }
+
+  // Jede Nachricht desselben Freundes braucht dasselbe Geheimnis, und auf einem
+  // Handy dauert eine Rechnung gut zehn Millisekunden.
+  var geheimnisse = new Map();
+
+  function diffieHellman(paar) {
+    var marke = paar.privateKey.privat + paar.publicKey.punkt;
+    if (!geheimnisse.has(marke)) {
+      if (geheimnisse.size > 200) geheimnisse.clear();
+      geheimnisse.set(marke, x25519(paar.privateKey.privat, paar.publicKey.punkt));
+    }
+    return ElfixBuffer(hexNach(geheimnisse.get(marke)));
   }
 
   /**
@@ -219,7 +265,12 @@
     }
     var text = "";
     var marke = null;
+    var beigabe = "";
     return {
+      setAAD: function (wert) {
+        beigabe = hexAus(ElfixBuffer.from(wert));
+        return this;
+      },
       update: function (wert) {
         text += String(wert);
         return ElfixBuffer([]);
@@ -227,8 +278,9 @@
       final: function () {
         var brief = java();
         if (!brief || typeof brief.gcmZu !== "function") throw new Error("Krypto-Bruecke fehlt");
-        var antwort = brief.gcmZu(hexAus(ElfixBuffer.from(schluessel)),
-          hexAus(ElfixBuffer.from(iv)), text);
+        var antwort = beigabe
+          ? brief.gcmZuMit(hexAus(ElfixBuffer.from(schluessel)), hexAus(ElfixBuffer.from(iv)), text, beigabe)
+          : brief.gcmZu(hexAus(ElfixBuffer.from(schluessel)), hexAus(ElfixBuffer.from(iv)), text);
         if (!antwort) throw new Error("Verschluesseln fehlgeschlagen");
         var teile = antwort.split(":");
         marke = ElfixBuffer(hexNach(teile[1] || ""));
@@ -247,7 +299,12 @@
     }
     var daten = [];
     var marke = null;
+    var beigabe = "";
     return {
+      setAAD: function (wert) {
+        beigabe = hexAus(ElfixBuffer.from(wert));
+        return this;
+      },
       setAuthTag: function (wert) {
         marke = ElfixBuffer.from(wert);
         return this;
@@ -259,9 +316,10 @@
       final: function () {
         var brief = java();
         if (!brief || typeof brief.gcmAuf !== "function") throw new Error("Krypto-Bruecke fehlt");
-        var klar = brief.gcmAuf(hexAus(ElfixBuffer.from(schluessel)),
-          hexAus(ElfixBuffer.from(iv)),
-          hexAus(ElfixBuffer.concat(daten)), hexAus(marke || ElfixBuffer([])));
+        var teile = [hexAus(ElfixBuffer.from(schluessel)), hexAus(ElfixBuffer.from(iv)),
+          hexAus(ElfixBuffer.concat(daten)), hexAus(marke || ElfixBuffer([]))];
+        var klar = beigabe ? brief.gcmAufMit(teile[0], teile[1], teile[2], teile[3], beigabe)
+          : brief.gcmAuf(teile[0], teile[1], teile[2], teile[3]);
         // Leer heisst hier wirklich "ging nicht": ein leerer Klartext kommt in
         // diesem Modul nicht vor, es wird immer JSON verschluesselt. Der
         // Aufrufer faengt den Fehler und macht daraus ein sauberes null.
@@ -269,6 +327,24 @@
         return ElfixBuffer.from(klar);
       }
     };
+  }
+
+  /** Fuer die PIN eines Profils. Gerechnet wird in Krypto.java (RFC 7914). */
+  function scryptSync(passwort, salz, laenge, angaben) {
+    var brief = java();
+    if (!brief || typeof brief.scrypt !== "function") throw new Error("Krypto-Bruecke fehlt");
+    var wahl = angaben || {};
+    var hex = brief.scrypt(hexAus(ElfixBuffer.from(passwort)), hexAus(ElfixBuffer.from(salz)),
+      wahl.N || 16384, wahl.r || 8, wahl.p || 1, laenge);
+    if (!hex) throw new Error("scrypt fehlgeschlagen");
+    return ElfixBuffer(hexNach(hex));
+  }
+
+  function timingSafeEqual(a, b) {
+    if (a.length !== b.length) throw new Error("Laengen verschieden");
+    var anders = 0;
+    for (var i = 0; i < a.length; i += 1) anders |= a[i] ^ b[i];
+    return anders === 0;
   }
 
   function randomUUID() {
@@ -290,9 +366,14 @@
       randomUUID: randomUUID,
       randomBytes: randomBytes,
       hkdfSync: hkdfSync,
+      scryptSync: scryptSync,
+      timingSafeEqual: timingSafeEqual,
       createHmac: createHmac,
       createHash: createHash,
       createCipheriv: createCipheriv,
+      createPrivateKey: createPrivateKey,
+      createPublicKey: createPublicKey,
+      diffieHellman: diffieHellman,
       createDecipheriv: createDecipheriv
     }
   };

@@ -58,6 +58,10 @@
       return (window.ElfixKnoten && window.ElfixKnoten.crypto) || kryptoErsatz();
     }
 
+    // Nur das Zusammensetzen von Pfaden: profile.js und ablage.js bauen damit
+    // Dateinamen. Den Ordner dahinter fuehrt Java (profil-bruecke.js).
+    if (name === "path") return pfadErsatz;
+
     var quelle = quelltexte[name];
     if (typeof quelle !== "string") {
       throw new Error("Kern-Modul nicht vorhanden: " + pfad);
@@ -79,6 +83,19 @@
     }
     return modul.exports;
   }
+
+  var pfadErsatz = {
+    join: function () {
+      return Array.prototype.filter.call(arguments, Boolean).join("/").replace(/\/{2,}/g, "/");
+    },
+    dirname: function (pfad) {
+      var ende = String(pfad).lastIndexOf("/");
+      return ende < 0 ? "" : String(pfad).slice(0, ende);
+    },
+    basename: function (pfad) {
+      return String(pfad).slice(String(pfad).lastIndexOf("/") + 1);
+    }
+  };
 
   function kryptoErsatz() {
     var echt = window.crypto;

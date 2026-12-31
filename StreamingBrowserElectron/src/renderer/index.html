@@ -646,16 +646,16 @@
                 <span><strong>Für den Fernseher hochrechnen</strong><small id="hochrechnerStatus">Aus.</small></span>
                 <button type="button" class="soft-action" id="hochrechnerSchalter">Einschalten</button>
               </div>
-              <label class="setting-row setting-feld"><span><strong>Verfahren für Anime</strong><small id="hochrechnerVerfahrenHinweis">Anime4K schärft die Linien. AnimeJaNai entfernt zusätzlich Blockartefakte und Rauschen (NVIDIA ab RTX 30).</small></span>
-                <select id="hochrechnerVerfahren"><option value="anime4k">Anime4K</option><option value="animejanai:balanced">AnimeJaNai V3.1 Balanced</option><option value="animejanai:performance">AnimeJaNai V3.1 Performance</option><option value="animejanai:sdhd">AnimeJaNai SD→HD nach Auflösung</option></select>
+              <label class="setting-row setting-feld"><span><strong>Verfahren für Anime</strong><small id="hochrechnerVerfahrenHinweis">Real-ESRGAN rechnet Filme, Serien und Anime (NVIDIA ab RTX 30). Auf anderen Karten laufen Anime mit Anime4K.</small></span>
+                <select id="hochrechnerVerfahren"><option value="realesrgan">Real-ESRGAN (empfohlen)</option><option value="anime4k">Anime4K</option><option value="animejanai:balanced">AnimeJaNai V3.1 Balanced</option><option value="animejanai:performance">AnimeJaNai V3.1 Performance</option><option value="animejanai:sdhd">AnimeJaNai SD→HD nach Auflösung</option></select>
               </label>
               <label class="check setting-row" id="hochrechnerLinienZeile"><input id="hochrechnerLinien" type="checkbox" checked><span><strong>Dunkle Linien wie Anime4K</strong><small>Nur bei AnimeJaNai: dunkelt danach die Linien ab, der Rest bleibt sauber.</small></span></label>
-              <label class="check setting-row"><input id="hochrechnerHintergrund" type="checkbox" checked><span><strong>Auch wenn ELFIX geschlossen ist</strong><small>Schließen legt ELFIX in den Infobereich, und es startet unsichtbar mit Windows.</small></span></label>
+              <label class="check setting-row"><input id="hochrechnerHintergrund" type="checkbox" checked><span><strong>Auch wenn ELFIX geschlossen ist</strong><small>Beim Schließen geht ELFIX ganz zu. Nur ein kleiner Dienst rechnet für den Fernseher weiter, auch nach einem Windows-Neustart.</small></span></label>
             </div>
             <details class="setting-info">
               <summary>Mehr dazu</summary>
-              <p>Für unterstützte Serien nutzt der PC automatisch Real-ESRGAN Allgemein, wenn die NVIDIA-Karte schnell genug ist.</p>
-              <p>NVIDIA, AMD oder Intel. Beim ersten Einschalten lädt ELFIX ffmpeg nach (ca. 90 MB), für AnimeJaNai beim ersten Wählen noch einmal ca. 185 MB (Rechenprogramm und Modelle von the-database auf GitHub). und Windows fragt einmal, ob ELFIX im privaten Netzwerk erreichbar sein darf. Nur Geräte mit deinem Schlüssel kommen dran. Beenden lässt sich der Hintergrund über das ELFIX-Symbol im Infobereich.</p>
+              <p>Filme und Serien rechnet der PC immer mit Real-ESRGAN, wenn die NVIDIA-Karte schnell genug ist. Die Auswahl oben gilt nur für Anime.</p>
+              <p>NVIDIA, AMD oder Intel. Beim ersten Einschalten lädt ELFIX ffmpeg nach (ca. 90 MB), für AnimeJaNai beim ersten Wählen noch einmal ca. 185 MB (Rechenprogramm und Modelle von the-database auf GitHub). und Windows fragt einmal, ob ELFIX im privaten Netzwerk erreichbar sein darf. Nur Geräte mit deinem Schlüssel kommen dran. Den Dienst beendest du, indem du ELFIX öffnest und „Auch wenn ELFIX geschlossen ist“ ausschaltest. Schaut der Fernseher beim Schließen gerade, wartet ELFIX unsichtbar im Infobereich, bis die Folge zu Ende ist.</p>
             </details>
           </section>
 

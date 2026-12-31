@@ -3,6 +3,15 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.1.35 — 31. Dezember 2026
+
+- **✕ schließt ELFIX jetzt wirklich.** Bisher blieb dafür die ganze App unsichtbar offen. Jetzt läuft nur noch ein kleiner Dienst weiter, der für den Fernseher hochrechnet – auch nach der Windows-Anmeldung. Schaut der Fernseher gerade über den PC, wartet ELFIX, bis die Folge fertig ist, und geht dann zu. Öffnest du ELFIX wieder, übernimmt es selbst. Mit dem Schalter „Im Hintergrund“ aus bleibt gar nichts offen; die tragbare Fassung bleibt wie bisher im Infobereich.
+- **Real-ESRGAN rechnet für den Fernseher alles hoch:** Filme, Serien und Anime. Wer etwas anderes möchte, stellt es in den Einstellungen um.
+- **Profile auf Handy und Fernseher:** „Wer schaut?“, Profile anlegen, wechseln und löschen, Gast und PIN. Jedes Profil hat auch dort seine eigene Mediathek, seinen Verlauf und seine Vorschläge, und alles gleicht sich mit deinen anderen Geräten ab. Kinderprofil und Zeitlimit gelten mit; eingerichtet werden sie am Rechner.
+- **Freunde auf dem Handy:** Oben rechts in der Kopfzeile. Freundescode teilen oder eingeben, Anfragen, verschlüsselter Chat, Titel empfehlen, auf Folgen reagieren, Vergleich und Wochenrangliste – und zusammen schauen, in beide Richtungen: mitschauen, einladen und die Frage direkt über dem laufenden Film beantworten.
+- Räume mit Freunden heißen auch auf dem Handy „Elias & David“ und verschwinden nach dem Abend von selbst.
+- **Erfolge zählen von allen Geräten:** Was am Handy oder Fernseher läuft, zählt mit. Angezeigt werden sie weiterhin nur am Rechner.
+
 ## 2.1.34 — 30. Dezember 2026
 
 - **Behoben:** „Kopieren ging nicht.“ beim Freundescode und beim Freundes-Link. Das Hauptfenster darf selbst nicht in die Zwischenablage schreiben, jetzt erledigt das die App. Derselbe Fehler steckte in „Schlüssel kopieren“ für deine Geräte und im Code für die Handy-Fernbedienung – dort passierte bisher einfach nichts.

@@ -369,7 +369,7 @@ const hochrechnerLinienZeile = document.querySelector("#hochrechnerLinienZeile")
 const animejanaiStufe = document.querySelector("#animejanaiStufe");
 const autoSd = document.querySelector("#autoSd");
 const animejanaiLinien = document.querySelector("#animejanaiLinien");
-const HOCHRECHNER_VERFAHREN_TEXT = "Anime4K schärft die Linien. AnimeJaNai entfernt zusätzlich Blockartefakte und Rauschen (NVIDIA ab RTX 30).";
+const HOCHRECHNER_VERFAHREN_TEXT = "Real-ESRGAN rechnet Filme, Serien und Anime (NVIDIA ab RTX 30). Auf anderen Karten laufen Anime mit Anime4K.";
 let hochrechnerZuletzt = null;
 
 function hochrechnerZeigen(status) {
@@ -397,18 +397,18 @@ function hochrechnerZeigen(status) {
   else if (s.zustand === "bereit" && s.fortschritt) text = s.fortschritt;
   else if (s.zustand === "bereit") {
     const laufend = (s.sitzungen || []).map((x) => x.titel).filter(Boolean);
-    const verfahren = s.verfahren === "animejanai" ? "AnimeJaNai" : "Anime4K";
+    const verfahren = { animejanai: "AnimeJaNai", realesrgan: "Real-ESRGAN" }[s.verfahren] || "Anime4K";
     text = `Bereit mit ${s.gpu} (${verfahren}).` + (laufend.length ? ` Rechnet gerade: ${laufend.join(", ")}.` : " Wartet auf den Fernseher.");
   } else if (s.zustand === "fehler") text = `Geht nicht: ${s.grund}`;
   else text = "Aus.";
   hochrechnerStatus.textContent = text;
   if (hochrechnerVerfahren && document.activeElement !== hochrechnerVerfahren) {
-    hochrechnerVerfahren.value = s.wunsch === "animejanai" ? `animejanai:${s.stufe || "balanced"}` : "anime4k";
+    hochrechnerVerfahren.value = s.wunsch === "animejanai" ? `animejanai:${s.stufe || "balanced"}` : s.wunsch || "anime4k";
   }
   if (hochrechnerLinien) hochrechnerLinien.checked = s.linien !== false;
   if (hochrechnerLinienZeile) hochrechnerLinienZeile.hidden = s.wunsch !== "animejanai";
   if (hochrechnerVerfahrenHinweis) {
-    hochrechnerVerfahrenHinweis.textContent = s.wunsch === "animejanai" && s.verfahrenGrund
+    hochrechnerVerfahrenHinweis.textContent = s.wunsch !== "anime4k" && s.verfahrenGrund
       ? `${s.verfahrenGrund}.` : s.stufe === "sdhd" && s.wunsch === "animejanai"
         ? "Ab der nächsten Folge: Bis 360p bei 24/25 FPS SD V1 → HD V3.1; bei 480p bis 1080p-Ausgabe. Sonst HD allein. Die GPU-Leistung entscheidet vor dem Start zwischen Performance und Balanced."
         : HOCHRECHNER_VERFAHREN_TEXT;

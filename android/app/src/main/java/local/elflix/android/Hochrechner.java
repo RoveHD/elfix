@@ -132,6 +132,12 @@ final class Hochrechner {
      */
     void sitzung(String folge, double start, String fassung, String titel, int bildBreite, int bildHoehe,
                  String inhalt, Antwort antwort) {
+        sitzung(folge, start, fassung, titel, bildBreite, bildHoehe, inhalt, null, antwort);
+    }
+
+    /** {@code medien}: die am Fernseher gefundene Quelle, wo der Rechner die Seite nicht selbst lesen kann (Filme). */
+    void sitzung(String folge, double start, String fassung, String titel, int bildBreite, int bildHoehe,
+                 String inhalt, JSONObject medien, Antwort antwort) {
         if (!erlaubt(context) || geraete == null || !geraete.eingeschaltet() || kern == null || !kern.istBereit()) {
             antwort.fertig(null, "aus");
             return;
@@ -154,7 +160,7 @@ final class Hochrechner {
                     if (basis.isEmpty()) {
                         grund = "kein Rechner im Netz";
                     } else {
-                        ergebnis = anlegen(basis, zugang, folge, start, fassung, titel, bildBreite, bildHoehe, inhalt);
+                        ergebnis = anlegen(basis, zugang, folge, start, fassung, titel, bildBreite, bildHoehe, inhalt, medien);
                     }
                 } catch (Exception problem) {
                     grund = problem.getMessage() == null ? problem.toString() : problem.getMessage();
@@ -224,12 +230,13 @@ final class Hochrechner {
     }
 
     private static Sitzung anlegen(String basis, String zugang, String folge, double start, String fassung,
-                                   String titel, int breite, int hoehe, String inhalt) throws Exception {
+                                   String titel, int breite, int hoehe, String inhalt, JSONObject medien) throws Exception {
         JSONObject auftrag = new JSONObject()
             .put("url", folge).put("start", start).put("fassung", fassung == null ? "" : fassung)
             .put("inhalt", "anime".equals(inhalt) ? "anime" : "realfilm")
             .put("titel", titel == null ? "" : titel)
             .put("bild", new JSONObject().put("breite", breite).put("hoehe", hoehe));
+        if (medien != null) auftrag.put("medien", medien);
         HttpURLConnection verbindung = (HttpURLConnection) new URL(basis + "/sitzung").openConnection();
         try {
             verbindung.setConnectTimeout(2500);

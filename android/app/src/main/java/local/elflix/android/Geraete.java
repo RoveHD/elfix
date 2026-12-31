@@ -568,11 +568,25 @@ public final class Geraete {
     }
 
     public String schluessel() {
+        return Profile.istHaupt(context) ? hauptSchluessel() : Profile.schluessel(context);
+    }
+
+    /** Der Abgleich ist eine Entscheidung fuer das ganze Geraet; der Schluessel ist der des Profils. */
+    public boolean eingeschaltet() {
+        return hauptEingeschaltet() && !schluessel().isEmpty();
+    }
+
+    /** Der Schluessel des Hauptprofils - an ihm haengt die Liste der Profile. */
+    String hauptSchluessel() {
         return einstellungen().getString("geraete_key", "");
     }
 
-    public boolean eingeschaltet() {
-        return einstellungen().getBoolean("geraete_an", false) && !schluessel().isEmpty();
+    boolean hauptEingeschaltet() {
+        return einstellungen().getBoolean("geraete_an", false) && !hauptSchluessel().isEmpty();
+    }
+
+    String typ() {
+        return geraetTyp();
     }
 
     private SharedPreferences einstellungen() {
@@ -630,7 +644,7 @@ public final class Geraete {
     }
 
     private String dateiLesen(String name) {
-        File datei = new File(context.getFilesDir(), name);
+        File datei = new File(Profile.ordner(context), name);
         if (!datei.isFile()) return "";
         try (InputStream strom = new FileInputStream(datei)) {
             byte[] roh = new byte[(int) datei.length()];
@@ -649,8 +663,8 @@ public final class Geraete {
 
     /** Erst daneben, dann umbenennen - ein Absturz mitten im Schreiben kostet sonst die Datei. */
     private void dateiSchreiben(String name, String inhalt) {
-        File ziel = new File(context.getFilesDir(), name);
-        File zwischen = new File(context.getFilesDir(), name + ".neu");
+        File ziel = new File(Profile.ordner(context), name);
+        File zwischen = new File(Profile.ordner(context), name + ".neu");
         try {
             try (FileOutputStream strom = new FileOutputStream(zwischen)) {
                 strom.write(inhalt.getBytes(StandardCharsets.UTF_8));

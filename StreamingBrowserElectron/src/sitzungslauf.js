@@ -20,6 +20,7 @@
  * Rechner eine Datei, auf dem Telefon der Sitzungsspeicher in Java.
  */
 
+const { raumName } = require("../shared/raumname");
 const statistik = require("./statistik");
 const { episodeIdentity, mediaProgressPercent, COMPLETED_PROGRESS_PERCENT } = require("./fortschritt");
 
@@ -40,12 +41,6 @@ function istWiederholung(entry, url) {
     return (entry.completedEpisodes || []).some((eintrag) => eintrag.key === schluessel);
   }
   return Boolean(entry.completed);
-}
-
-/** Wie `raumName` in shared/raumname.js, das der Android-Kern nicht mitnimmt. */
-function raumOhneZufall(code) {
-  const treffer = /^((?:[\p{L}\p{N}]+-){1,2})[0-9a-f]{12}$/u.exec(String(code || ""));
-  return treffer ? treffer[1].split("-").filter(Boolean).join(" & ") : String(code || "");
 }
 
 /**
@@ -72,7 +67,7 @@ function meldungBauen(angaben = {}, vorher = null) {
     laufzeit: Number(fortschritt.duration) || 0,
     // Gemeinsam geschaut bleibt gemeinsam geschaut, auch wenn der Raum laengst
     // weg ist. Raeume mit Freunden tragen einen Zufallsteil, der hier entfaellt.
-    raum: raumOhneZufall(entry && entry.watchpartyRoom),
+    raum: raumName(entry && entry.watchpartyRoom),
     abgeschlossen: Boolean(fortschritt.ended)
       || mediaProgressPercent(fortschritt.currentTime, fortschritt.duration) >= COMPLETED_PROGRESS_PERCENT,
     // Zum Zeitpunkt des Beginns gefragt, nicht am Ende: waehrend dieser Sitzung

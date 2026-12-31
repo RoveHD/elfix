@@ -256,7 +256,7 @@ public final class Statistik {
     }
 
     private JSONArray dateiLesen(String name) {
-        File datei = new File(context.getFilesDir(), name);
+        File datei = new File(Profile.ordner(context), name);
         if (!datei.isFile()) return new JSONArray();
         try (InputStream strom = new java.io.FileInputStream(datei)) {
             byte[] roh = new byte[(int) datei.length()];
@@ -286,8 +286,8 @@ public final class Statistik {
      * Datei dreifach im Speicher.
      */
     private boolean dateiSchreiben(String name, JSONArray liste) {
-        File ziel = new File(context.getFilesDir(), name);
-        File zwischen = new File(context.getFilesDir(), name + ".neu");
+        File ziel = new File(Profile.ordner(context), name);
+        File zwischen = new File(Profile.ordner(context), name + ".neu");
         try {
             try (FileOutputStream strom = new FileOutputStream(zwischen);
                  java.io.Writer schreiber = new java.io.BufferedWriter(

@@ -483,6 +483,8 @@ function empfehlungsBrueckeLaden() {
   const quelle = fs.readFileSync(path.join(BRUECKEN, "empfehlung-bruecke.js"), "utf8");
   const modul = { exports: {} };
   const lader = (gesucht) => {
+    // Sie liegt neben dieser Bruecke. Ohne Kinderprofil laesst sie alles durch.
+    if (gesucht === "profil-bruecke") return { filtern: (liste) => liste };
     if (!KERN_MODULE.has(gesucht)) {
       throw new Error(`"${gesucht}" steht nicht in kernModule und faehrt nicht mit`);
     }

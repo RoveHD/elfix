@@ -68,7 +68,7 @@ final class Sprachchat {
 
     @SuppressLint("SetJavaScriptEnabled")
     private void oeffnen(String code, boolean einstellungen) {
-        if (code == null || (!einstellungen && !watchparty.raumcodes().contains(code))) {
+        if (code == null || (!einstellungen && !watchparty.aktiveRaeume().contains(code))) {
             Toast.makeText(activity, "Bitte zuerst einen Sprachraum einrichten.", Toast.LENGTH_SHORT).show();
             return;
         }
@@ -307,7 +307,7 @@ final class Sprachchat {
 
     void kontextAktualisieren() {
         if (view == null) return;
-        if (!settingsMode && (!watchparty.raumcodes().contains(raum) || !watchparty.istEingeschaltet())) { schliessen(); return; }
+        if (!settingsMode && !watchparty.aktiveRaeume().contains(raum)) { schliessen(); return; }
         if (!watchparty.raumVerbunden(raum) && sitzungAktiv) { zustellen("action", "mute"); sitzungStoppen(); }
         zustellen("context", kontext());
     }
