@@ -11,6 +11,7 @@ Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 - **Freunde auf dem Handy:** Oben rechts in der Kopfzeile. Freundescode teilen oder eingeben, Anfragen, verschlüsselter Chat, Titel empfehlen, auf Folgen reagieren, Vergleich und Wochenrangliste – und zusammen schauen, in beide Richtungen: mitschauen, einladen und die Frage direkt über dem laufenden Film beantworten.
 - Räume mit Freunden heißen auch auf dem Handy „Elias & David“ und verschwinden nach dem Abend von selbst.
 - **Erfolge zählen von allen Geräten:** Was am Handy oder Fernseher läuft, zählt mit. Angezeigt werden sie weiterhin nur am Rechner.
+- **Sicherheit:** Neue Fassungen von ws (Relay) und js-yaml schließen gerade gemeldete Lücken, über die sich ein Relay von außen lahmlegen ließ. Das Relay braucht dafür das Update.
 
 ## 2.1.34 — 30. Dezember 2026
 
