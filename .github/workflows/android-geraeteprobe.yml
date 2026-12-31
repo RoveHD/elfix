@@ -57,7 +57,8 @@ jobs:
           (cd StreamingBrowserElectron && npm ci --ignore-scripts)
           (cd sync-server && npm ci --omit=dev)
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
-          ffmpeg -loglevel error -f lavfi -i testsrc=size=320x180:rate=10:duration=900 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -movflags +faststart "$RUNNER_TEMP/video.mp4"
+          # AV1, weil der Emulator an seinem eigenen H.264-Decoder abstuerzt.
+          ffmpeg -loglevel error -f lavfi -i testsrc=size=320x180:rate=10:duration=900 -c:v libsvtav1 -preset 12 -crf 50 -g 50 -pix_fmt yuv420p -movflags +faststart "$RUNNER_TEMP/video.mp4"
 
       - name: Emulator holen
         run: |
