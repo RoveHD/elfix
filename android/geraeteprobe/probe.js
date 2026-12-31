@@ -148,6 +148,7 @@ async function profile() {
   pruefe("Die Startseite steht", await finde(/^Profil: /, 90000));
   await warte(4000);
   bild("start");
+  pruefe("Ohne Verlauf fuehrt die Startkarte in die Suche, nicht zum Anbieter", sicht().some(passt("Suchen")) && !sicht().some((e) => / öffnen$/.test(e.text)), sicht().map((e) => e.text).filter(Boolean));
   if (!await tippe(/^Profil: /)) return;
   pruefe("Die Auswahl fragt, wer schaut", await finde("Wer schaut?"));
   bild("auswahl");
@@ -231,6 +232,23 @@ async function freunde() {
   if (teilen) schale(`input tap ${Math.round(teilen.x)} ${Math.round(teilen.y)}`);
   schale("input keyevent 4");
   await warte(800);
+
+  // --- Eine Empfehlung: ganz lesbar, und "Ansehen" fuehrt in den Player ---
+  await r.app.schicken(elias.id, "empfehlung", { titel: "One Piece (2023)", url: `http://127.0.0.1:${SEITE_PORT}/serie/one-piece-2023`, anbieter: "Probe", bild: "", typ: "serie", text: "hi" });
+  await tippe(/^Freunde(,.*)?$/);
+  await tippe("David");
+  await tippe("Chat");
+  const titel = await finde("One Piece (2023)");
+  const zeile = sicht().find(passt("hi")) || sicht().find(passt("„hi“"));
+  pruefe("Die Empfehlung steht da, breit genug fuer ihren Titel", Boolean(titel && zeile && titel.r - titel.l > 250), [titel, zeile]);
+  bild("empfehlung");
+  const seiten = () => (adb("logcat", "-d", "-s", "ELFLIX:*", "ELFIX:*").match(/Provider opened/g) || []).length;
+  const vorher = seiten();
+  await tippe("Ansehen");
+  await warte(6000);
+  bild("empfehlung-offen");
+  pruefe("Ansehen oeffnet den Player und keine Anbieterseite", seiten() === vorher && !sicht().some(passt("Ansehen")), sicht().map((e) => e.text).filter(Boolean));
+  for (let i = 0; i < 5 && !sicht().some(passt(/^Freunde(,.*)?$/)); i += 1) { schale("input keyevent 4"); await warte(1500); }
   if (!VIDEO) return;
 
   // --- Das Handy schaut, David fragt ---

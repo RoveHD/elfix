@@ -45,6 +45,10 @@ final class FreundeAnsicht {
         void teilen(String text);
         /** Einen empfohlenen Titel aufschlagen. */
         void oeffnen(String url, String titel, String anbieter);
+        /** Einen empfohlenen Titel auf die Watchlist setzen. */
+        void merken(String url, String titel, String bild);
+        /** Die Bildadresse, wenn sie von einem bekannten Anbieter kommt, sonst leer. */
+        String bild(String adresse);
     }
 
     private final Activity activity;
@@ -247,6 +251,17 @@ final class FreundeAnsicht {
             dazu(MobileViews.primaryButton(activity, "Freunde einschalten", () -> tun("schalten", werte(true), "")), 18);
             return;
         }
+        // Der eigene Status steht ganz oben.
+        LinearLayout status = waagerecht();
+        String[][] arten = {{"", "Online"}, {"stoeren", "Nicht stören"}, {"unsichtbar", "Unsichtbar"}};
+        for (String[] art : arten) {
+            LinearLayout.LayoutParams masse = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, art[0].equals("stoeren") ? 1.3f : 1);
+            if (status.getChildCount() > 0) masse.leftMargin = dp(6);
+            TextView wahl = knopf(art[1], art[0].equals(stand.optString("status")), () -> auftrag("statusSetzen", art[0], ""));
+            wahl.setPadding(dp(4), 0, dp(4), 0);
+            status.addView(wahl, masse);
+        }
+        dazu(status, 4);
         String problem = stand.optString("fehler");
         if (problem.isEmpty() && !stand.optBoolean("verbunden")) problem = "Verbinde mit dem Relay …";
         if (!problem.isEmpty()) hinweis(problem);
@@ -323,13 +338,6 @@ final class FreundeAnsicht {
         schalter("Zeigen, was ich schaue", "Freunde sehen Titel und Folge, solange etwas läuft.", stand.optBoolean("teilen"), "teilen");
         schalter("Mit Freunden vergleichen", "Freunde sehen deine Wochenzahlen, Lieblingsgenres und wie weit du bei Serien bist. Verschlüsselt.",
             stand.optBoolean("vergleichen"), "vergleichen");
-        LinearLayout status = waagerecht();
-        String[][] arten = {{"", "Online"}, {"stoeren", "Nicht stören"}, {"unsichtbar", "Unsichtbar"}};
-        for (String[] art : arten) {
-            status.addView(knopf(art[1], art[0].equals(stand.optString("status")), () -> auftrag("statusSetzen", art[0], "")),
-                status.getChildCount() == 0 ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT) : nebenan());
-        }
-        dazu(status, 12);
         for (JSONObject p : liste(stand, "gesendet")) {
             person(p, "Wartet auf Antwort", null, knopf("Zurückziehen", false, () -> auftrag("entfernen", p.optString("id"), "Zurückgezogen.")));
         }
@@ -443,6 +451,49 @@ final class FreundeAnsicht {
         }
     }
 
+    /**
+     * Eine Empfehlung: Bild, Titel, Kommentar und zwei Wege.
+     *
+     * <p>Mit fester Breite. Vorher richtete sich die Blase allein nach dem Knopf,
+     * und aus "One Piece (2023)" wurde "One".
+     */
+    private View empfehlungsKarte(JSONObject n, boolean eigen) {
+        String url = n.optString("url");
+        String titel = n.optString("titel");
+        String bild = umgebung.bild(n.optString("bild"));
+        int leise = eigen ? 0xCCFFFFFF : Theme.TEXT_SECONDARY;
+        LinearLayout karte = senkrecht();
+        LinearLayout oben = waagerecht();
+        oben.addView(MobileViews.poster(activity, null, titel, bild, 0, 84, 122, 24, 0),
+            new LinearLayout.LayoutParams(dp(84), dp(122)));
+        LinearLayout texte = senkrecht();
+        texte.setPadding(dp(12), 0, 0, 0);
+        texte.addView(text(eigen ? "Du empfiehlst" : "Empfehlung für dich", 12, leise, false));
+        TextView name = text(titel, 16, Color.WHITE, true);
+        name.setMaxLines(3);
+        name.setEllipsize(TextUtils.TruncateAt.END);
+        name.setPadding(0, dp(3), 0, dp(3));
+        texte.addView(name);
+        if (!n.optString("anbieter").isEmpty()) texte.addView(text(n.optString("anbieter"), 12, leise, false));
+        oben.addView(texte, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        karte.addView(oben);
+        if (!n.optString("text").isEmpty()) {
+            TextView wort = text("„" + n.optString("text") + "“", 15, Color.WHITE, false);
+            wort.setPadding(0, dp(10), 0, 0);
+            karte.addView(wort);
+        }
+        if (eigen) return karte;
+        LinearLayout knoepfe = waagerecht();
+        knoepfe.setPadding(0, dp(12), 0, dp(2));
+        knoepfe.addView(knopf("Ansehen", true, () -> umgebung.oeffnen(url, titel, n.optString("anbieter"))),
+            new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        LinearLayout.LayoutParams rechts = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+        rechts.leftMargin = dp(8);
+        knoepfe.addView(knopf("Watchlist", false, () -> umgebung.merken(url, titel, bild)), rechts);
+        karte.addView(knoepfe);
+        return karte;
+    }
+
     private void blase(JSONObject n) {
         boolean eigen = n.optBoolean("eigen");
         LinearLayout blase = senkrecht();
@@ -451,8 +502,8 @@ final class FreundeAnsicht {
         String art = n.optString("art");
         String wort = n.optString("text");
         if ("empfehlung".equals(art)) {
-            blase.addView(text(eigen ? "Du empfiehlst" : "Empfehlung für dich", 12, eigen ? Color.WHITE : Theme.TEXT_SECONDARY, false));
-            blase.addView(text(n.optString("titel"), 16, Color.WHITE, true));
+            blase.addView(empfehlungsKarte(n, eigen), new LinearLayout.LayoutParams(dp(272), ViewGroup.LayoutParams.WRAP_CONTENT));
+            wort = "";
         } else if ("reaktion".equals(art)) {
             blase.addView(text(n.optString("titel") + folge(n.optInt("staffel"), n.optInt("folge")), 12, eigen ? Color.WHITE : Theme.TEXT_SECONDARY, false));
             if (n.optBoolean("verdeckt")) wort = "Reaktion verdeckt, bis du die Folge gesehen hast.";
@@ -463,12 +514,6 @@ final class FreundeAnsicht {
             zeile.setMaxWidth(dp(270));
             if ("text".equals(art)) zeile.setTextIsSelectable(true);
             blase.addView(zeile);
-        }
-        if ("empfehlung".equals(art) && !eigen) {
-            TextView auf = knopf("Öffnen", true, () -> umgebung.oeffnen(n.optString("url"), n.optString("titel"), n.optString("anbieter")));
-            LinearLayout.LayoutParams masse = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            masse.topMargin = dp(8);
-            blase.addView(auf, masse);
         }
         TextView uhr = text(new SimpleDateFormat("HH:mm", Locale.GERMANY).format(new Date(n.optLong("at"))), 11, eigen ? 0xCCFFFFFF : Theme.TEXT_SECONDARY, false);
         uhr.setGravity(Gravity.END);

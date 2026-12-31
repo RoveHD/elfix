@@ -54,10 +54,8 @@
 .profil-hinweis { margin: 0; font-size: 13px; line-height: 1.45; color: var(--text-secondary); }
 .profil-hinweis.ist-fehler { color: var(--error); }
 .profil-meldung {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  margin: 0;
+  flex: none;
+  margin: 10px 24px 18px;
   padding: 11px 14px;
   border-radius: 12px;
   font-size: 14px;
@@ -141,14 +139,13 @@
 .profil-mensch-knoepfe, .profil-einladen { display: flex; flex-wrap: wrap; gap: 6px; }
 .profil-mensch-knoepfe button { min-height: 34px; padding: 0 12px; font-size: 13px; box-shadow: none; }
 .profil-mensch.ist-da .profil-bild { box-shadow: 0 0 0 2px var(--bg-card), 0 0 0 4px var(--success); }
-.profil-mensch.ist-klickbar { position: relative; transition: background 0.15s ease; }
+.profil-mensch.ist-klickbar { cursor: pointer; transition: background 0.15s ease; }
 .profil-mensch.ist-klickbar:hover { background: color-mix(in srgb, var(--bg-card), var(--text) 7%); }
 .profil-mensch.ist-klickbar:has(.profil-mensch-auf:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
 .profil-mensch .profil-mensch-auf { display: inline; min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; transform: none; color: inherit; font: inherit; cursor: pointer; }
 .profil-mensch .profil-mensch-auf:focus-visible { outline: none; }
-.profil-mensch-auf::after { content: ""; position: absolute; inset: 0; border-radius: 16px; }
+.profil-mensch .profil-mensch-auf:is(:hover, :active) { filter: none; transform: none; }
 .ist-klickbar .profil-mensch-knoepfe { align-items: center; }
-.ist-klickbar .profil-mensch-knoepfe button { position: relative; z-index: 1; }
 .profil-klappe { display: grid; border-radius: 16px; }
 .profil-klappe > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 4px; list-style: none; cursor: pointer; font-weight: 700; border-radius: 12px; }
 .profil-klappe > summary::-webkit-details-marker { display: none; }
@@ -212,7 +209,7 @@
 .profil-zahl { min-width: 22px; padding: 2px 7px; border-radius: 11px; background: var(--accent); color: white; font-size: 12px; text-align: center; }
 .teil-person .profil-mensch .profil-knoepfe { flex-basis: 100%; }
 .teil-person .profil-mensch .profil-knoepfe button { flex: 1; }
-.profil-verlauf { display: flex; flex-direction: column; height: max(260px, calc(100vh - 470px)); overflow-y: auto; padding: 6px 2px 10px; }
+.profil-verlauf { display: flex; flex-direction: column; height: max(260px, calc(100vh - 470px)); overflow-y: auto; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--text), transparent 91%); border-radius: 16px; }
 .profil-verlauf > :first-child { margin-top: auto; }
 .profil-tag { align-self: center; margin: 20px 0 12px; padding: 4px 12px; border-radius: 12px; background: color-mix(in srgb, var(--text), transparent 94%); color: var(--text-secondary); font-size: 12px; }
 .profil-nachricht { flex: none; align-self: flex-start; max-width: 82%; margin-top: 14px; padding: 11px 15px; border-radius: 18px 18px 18px 6px; background: var(--bg-card); font-size: 15px; line-height: 1.45; }
@@ -227,7 +224,8 @@
 .profil-nachricht small { color: var(--text-secondary); }
 .profil-verdeckt { color: var(--text-secondary); }
 .profil-empfehlung { display: flex; gap: 14px; }
-.profil-empfehlung img { flex: none; width: 76px; height: 112px; border-radius: 10px; object-fit: cover; }
+.profil-empfehlung :is(img, .profil-empfehlung-leer) { flex: none; width: 84px; height: 122px; border-radius: 10px; object-fit: cover; background: color-mix(in srgb, var(--text), transparent 90%); }
+.profil-empfehlung-leer { display: grid; place-items: center; font-size: 30px; font-weight: 800; color: var(--text-secondary); }
 .profil-empfehlung > div { display: grid; gap: 6px; align-content: center; min-width: 0; }
 .profil-empfehlung strong { font-size: 16px; line-height: 1.3; overflow-wrap: anywhere; }
 .profil-schreiben { display: flex; align-items: flex-end; gap: 8px; }
@@ -291,6 +289,7 @@
 .im-player .profil-kopf { padding: 14px 14px 12px 20px; }
 .im-player .profil-reiter { padding: 0 20px 12px; }
 .im-player .profil-rumpf { padding: 0 20px 20px; }
+.im-player .profil-meldung { margin: 8px 20px 16px; }
 .im-player :is(.soft-action, .primary-action) { min-height: 40px; padding: 0 16px; border-radius: 13px; font-weight: 700; }
 .im-player :is(.primary-action, .primary-action:hover) { background: var(--accent); color: white; }
 .im-player button:hover { filter: brightness(1.12); }

@@ -101,6 +101,19 @@ app.whenReady().then(async () => {
     await js("fenster.oeffnen({ code: '7K3M-9QXP' }); ruhe()");
     assert.deepEqual(await js("[q('.profil-klappe').open, q('.profil-hinzufuegen input').value]"), [true, "7K3M-9QXP"]);
     assert.equal(await js("knopf('Öffnen', '.teil-liste') === undefined"), true);
+    // Der eigene Status ganz oben, die Meldung ganz unten - und beim Drauffahren bleibt die Karte die Karte.
+    assert.deepEqual(await js("[q('.teil-status').getBoundingClientRect().top < q('.teil-liste').getBoundingClientRect().top, document.querySelectorAll('#d .profil-status button').length >= 3, q('.profil-meldung').parentNode.id, q('.profil-meldung').nextSibling === null]"), [true, true, "d", true]);
+    await js("q('.teil-liste .profil-mensch .profil-bild').click(); ruhe()");
+    assert.equal(await js("!q('.teil-gespraech').parentNode.hidden"), true, "ein Klick neben den Namen oeffnet den Freund");
+    await js("knopf('Freunde', '.profil-reiter').click(); ruhe()");
+  });
+  await pruefe("Eine Empfehlung ohne ladbares Bild zeigt den Anfangsbuchstaben", async () => {
+    await js(`(() => { window.vorEmpfehlung = antwort; antwort = (name) => name !== 'freundeSeite' ? { ok: true } : { ok: true, folgen: [], zeichen: [], vergleich: null, verlauf: [
+      { id: 'e', art: 'empfehlung', titel: 'One Piece (2023)', anbieter: 'S.to', bild: 'data:image/png;base64,kaputt', url: 'http://186.2.175.5/serie/one-piece-2023', text: 'hi', at: Date.now() }] }; })()`);
+    await js("neu((s) => { for (const f of s.freunde.freunde) f.letzte = Date.now() + 5000; }); q('.teil-liste .profil-mensch').click(); ruhe()");
+    await js("q('.profil-empfehlung img')?.dispatchEvent(new Event('error')); 0");
+    assert.deepEqual(await js("[q('.profil-empfehlung strong').textContent, q('.profil-empfehlung-leer')?.textContent, document.querySelectorAll('.profil-empfehlung img').length]"), ["One Piece (2023)", "O", 0]);
+    await js("antwort = vorEmpfehlung; knopf('Freunde', '.profil-reiter').click(); ruhe()");
   });
   await pruefe("Chat, Vergleich und Einstellungen einzeln; Verlauf nach Tagen; der Vergleich nach Vorsprung", async () => {
     await js(`(() => { const jetzt = Date.now(); const wer = (n) => ({ woche: { folgen: n, sekunden: n * 1400 }, gesamt: { folgen: n * 10, sekunden: n * 9000, fertig: n }, genres: [], erfolge: n, level: n });

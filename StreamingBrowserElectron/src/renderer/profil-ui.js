@@ -92,7 +92,7 @@
     // Drei Reiter und die Seite eines einzelnen Freundes. Fragen von Freunden
     // stehen ueberall oben.
     const REITER = { profile: ["Profile", ["zeit", "profile", "geraet"]],
-      freunde: ["Freunde", ["lage", "anfragen", "liste", "code", "freunde", "blockiert", "versteckt", "fuss"]],
+      freunde: ["Freunde", ["status", "lage", "anfragen", "liste", "code", "freunde", "blockiert", "versteckt", "fuss"]],
       erfolge: ["Erfolge", ["rangliste", "aktivitaeten", "erfolge"]], freund: ["", ["person", "gespraech", "vergleich", "notizen"]] };
     const teile = Object.fromEntries(["einladungen", ...Object.values(REITER).flatMap(([, namen]) => namen)]
       .map((name) => [name, el("section", `profil-teil teil-${name}`)]));
@@ -112,13 +112,18 @@
       return [name, seite];
     }));
     const rumpf = el("div", "profil-rumpf");
-    rumpf.append(meldung, teile.einladungen, ...Object.values(seiten));
-    dialog.replaceChildren(kopf, leiste, rumpf);
+    rumpf.append(teile.einladungen, ...Object.values(seiten));
+    // Die Meldung steht ganz unten und immer im Blick, egal wie weit gerollt ist.
+    dialog.replaceChildren(kopf, leiste, rumpf, meldung);
     zu.addEventListener("click", () => dialog.close());
     dialog.addEventListener("click", (ereignis) => { if (ereignis.target === dialog) dialog.close(); });
     dialog.addEventListener("close", () => { bearbeitet = null; melden(""); });
 
+    let meldeUhr = 0;
     function melden(text, fehler = false) {
+      clearTimeout(meldeUhr);
+      // Was geklappt hat, geht von selbst wieder; ein Fehler bleibt stehen.
+      if (text && !fehler) meldeUhr = setTimeout(() => { meldung.hidden = true; }, 6000);
       meldung.textContent = text || "";
       meldung.hidden = !text;
       meldung.classList.toggle("ist-fehler", fehler);
@@ -412,11 +417,17 @@
       return zeile;
     }
 
-    /** Die ganze Karte fuehrt zum Freund. Der Name ist der Knopf (auch fuer die Tastatur), seine Flaeche die Karte. */
+    /**
+     * Die ganze Karte fuehrt zum Freund. Der Name ist der Knopf fuer die Tastatur;
+     * geklickt wird die Karte selbst. Eine ueber sie gespannte Flaeche des Knopfs
+     * schrumpfte beim Aufhellen (filter) auf den Namen: Flackern, verlorene Klicks.
+     */
     function zumFreund(zeile, id) {
       const name = zeile.querySelector(".profil-mensch-text strong");
-      const k = knopf(name.textContent, () => zeigen("freund", id), "profil-mensch-auf");
-      name.replaceChildren(k);
+      name.replaceChildren(el("button", "profil-mensch-auf", name.textContent, { type: "button" }));
+      zeile.addEventListener("click", (ereignis) => {
+        if (!ereignis.target.closest(".profil-mensch-knoepfe button")) zeigen("freund", id);
+      });
       zeile.classList.add("ist-klickbar");
       return zeile;
     }
@@ -456,7 +467,18 @@
       const problem = !an || freunde.gast ? "" : freunde.fehler || (freunde.verbunden ? "" : "Verbinde mit dem Relay …");
       teilZeichnen("lage", problem, () => (problem ? [el("p", `profil-hinweis${freunde.fehler ? " ist-fehler" : ""}`, problem)] : []));
 
-      teilZeichnen("freunde", { an, teilen, vergleichen, status: freunde.ich?.status, gast: freunde.gast }, () => {
+      teilZeichnen("status", bereit && !freunde.gast ? [freunde.ich.status || ""] : null, () => {
+        if (!bereit || freunde.gast) return [];
+        const zeile = el("div", "profil-status", null, { role: "group", "aria-label": "Dein Status" });
+        for (const [wert, text, hinweis] of [["", "Online", "Freunde sehen, dass du da bist"], ["stoeren", "Nicht stören", "Keine Einladungen, Anfragen und Meldungen"], ["unsichtbar", "Unsichtbar", "Du siehst für alle offline aus"]]) {
+          const k = knopf(text, () => auftrag("statusSetzen", wert, hinweis + "."), "", hinweis);
+          k.setAttribute("aria-pressed", String((freunde.ich.status || "") === wert));
+          zeile.append(k);
+        }
+        return [zeile];
+      });
+
+      teilZeichnen("freunde", { an, teilen, vergleichen, gast: freunde.gast }, () => {
         if (freunde.gast) return [el("p", "profil-hinweis", "Als Gast gibt es keine Freunde.")];
         const kinder = [...(an ? [el("h4", "", "Einstellungen")] : []),
           schalter("Freunde einschalten", an ? "Freunde sehen deinen Namen und ob du da bist."
@@ -464,15 +486,6 @@
         if (!an) return kinder;
         kinder.push(schalter("Zeigen, was ich schaue", "Freunde sehen Titel und Folge, solange etwas läuft.", teilen, (wert) => tun(() => api.freundeTeilen(wert))));
         kinder.push(schalter("Mit Freunden vergleichen", "Freunde sehen deine Wochenzahlen, Lieblingsgenres, Erfolge und wie weit du bei Serien bist. Verschlüsselt, versteckte Titel fehlen.", vergleichen, (wert) => tun(() => api.freundeVergleichen(wert))));
-        if (bereit) {
-          const zeile = el("div", "profil-status", null, { role: "group", "aria-label": "Dein Status" });
-          for (const [wert, text, hinweis] of [["", "Online", "Freunde sehen, dass du da bist"], ["stoeren", "Nicht stören", "Keine Einladungen, Anfragen und Meldungen"], ["unsichtbar", "Unsichtbar", "Du siehst für alle offline aus"]]) {
-            const k = knopf(text, () => auftrag("statusSetzen", wert, hinweis + "."), "", hinweis);
-            k.setAttribute("aria-pressed", String((freunde.ich.status || "") === wert));
-            zeile.append(k);
-          }
-          kinder.push(zeile);
-        }
         return kinder;
       });
 
@@ -590,9 +603,16 @@
       if (n.art === "text") zeile.append(el("p", "", n.text));
       if (n.art === "empfehlung") {
         const karte = el("div", "profil-empfehlung");
-        if (n.bild) karte.append(el("img", "", null, { src: n.bild, alt: "", loading: "lazy", referrerPolicy: "no-referrer" }));
+        // Ohne Bild, oder wenn es nicht laedt: der Anfangsbuchstabe statt eines kaputten Rahmens.
+        const platzhalter = () => el("span", "profil-empfehlung-leer", ([...String(n.titel)][0] || "?").toUpperCase(), { "aria-hidden": "true" });
+        if (n.bild) {
+          const poster = el("img", "", null, { src: n.bild, alt: "", loading: "lazy", referrerPolicy: "no-referrer" });
+          poster.addEventListener("error", () => poster.replaceWith(platzhalter()), { once: true });
+          karte.append(poster);
+        } else karte.append(platzhalter());
         const text = el("div", "");
-        text.append(el("small", "", n.eigen ? "Du empfiehlst" : `${rufname(f)} empfiehlt dir`), el("strong", "", n.titel), ...(n.text ? [el("p", "", `„${n.text}“`)] : []));
+        text.append(el("small", "", n.eigen ? "Du empfiehlst" : `${rufname(f)} empfiehlt dir`), el("strong", "", n.titel),
+          ...(n.anbieter ? [el("small", "", n.anbieter)] : []), ...(n.text ? [el("p", "", `„${n.text}“`)] : []));
         karte.append(text);
         zeile.append(karte);
         if (!n.eigen) {

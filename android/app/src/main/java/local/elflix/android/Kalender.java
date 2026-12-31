@@ -334,6 +334,25 @@ public final class Kalender {
     }
 
     /**
+     * Je Serie und Tag eine Gruppe.
+     *
+     * <p>Kommen an einem Tag mehrere Folgen einer Serie heraus, nennt der
+     * Anbieter jede fuer sich. In der Reihe der Startseite standen dadurch
+     * zwei gleiche Karten nebeneinander.
+     */
+    public static List<List<Eintrag>> jeSerie(List<Eintrag> eintraege) {
+        java.util.LinkedHashMap<String, List<Eintrag>> gruppen = new java.util.LinkedHashMap<>();
+        for (Eintrag eintrag : eintraege) {
+            String serie = eintrag.url.isEmpty() ? eintrag.titel : MainActivity.serienPfad(eintrag.url);
+            String schluessel = eintrag.tag + "|" + eintrag.datum + "|" + serie;
+            List<Eintrag> gruppe = gruppen.get(schluessel);
+            if (gruppe == null) gruppen.put(schluessel, gruppe = new ArrayList<>());
+            gruppe.add(eintrag);
+        }
+        return new ArrayList<>(gruppen.values());
+    }
+
+    /**
      * Der Tag, mit dem die Ansicht aufmacht.
      *
      * <p>Heute, wenn dort etwas steht - sonst der naechste Tag, an dem etwas

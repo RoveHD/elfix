@@ -226,7 +226,10 @@ final class DirektWiedergabe {
     /**
      * Die Serienseite - mit oder ohne Staffel, aber ohne Folge.
      *
-     * <p>{@code /anime/stream/bleach} und {@code /serie/stream/dark/staffel-2}.
+     * <p>{@code /anime/bleach} und {@code /serie/dark/staffel-2}, dazu die alte
+     * Form mit {@code /stream/}. Die neue fehlte hier nach dem Umbau der beiden
+     * Seiten (November 2026): jeder Titel ohne Folge landete auf der nackten
+     * Anbieterseite statt in der Folgenliste des Players.
      * Absichtlich eng: was hier faelschlich zutraefe, oeffnete den Player auf
      * einer Seite, die kein Bild hergibt.
      */
@@ -234,8 +237,8 @@ final class DirektWiedergabe {
         String pfad = pfadVon(adresse);
         if (pfad == null) return false;
         // AniWorld fuehrt Filme unter der Serienadresse, ohne Staffelnummer.
-        if (pfad.matches("(?i)/anime/stream/[^/]+/filme/?")) return true;
-        return pfad.matches("(?i)/(?:anime|serie|serien|series)/stream/[^/]+(?:/(?:staffel|season)-[0-9]+)?/?");
+        if (pfad.matches("(?i)/(?:anime|serie)/(?:stream/)?(?!stream/?$)[^/]+(?:/(?:(?:staffel|season)-[0-9]+|filme))?/?")) return true;
+        return pfad.matches("(?i)/(?:serien|series)/stream/[^/]+(?:/(?:staffel|season)-[0-9]+)?/?");
     }
 
     private static String pfadVon(String adresse) {

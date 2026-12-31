@@ -82,6 +82,20 @@ public class DirektSpielerFrameTest {
     }
 
     @Test
+    public void serienseitenOeffnenDenPlayerUndNichtDieAnbieterseite() {
+        for (String adresse : new String[]{
+            "http://186.2.175.5/serie/one-piece-2023", "https://aniworld.to/anime/bleach", "https://aniworld.to/anime/bleach/",
+            "https://s.to/serie/dark/staffel-2", "https://aniworld.to/anime/black-clover/staffel-0",
+            "https://aniworld.to/anime/stream/bleach", "https://s.to/serie/stream/dark/staffel-2",
+        }) assertTrue(adresse, DirektWiedergabe.istSerienseite(adresse));
+        for (String adresse : new String[]{
+            "https://aniworld.to/", "https://aniworld.to/anime", "https://aniworld.to/anime/stream", "https://aniworld.to/anime/stream/",
+            "https://aniworld.to/animekalender", "https://aniworld.to/genre/action", "https://s.to/suche",
+            "https://aniworld.to/anime/bleach/staffel-1/episode-1", "https://www.youtube.com/watch?v=x",
+        }) assertFalse(adresse, DirektWiedergabe.istSerienseite(adresse));
+    }
+
+    @Test
     public void nurDieFernsehKonfigurationBekommtDieFernbedienungsLeiste() {
         Configuration tv = new Configuration();
         tv.uiMode = Configuration.UI_MODE_TYPE_TELEVISION;

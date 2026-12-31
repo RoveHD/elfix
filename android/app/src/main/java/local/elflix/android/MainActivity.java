@@ -821,6 +821,8 @@ public class MainActivity extends Activity {
     private static final int ENTDECKUNG_ZEILEN_MAXIMAL = 10;
     private List<Favorite> heroEintraege = new ArrayList<>();
     private int heroStelle;
+    /** Welcher Vorschlag gerade im Titelhintergrund steht - nur ohne Verlauf. */
+    private String heroVorschlagUrl = "";
     /** Wie die Punktereihe zuletzt aussah - "anzahl:stelle". */
     private String heroPunkteStand = "";
     /** Welche Abschnitte auf dieser Seite schon einmal dastanden. */
@@ -3021,6 +3023,8 @@ public class MainActivity extends Activity {
         if (heroPlatz == null) return;
         Favorite eintrag = heroEintraege.isEmpty() ? null
             : heroEintraege.get(Math.min(heroStelle, heroEintraege.size() - 1));
+        HeroVorschlag vorschlag = eintrag == null ? heroVorschlagWaehlen() : null;
+        heroVorschlagUrl = vorschlag == null ? "" : vorschlag.url;
 
         String augenbraue;
         String titel;
@@ -3044,18 +3048,28 @@ public class MainActivity extends Activity {
             beiAufruf = () -> openFavorite(eintrag);
             zweitText = "Meine Liste";
             beiZweit = () -> zeigeBibliothek(Bibliothek.WEITERSCHAUEN);
-        } else if (!providers.isEmpty()) {
-            Provider erster = activeProvider != null ? activeProvider : providers.get(0);
-            augenbraue = "ELFIX";
-            titel = "Was möchtest du ansehen?";
-            unterzeile = "Wähle einen Anbieter oder durchsuche alle auf einmal.";
-            bildUrl = "";
+        } else if (vorschlag != null) {
+            augenbraue = vorschlag.augenbraue;
+            titel = vorschlag.titel;
+            unterzeile = vorschlag.unterzeile;
+            bildUrl = vorschlag.bild;
             prozent = 0;
-            aufruf = erster.name + " öffnen";
-            beiAufruf = () ->
-                openProvider(erster, erster.lastUrl.isEmpty() ? erster.startUrl : erster.lastUrl);
+            aufruf = "Ansehen";
+            beiAufruf = vorschlag.oeffnen;
             zweitText = "Suchen";
             beiZweit = () -> showGlobalSearch("");
+        } else if (!providers.isEmpty()) {
+            // Noch nichts angefangen und noch kein Vorschlag da: suchen. Auf
+            // eine Anbieterseite fuehrt hier nichts mehr.
+            augenbraue = "ELFIX";
+            titel = "Was möchtest du ansehen?";
+            unterzeile = "Durchsuche alle Anbieter auf einmal.";
+            bildUrl = "";
+            prozent = 0;
+            aufruf = "Suchen";
+            beiAufruf = () -> showGlobalSearch("");
+            zweitText = null;
+            beiZweit = null;
         } else {
             augenbraue = "ELFIX";
             titel = "Noch keine Anbieter";
@@ -4544,22 +4558,23 @@ public class MainActivity extends Activity {
         }
 
         // Ab heute, nicht ab Montag: was gestern lief, hilft niemandem mehr.
-        List<Kalender.Eintrag> ab = new ArrayList<>();
+        List<List<Kalender.Eintrag>> ab = new ArrayList<>();
         List<String> tage = kalender.tage();
         int start = Math.max(0, tage.indexOf(Kalender.heutigerTag()));
         for (int i = 0; i < tage.size() && ab.size() < 12; i += 1) {
-            ab.addAll(kalender.anTag(tage.get((start + i) % tage.size())));
+            ab.addAll(Kalender.jeSerie(kalender.anTag(tage.get((start + i) % tage.size()))));
         }
 
         ArrayList<View> karten = new ArrayList<>();
-        for (Kalender.Eintrag eintrag : ab.subList(0, Math.min(12, ab.size()))) {
-            karten.add(kalenderKarte(eintrag, breite));
+        for (List<Kalender.Eintrag> serie : ab.subList(0, Math.min(12, ab.size()))) {
+            karten.add(kalenderKarte(serie.get(0), serie.size() - 1, breite));
         }
         reiheAnhaengen(page, "kalender", MobileViews.reihe(this, karten, breite),
             MobileViews.ITEM_GAP);
     }
 
-    private View kalenderKarte(Kalender.Eintrag eintrag, int breite) {
+    /** @param weitere so viele Folgen derselben Serie kommen am selben Tag noch dazu */
+    private View kalenderKarte(Kalender.Eintrag eintrag, int weitere, int breite) {
         String fahne = eintrag.tag.isEmpty() ? "" : eintrag.tag.substring(0, 2);
         if (!eintrag.uhrzeit.isEmpty()) fahne = fahne + " " + eintrag.uhrzeit;
         // Nur die erste Fassung, und nur wenn Platz ist: unter einer Kachel
@@ -4567,7 +4582,9 @@ public class MainActivity extends Activity {
         // Englische Untertitel" ist keine Zeile, sondern ein Absatz. Wer alle
         // sehen will, oeffnet den Kalender - dort steht jede einzeln.
         String erste = eintrag.fassungen.isEmpty() ? "" : eintrag.fassungen.get(0);
-        String unterzeile = zusammen(eintrag.folgenText(), erste);
+        String folgen = eintrag.folgenText();
+        if (weitere > 0) folgen = folgen.isEmpty() ? (weitere + 1) + " Folgen" : folgen + " + " + weitere + " weitere";
+        String unterzeile = zusammen(folgen, erste);
         if (unterzeile.isEmpty()) unterzeile = eintrag.anbieterName;
         return MobileViews.kachel(this, providerMitId(eintrag.anbieterId),
             eintrag.titel.isEmpty() ? "Titel" : eintrag.titel, unterzeile, eintrag.bild, 0,
@@ -5473,10 +5490,73 @@ public class MainActivity extends Activity {
         else mobileHeroZeichnen();
     }
 
+    /** Ein Titel fuer den Titelhintergrund, solange nichts angefangen ist. */
+    private static final class HeroVorschlag {
+        final String url;
+        final String augenbraue;
+        final String titel;
+        final String unterzeile;
+        final String bild;
+        final Runnable oeffnen;
+
+        HeroVorschlag(String url, String augenbraue, String titel, String unterzeile, String bild, Runnable oeffnen) {
+            this.url = url;
+            this.augenbraue = augenbraue;
+            this.titel = titel;
+            this.unterzeile = unterzeile;
+            this.bild = bild;
+            this.oeffnen = oeffnen;
+        }
+    }
+
+    /**
+     * Womit der Titelhintergrund ohne Verlauf gefuellt wird: ein Vorschlag, sonst
+     * etwas aus dieser Woche - immer mit Bild und eigener Seite.
+     *
+     * <p>Was schon dasteht, bleibt stehen, solange es noch dazugehoert: die
+     * Reihen treffen nacheinander ein, und der Titel soll dabei nicht springen.
+     */
+    private HeroVorschlag heroVorschlagWaehlen() {
+        ArrayList<HeroVorschlag> wahl = new ArrayList<>();
+        if (empfehlungen != null) {
+            for (String art : new String[]{Empfehlungen.FUER_DICH, Empfehlungen.NEUES, Empfehlungen.ANIME,
+                Empfehlungen.SERIE, Empfehlungen.FILM}) {
+                for (JSONObject item : empfehlungen.eintraege(art)) {
+                    String url = item.optString("url", "");
+                    String name = item.optString("title", "");
+                    String bild = item.optString("image", "");
+                    if (url.isEmpty() || name.isEmpty() || bild.isEmpty() || item.optBoolean("viaSearch", false)) continue;
+                    String grund = item.optString("grundText", "");
+                    wahl.add(new HeroVorschlag(url, Empfehlungen.NEUES.equals(art) ? "Neu dabei" : "Vorschlag", name,
+                        grund.isEmpty() ? item.optString("providerName", "") : grund, bild, () -> vorschlagOeffnen(item)));
+                }
+            }
+        }
+        // Der Kalender kennt keine Altersfreigabe, ein Kinderprofil bekommt ihn hier nicht vorgesetzt.
+        if (wahl.isEmpty() && kalender != null && !Profile.kinderprofil(this)) {
+            for (Kalender.Eintrag eintrag : kalender.anTag(Kalender.heutigerTag())) {
+                if (eintrag.url.isEmpty() || eintrag.titel.isEmpty() || eintrag.bild.isEmpty()) continue;
+                wahl.add(new HeroVorschlag(eintrag.url, "Heute neu", eintrag.titel,
+                    zusammen(eintrag.folgenText(), eintrag.anbieterName), eintrag.bild, () -> kalenderEintragOeffnen(eintrag)));
+            }
+        }
+        for (HeroVorschlag eintrag : wahl) if (eintrag.url.equals(heroVorschlagUrl)) return eintrag;
+        return wahl.isEmpty() ? null : wahl.get(0);
+    }
+
+    /** Vorschlaege oder Kalender sind eingetroffen: der leere Titelhintergrund bekommt seinen Titel. */
+    private void heroVorschlagAuffrischen() {
+        if (!heroEintraege.isEmpty() || heroPlatz == null || !zeigt(Startseite.HERO)) return;
+        HeroVorschlag neu = heroVorschlagWaehlen();
+        if (!(neu == null ? "" : neu.url).equals(heroVorschlagUrl)) heroZeichnen();
+    }
+
     private void mobileHeroZeichnen() {
         if (heroPlatz == null) return;
         Favorite eintrag = heroEintraege.isEmpty() ? null
             : heroEintraege.get(Math.min(heroStelle, heroEintraege.size() - 1));
+        HeroVorschlag vorschlag = eintrag == null ? heroVorschlagWaehlen() : null;
+        heroVorschlagUrl = vorschlag == null ? "" : vorschlag.url;
 
         String augenbraue;
         String titel;
@@ -5504,18 +5584,28 @@ public class MainActivity extends Activity {
             // wo alles Angefangene steht.
             zweitText = "Meine Liste";
             beiZweit = () -> zeigeBibliothek(Bibliothek.WEITERSCHAUEN);
-        } else if (!providers.isEmpty()) {
-            Provider erster = activeProvider != null ? activeProvider : providers.get(0);
-            augenbraue = "ELFIX";
-            titel = "Was möchtest du ansehen?";
-            unterzeile = "Wähle einen Anbieter oder durchsuche alle auf einmal.";
-            bildUrl = "";
+        } else if (vorschlag != null) {
+            augenbraue = vorschlag.augenbraue;
+            titel = vorschlag.titel;
+            unterzeile = vorschlag.unterzeile;
+            bildUrl = vorschlag.bild;
             prozent = 0;
-            aufruf = erster.name + " öffnen";
-            beiAufruf = () ->
-                openProvider(erster, erster.lastUrl.isEmpty() ? erster.startUrl : erster.lastUrl);
+            aufruf = "Ansehen";
+            beiAufruf = vorschlag.oeffnen;
             zweitText = "Suchen";
             beiZweit = () -> showGlobalSearch("");
+        } else if (!providers.isEmpty()) {
+            // Noch nichts angefangen und noch kein Vorschlag da: suchen. Auf
+            // eine Anbieterseite fuehrt hier nichts mehr.
+            augenbraue = "ELFIX";
+            titel = "Was möchtest du ansehen?";
+            unterzeile = "Durchsuche alle Anbieter auf einmal.";
+            bildUrl = "";
+            prozent = 0;
+            aufruf = "Suchen";
+            beiAufruf = () -> showGlobalSearch("");
+            zweitText = null;
+            beiZweit = null;
         } else {
             augenbraue = "ELFIX";
             titel = "Noch keine Anbieter";
@@ -6093,6 +6183,11 @@ public class MainActivity extends Activity {
     private void vorschlagOeffnen(JSONObject item) {
         String url = item.optString("url", "");
         if (url.isEmpty()) return;
+        // Ein Titel ohne eigene Seite fuehrt in die eigene Suche, nicht in die des Anbieters.
+        if (item.optBoolean("viaSearch", false)) {
+            showGlobalSearch(item.optString("title", ""));
+            return;
+        }
         Provider provider = providerMitId(item.optString("providerId", ""));
         if (provider == null && !providers.isEmpty()) provider = providers.get(0);
         if (provider == null) return;
@@ -7902,6 +7997,38 @@ public class MainActivity extends Activity {
                 }
                 freundeAnsicht.schliessen();
                 serieOeffnen(ziel, url, titel);
+            }
+
+            @Override
+            public void merken(String url, String titel, String bild) {
+                Provider ziel = anbieterZuAdresse(url);
+                if (ziel == null) {
+                    freundeMelden("Für diesen Titel ist kein Anbieter eingerichtet.");
+                    return;
+                }
+                Favorite da = bestand.zuAdresse(url);
+                if (da != null && da.istWatchlist()) {
+                    freundeMelden("Steht schon auf deiner Watchlist.");
+                    return;
+                }
+                try {
+                    vorschlagVormerken(ziel, new JSONObject().put("url", url).put("title", titel).put("image", bild), false);
+                } catch (org.json.JSONException kaputt) {
+                    freundeMelden("Das hat nicht geklappt.");
+                }
+            }
+
+            /**
+             * Die Bildadresse kommt von jemand anderem. Geladen wird sie nur bei
+             * Anbietern und Bilddiensten, die ELFIX ohnehin fragt - sonst sieht der
+             * Absender, wann und wo man seine Nachricht liest.
+             */
+            @Override
+            public String bild(String adresse) {
+                if (adresse == null || adresse.isEmpty()) return "";
+                String host = safeHost(adresse);
+                return anbieterZuAdresse(adresse) != null || "image.tmdb.org".equals(host) || "s4.anilist.co".equals(host)
+                    || "i.ytimg.com".equals(host) ? adresse : "";
             }
         });
     }
@@ -13085,6 +13212,7 @@ public class MainActivity extends Activity {
      */
     private void empfehlungenGeaendert() {
         if (!"home".equals(currentScreen)) return;
+        heroVorschlagAuffrischen();
         nachladeReihenAuffrischen();
     }
 
@@ -13275,6 +13403,7 @@ public class MainActivity extends Activity {
         // Auf der Startseite ist die Woche eine Reihe unter vielen, und die
         // uebrigen haben mit ihr nichts zu tun.
         if (!"home".equals(currentScreen)) return;
+        heroVorschlagAuffrischen();
         nachladeReihenAuffrischen();
     }
 

@@ -3,6 +3,15 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.1.36 — 31. Dezember 2026
+
+- **Keine Anbieterseiten mehr aus Versehen (Handy und Fernseher):** Eine Serie von AniWorld oder S.to öffnet jetzt immer die Folgenliste im Player. Seit dem Umbau der beiden Seiten landete man stattdessen oft auf der Seite des Anbieters. Dorthin führen nur noch die eigenen Knöpfe dafür.
+- **Startkarte:** Ohne Verlauf steht dort ein Vorschlag mit Bild und „Ansehen“ statt „Aniworld öffnen“.
+- **Diese Woche (Handy):** Kommen mehrere Folgen einer Serie am selben Tag, gibt es dafür nur noch eine Karte.
+- **Empfehlungen im Chat:** Am Handy mit Bild, ganzem Titel, „Ansehen“ und „Watchlist“; bisher wurde aus „One Piece (2023)“ nur „One“. Am PC fehlte im Player bei S.to das Bild. Lädt eins gar nicht, steht dort der Anfangsbuchstabe.
+- **Freunde-Menü:** Online, Nicht stören und Unsichtbar stehen ganz oben, Meldungen ganz unten. Der Chat hat einen feinen Rahmen.
+- **Behoben:** Beim Drüberfahren flackerte die Karte eines Freundes im Player, und Klicks darauf gingen manchmal verloren.
+
 ## 2.1.35 — 31. Dezember 2026
 
 - **✕ schließt ELFIX jetzt wirklich.** Bisher blieb dafür die ganze App unsichtbar offen. Jetzt läuft nur noch ein kleiner Dienst weiter, der für den Fernseher hochrechnet – auch nach der Windows-Anmeldung. Schaut der Fernseher gerade über den PC, wartet ELFIX, bis die Folge fertig ist, und geht dann zu. Öffnest du ELFIX wieder, übernimmt es selbst. Mit dem Schalter „Im Hintergrund“ aus bleibt gar nichts offen; die tragbare Fassung bleibt wie bisher im Infobereich.

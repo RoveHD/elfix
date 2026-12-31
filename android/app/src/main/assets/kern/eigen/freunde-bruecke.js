@@ -581,7 +581,7 @@
       vergleich = { gemeinsame: gemeinsame.slice(0, 12), gemeinsamGesamt,
         ich: { woche: ich.woche, gesamt: ich.gesamt, level: ich.level }, er: { woche: karte.woche, gesamt: karte.gesamt, level: karte.level } };
     }
-    return { id: freund.id, verlauf: app.verlauf(freund.id).slice(-60).map((n) => ({ ...n, bild: "" })), vergleich, zeichen: ZEICHEN, folgen: letzteFolgen(), titel: letzteTitel() };
+    return { id: freund.id, verlauf: app.verlauf(freund.id).slice(-60), vergleich, zeichen: ZEICHEN, folgen: letzteFolgen(), titel: letzteTitel() };
   }
 
   /** Wer diese Woche am meisten geschaut hat. */
