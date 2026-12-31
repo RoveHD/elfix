@@ -283,13 +283,19 @@ async function freunde() {
   if (VIDEO) seiteAnbieten();
   for (const p of [RELAY_PORT, SEITE_PORT]) adb("reverse", `tcp:${p}`, `tcp:${p}`);
   adb("logcat", "-c");
+  // Laufend mitschreiben: bricht der Emulator weg, ist sonst auch das Protokoll weg.
+  const mitschrift = path.join(BILDER, "logcat.txt");
+  const mitschreiber = spawn("adb", ["logcat"], { stdio: ["ignore", fs.openSync(mitschrift, "w"), "ignore"] });
+  process.on("exit", () => mitschreiber.kill());
   schale("settings put secure immersive_mode_confirmations confirmed");
   ablegen("shared_prefs/elflix_watchparty.xml", `<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map><boolean name="enabled" value="false" /><string name="serverUrl">${RELAY}</string></map>\n`);
   ablegen("files/providers.json", JSON.stringify([{ id: "probe", name: "Probe", startUrl: `http://127.0.0.1:${SEITE_PORT}/`, searchUrl: "", logo: "PR", enabled: true, adblockEnabled: true, sortOrder: 0 }]));
   await starten();
   await profile();
   if (ART === "handy") await freunde();
-  const abstuerze = adb("logcat", "-d").split("\n").filter((z) => /FATAL EXCEPTION|ANR in local\.elflix/.test(z));
+  await warte(1000);
+  pruefe("Das Geraet laeuft noch", adb("get-state").trim() === "device");
+  const abstuerze = fs.readFileSync(mitschrift, "utf8").split("\n").filter((z) => /FATAL EXCEPTION|ANR in local\.elflix/.test(z));
   pruefe("Nichts ist abgestuerzt", !abstuerze.length, abstuerze);
   console.log(`\n${fehler ? `${fehler} FEHLER` : "Alles in Ordnung"}`);
   process.exit(fehler ? 1 : 0);
