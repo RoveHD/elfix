@@ -41,12 +41,14 @@
     knopf.setAttribute("aria-expanded", "true");
     if (typeof schichtenZeigen === "function") schichtenZeigen();
   }
-  const schliessen = () => { if (panel.open) panel.close(); };
-
-  panel.addEventListener("close", () => {
+  function geschlossen() {
+    if (knopf.getAttribute("aria-expanded") === "false") return;
     knopf.setAttribute("aria-expanded", "false");
     knopf.focus();
-  });
+  }
+  // Das "close"-Ereignis kommt erst mit dem naechsten Bild; hier soll es sofort stimmen.
+  const schliessen = () => { if (panel.open) { panel.close(); geschlossen(); } };
+  panel.addEventListener("close", geschlossen);
   knopf.addEventListener("click", () => { if (panel.open) schliessen(); else oeffnen(); });
   panel.addEventListener("keydown", (ereignis) => {
     if (ereignis.key === "Escape") {
