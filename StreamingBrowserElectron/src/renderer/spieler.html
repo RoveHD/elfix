@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob: https: http:; connect-src https: http:; worker-src blob:; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; media-src 'self' blob: https: http:; connect-src https: http:; worker-src blob:; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none'">
 <title>ELFIX Player</title>
 <!-- Skripte kommen ausschliesslich aus der App. Fremde Adressen sind nur
      fuer Medienabrufe erlaubt; Navigation, Unterfenster und IPC sind separat
@@ -309,8 +309,8 @@
   #chatEingabe:focus-visible { outline: 2px solid #3D92FF; outline-offset: 1px; }
   #chatSenden { background: #3D92FF; font-weight: 700; }
   #chatSenden[disabled] { opacity: .45; cursor: default; }
-  @media (max-width: 560px) { #chatPanel, #freundePanel { width: min(100vw, 420px); } }
-  /* Rechts dasselbe fuer die Freunde. */
+  @media (max-width: 560px) { #chatPanel { width: min(100vw, 420px); } }
+  /* Rechts das Freunde-Menue (profil-ui.js, profil.css). */
   #freundeKnopf {
     position: fixed; right: 0; top: 50%; transform: translateY(-50%); z-index: 39;
     width: 30px; min-height: 48px; padding: 8px 0; border-radius: 12px 0 0 12px;
@@ -324,36 +324,6 @@
     min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px;
     background: #3D92FF; color: #fff; font: 700 10px/16px system-ui, sans-serif; text-align: center;
   }
-  #freundePanel {
-    position: fixed; right: 0; top: 0; bottom: 0; z-index: 50;
-    width: min(380px, 88vw); padding: 14px;
-    display: flex; flex-direction: column; gap: 10px;
-    background: #080b12; box-shadow: -18px 0 54px rgba(0, 0, 0, .58);
-  }
-  #freundePanel[hidden] { display: none; }
-  #freundeMeldung { color: #91c4ff; font-size: 13px; }
-  #freundeMeldung:empty { display: none; }
-  #freundeListe { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
-  .freundKarte { flex: none; display: grid; gap: 12px; padding: 13px; border-radius: 14px; background: rgba(255,255,255,.06); }
-  .freundKopf { display: flex; align-items: center; gap: 12px; }
-  .freundText { display: grid; gap: 2px; min-width: 0; }
-  .freundText strong { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .freundText small { color: rgba(255,255,255,.7); font-size: 12.5px; overflow-wrap: anywhere; }
-  .freundBild { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: #3D92FF; font-size: 14px; font-weight: 700; }
-  .freundBild.ist-da { box-shadow: 0 0 0 2px #12151d, 0 0 0 4px #22c55e; }
-  .freundKnoepfe { display: flex; flex-wrap: wrap; gap: 8px; }
-  .freundKarte button { flex: 1 1 auto; min-height: 36px; padding: 0 12px; background: rgba(255,255,255,.12); font-size: 13.5px; font-weight: 600; white-space: nowrap; }
-  .freundKarte button:hover { background: rgba(255,255,255,.2); }
-  .freundKarte button.ist-haupt { background: #2f7fe6; }
-  .freundKarte button[disabled] { opacity: .5; cursor: default; }
-  .freundHinweis { margin: 0; color: rgba(255,255,255,.72); font-size: 13.5px; line-height: 1.5; }
-  .freundVerlauf { display: flex; flex-direction: column; gap: 6px; max-height: 240px; overflow-y: auto; margin-bottom: 10px; }
-  .freundVerlauf p { align-self: flex-start; max-width: 85%; margin: 0; padding: 8px 12px; border-radius: 14px 14px 14px 5px; background: rgba(255,255,255,.1); font-size: 14px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .freundVerlauf p.ist-eigen { align-self: flex-end; border-radius: 14px 14px 5px 14px; background: #24508f; }
-  .freundVerlauf small { color: rgba(255,255,255,.6); }
-  .freundSchreiben form { display: flex; gap: 8px; }
-  .freundSchreiben form button { flex: none; }
-  .freundSchreiben textarea { flex: 1; min-width: 0; resize: none; field-sizing: content; min-height: 38px; max-height: 96px; padding: 9px 10px; border: 1px solid rgba(255,255,255,.18); border-radius: 10px; background: rgba(255,255,255,.09); color: #fff; font: inherit; }
   /*
    * Die Teilnehmer der Runde - oben in der Mitte, ueber dem Bild.
    *
@@ -614,6 +584,7 @@
 
   [hidden] { display: none !important; }
 </style>
+  <link rel="stylesheet" href="profil.css">
   <link rel="stylesheet" href="erfolge.css">
 </head>
 <body>
@@ -743,14 +714,7 @@
   </aside>
 
   <button id="freundeKnopf" type="button" aria-label="Freunde öffnen" aria-expanded="false" aria-controls="freundePanel" title="Freunde öffnen">‹</button>
-  <aside id="freundePanel" hidden aria-label="Freunde">
-    <div class="chatKopf">
-      <strong>Freunde</strong>
-      <button id="freundeZu" type="button" title="Freunde schließen">✕</button>
-    </div>
-    <div id="freundeMeldung" aria-live="polite"></div>
-    <div id="freundeListe"></div>
-  </aside>
+  <dialog id="freundePanel" class="profil-fenster" aria-label="Freunde"></dialog>
 
   <!-- Die Folgenliste. Sie liegt ueber dem Bild und nicht daneben: der Player
        fuellt die Flaeche, und eine Spalte daneben haette den Film verkleinert. -->
@@ -832,6 +796,7 @@
   <script src="../../node_modules/hls.js/dist/hls.min.js"></script>
   <script src="spieler-dash.js"></script>
   <script src="spieler-chat.js"></script>
+  <script src="profil-ui.js"></script>
   <script src="spieler-freunde.js"></script>
   <script src="../skipsegmente.js"></script>
   <script src="../untertitelwahl.js"></script>

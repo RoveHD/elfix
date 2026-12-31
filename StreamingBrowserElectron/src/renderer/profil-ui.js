@@ -73,10 +73,13 @@
   /**
    * wege: api (die Aufrufe aus preload.js), hinweis(text), kopieren(text),
    *       aufStand(stand) - fuer den Knopf in der Kopfzeile und die Zahl,
-   *       titel() - [{ id, titel, bild }], die Watchlist fuer Profilbilder.
+   *       titel() - [{ id, titel, bild }], die Watchlist fuer Profilbilder,
+   *       nurFreunde - die Schublade im Player: ohne Profile, und der Film
+   *       daneben bleibt bedienbar.
    */
   function erstellen(dialog, wege) {
-    const { api } = wege;
+    const { api, nurFreunde = false } = wege;
+    dialog.classList.toggle("im-player", nurFreunde);
     let stand = null;
     let bearbeitet = null; // Id eines Profils, "neu" oder null
     let beschaeftigt = false;
@@ -84,7 +87,7 @@
 
     const kopf = el("header", "profil-kopf");
     const zu = el("button", "profil-zu", "✕", { type: "button", title: "Schließen", "aria-label": "Schließen" });
-    kopf.append(el("h2", "", "Profile & Freunde"), zu);
+    kopf.append(el("h2", "", nurFreunde ? "Freunde" : "Profile & Freunde"), zu);
     const meldung = el("p", "profil-meldung", "", { hidden: true, "aria-live": "polite" });
     // Drei Reiter und die Seite eines einzelnen Freundes. Fragen von Freunden
     // stehen ueberall oben.
@@ -93,11 +96,11 @@
       erfolge: ["Erfolge", ["rangliste", "aktivitaeten", "erfolge"]], freund: ["", ["person", "gespraech", "vergleich", "notizen"]] };
     const teile = Object.fromEntries(["einladungen", ...Object.values(REITER).flatMap(([, namen]) => namen)]
       .map((name) => [name, el("section", `profil-teil teil-${name}`)]));
-    let reiter = "profile";
+    let reiter = nurFreunde ? "freunde" : "profile";
     let freundId = "";
     const leiste = el("nav", "profil-reiter", null, { "aria-label": "Bereiche" });
     for (const [name, [text]] of Object.entries(REITER)) {
-      if (!text) continue;
+      if (!text || (nurFreunde && name === "profile")) continue;
       const k = el("button", "", text, { type: "button" });
       k.dataset.reiter = name;
       k.addEventListener("click", () => zeigen(name));
@@ -126,6 +129,11 @@
       freundId = name === "freund" ? id : "";
       for (const [n, seite] of Object.entries(seiten)) seite.hidden = n !== name;
       for (const k of leiste.children) k.setAttribute("aria-current", String(k.dataset.reiter === (name === "freund" ? "freunde" : name)));
+      // Im Player ist die Seite eines Freundes nur dieser Freund.
+      leiste.hidden = nurFreunde && name === "freund";
+      // Was den Fokus hatte, ist jetzt weg. Escape soll trotzdem hier ankommen und nicht beim Film.
+      if (nurFreunde && dialog.open) zu.focus({ preventScroll: true });
+      dialog.classList.remove("zeigt-chat");
       melden("");
       rumpf.scrollTop = 0;
       if (name === "freund") { ansichtZeigen("gespraech"); freundLaden(); }
@@ -133,7 +141,7 @@
     }
 
     // Eine PIN - in einem eigenen kleinen Fenster ueber allem. Null heisst abgebrochen.
-    const kasten = el("dialog", "profil-kasten");
+    const kasten = el("dialog", `profil-kasten${nurFreunde ? " im-player" : ""}`);
     document.body.append(kasten);
     // Nicht am "close"-Ereignis haengen: Chromium stellt es erst mit dem naechsten
     // Bild zu, und dann traefe es womoeglich schon die naechste Frage.
@@ -519,7 +527,8 @@
         const da = freunde.freunde.filter((f) => f.online).length;
         return [el("h4", "", `Deine Freunde · ${da} von ${freunde.freunde.length} online`),
           ...[...freunde.freunde].sort((a, b) => Number(b.favorit) - Number(a.favorit) || Number(b.online) - Number(a.online) || rufname(a).localeCompare(rufname(b), "de")).map((f) => {
-            const zeile = mensch({ ...f, name: rufname(f), stern: f.favorit }, lage(f), ...(f.spielt ? [mitschauKnopf(f, gefragt)] : []));
+            const zeile = mensch({ ...f, name: rufname(f), stern: f.favorit }, lage(f), ...(f.spielt && !f.zusammen ? [mitschauKnopf(f, gefragt)] : []),
+              ...(nurFreunde ? einladeKnopf(f, "Einladen") : []));
             if (f.ungelesen) zeile.querySelector(".profil-mensch-knoepfe").prepend(el("b", "profil-zahl", String(f.ungelesen), { title: `${f.ungelesen} neue Nachrichten` }));
             return zumFreund(zeile, f.id);
           })];
@@ -535,7 +544,10 @@
     }
 
     const rufname = (f) => f.spitz || f.name;
-    const lage = (f) => (f.online ? [schautText(f.spielt) || "Online", f.stoeren ? "Nicht stören" : ""].filter(Boolean).join(" · ") : zuletztText(f.zuletzt));
+    const lage = (f) => (f.zusammen ? "Ihr schaut zusammen" : f.online ? [schautText(f.spielt) || "Online", f.stoeren ? "Nicht stören" : ""].filter(Boolean).join(" · ") : zuletztText(f.zuletzt));
+    // Wer schon mit in der Runde sitzt (weiss nur der Player), braucht weder Frage noch Einladung.
+    const einladeKnopf = (f, text) => (f.online && !f.stoeren && !f.zusammen
+      ? [knopf(text, () => tun(() => api.freundeEinladen(f.id, "")), "soft-action", `${rufname(f)} zu dir einladen. Legt bei Bedarf einen Raum für euch beide an`)] : []);
     function mitschauKnopf(f, gefragt = stand.gefragt || []) {
       const wartet = gefragt.includes(f.id);
       const k = knopf(wartet ? "Gefragt …" : "Mitschauen fragen", () => tun(() => api.freundeMitschauen(f.id)), "primary-action");
@@ -557,11 +569,13 @@
       const antwort = await api.freundeSeite(id).catch(() => null);
       if (freundId !== id) return;
       if (!antwort?.ok) { melden(antwort?.text || "Das hat nicht geklappt.", true); return; }
-      const neu = seite?.id !== id || seite.verlauf.length !== antwort.verlauf.length;
+      const andere = seite?.id !== id;
+      const neu = andere || seite.verlauf.length !== antwort.verlauf.length;
       seite = { ...antwort, id };
       freundZeichnen();
       ansichtZeigen(ansicht);
       if (neu) { const liste = teile.gespraech.querySelector(".profil-verlauf"); if (liste) liste.scrollTop = liste.scrollHeight; }
+      if (nurFreunde && andere && ansicht === "gespraech" && document.activeElement === zu) teile.gespraech.querySelector("textarea")?.focus();
     }
 
     const zeitText = (at) => new Date(at).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
@@ -690,6 +704,7 @@
     let ansicht = "gespraech";
     function ansichtZeigen(name) {
       ansicht = name;
+      dialog.classList.toggle("zeigt-chat", reiter === "freund" && name === "gespraech");
       for (const n of ["gespraech", "vergleich", "notizen"]) teile[n].hidden = n !== name;
       for (const k of teile.person.querySelectorAll("[data-ansicht]")) k.setAttribute("aria-pressed", String(k.dataset.ansicht === name));
       if (name === "gespraech") { const liste = teile.gespraech.querySelector(".profil-verlauf"); if (liste) liste.scrollTop = liste.scrollHeight; }
@@ -701,8 +716,8 @@
       teilZeichnen("person", [f, stand.gefragt], () => {
         const zeile = mensch({ ...f, name: rufname(f) }, [f.spitz ? f.name : "", lage(f)].filter(Boolean).join(" · "));
         const knoepfe = el("div", "profil-knoepfe");
-        if (f.spielt) knoepfe.append(mitschauKnopf(f));
-        if (f.online && !f.stoeren) knoepfe.append(knopf("Zu mir einladen", () => tun(() => api.freundeEinladen(f.id, "")), "soft-action", "Legt bei Bedarf einen Raum für euch beide an"));
+        if (f.spielt && !f.zusammen) knoepfe.append(mitschauKnopf(f));
+        knoepfe.append(...einladeKnopf(f, "Zu mir einladen"));
         if (knoepfe.childElementCount) zeile.append(knoepfe);
         const wahl = el("div", "profil-status");
         for (const [name, text] of [["gespraech", "Chat"], ["vergleich", "Vergleich"], ["notizen", "Einstellungen"]]) {
@@ -713,6 +728,9 @@
         }
         return [knopf("← Alle Freunde", () => zeigen("freunde"), "profil-leise"), zeile, wahl];
       });
+      // Eine neue Nachricht zeichnet den Chat neu. Wer gerade tippt, tippt weiter.
+      const vorher = document.activeElement;
+      const tippt = vorher?.matches?.(".profil-schreiben textarea") && teile.gespraech.contains(vorher) ? [vorher.selectionStart, vorher.selectionEnd] : null;
       teilZeichnen("gespraech", [seite.verlauf, seite.folgen, f.post], () => {
         const liste = el("div", "profil-verlauf");
         liste.append(...(seite.verlauf.length ? verlaufBauen(seite.verlauf, f) : [el("p", "profil-hinweis", "Noch keine Nachrichten. Nur ihr beide könnt sie lesen; nach 30 Tagen löscht das Relay seine Kopie.")]));
@@ -744,6 +762,11 @@
         } else reagieren.append(el("p", "profil-hinweis", "Dafür musst du erst eine Folge zu Ende schauen."));
         return [liste, form, reagieren];
       });
+      if (tippt && !vorher.isConnected) {
+        const feld = teile.gespraech.querySelector(".profil-schreiben textarea");
+        feld?.focus();
+        feld?.setSelectionRange(...tippt);
+      }
       teilZeichnen("vergleich", [seite.vergleich, f.name, f.spitz, f.farbe, f.bild], () => {
         const v = seite.vergleich;
         if (!v) return [el("h4", "", "Vergleich"), el("p", "profil-hinweis", `${rufname(f)} hat „Mit Freunden vergleichen“ noch nicht eingeschaltet.`)];
@@ -920,7 +943,7 @@
 
     // Beim Start, ueber allem. Zu ist es erst, wenn jemand gewaehlt hat.
     const tor = el("dialog", "profil-tor", null, { "aria-label": "Wer schaut?" });
-    document.body.append(tor);
+    if (!nurFreunde) document.body.append(tor);
     tor.addEventListener("cancel", (ereignis) => ereignis.preventDefault());
     tor.addEventListener("close", () => { if (stand?.gesperrt) tor.showModal(); });
     let torMarke = "";
@@ -973,23 +996,25 @@
       if (!neu?.profile || !neu.freunde) return;
       stand = neu;
       if (dialog.open) {
-        profileZeichnen();
+        if (!nurFreunde) profileZeichnen();
         freundeZeichnen();
         const f = freundId ? freund() : null;
         if (freundId && !f) zeigen("freunde");
         else if (f) { freundZeichnen(); if (seiteMarke !== JSON.stringify([f.letzte, f.karte])) freundLaden(); }
       }
-      torZeichnen();
+      if (!nurFreunde) torZeichnen();
       wege.aufStand?.(stand);
     }
 
     return {
       setzen,
       offen: () => dialog.open,
+      /** Eine Ebene zurueck: vom Freund zur Liste. false heisst, weiter zurueck geht es nicht. */
+      zurueck: () => reiter === "freund" && (zeigen("freunde"), true),
       /** @param wunsch { freund?: id, code?: string, wechseln?: id } */
       async oeffnen(wunsch = {}) {
         if (stand?.gesperrt) return;
-        if (!dialog.open) dialog.showModal();
+        if (!dialog.open) { if (nurFreunde) dialog.show(); else dialog.showModal(); }
         if (wunsch.code) { vorCode = wunsch.code; gezeichnet.delete("code"); }
         const neu = await api.profilStand().catch(() => null);
         if (neu) setzen(neu);

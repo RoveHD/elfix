@@ -10700,38 +10700,19 @@ function profilStand() {
 }
 
 function profilStandSenden() {
-  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("profil:stand", profilStand());
-  if (spielerView && !spielerView.webContents.isDestroyed()) spielerView.webContents.send("spieler:freunde", spielerFreundeStand());
+  const stand = profilStand();
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("profil:stand", stand);
+  if (spielerView && !spielerView.webContents.isDestroyed()) spielerView.webContents.send("spieler:freunde", spielerFreundeStand(stand));
 }
 
-/** Was die Freunde-Schublade im Player zeigt - nur Fertiges, keine Kennungen ausser der des Freundes. */
-function spielerFreundeStand() {
-  const an = Boolean(profilAblage.aktives()?.freunde);
-  const kurz = (name) => ([...String(name || "?").trim()][0] || "?").toUpperCase();
-  const person = (f) => ({ id: f.id, name: freundeApp.name(f), farbe: f.farbe || "", kuerzel: f.zeichen || kurz(freundeApp.name(f)), online: f.online === true });
-  const gast = (id, von) => person(freundeApp.freund(id) || von);
-  const folge = (s) => (s.folge ? ` · S${s.staffel || 1} F${s.folge}` : "");
-  const rang = (f) => (f.spielt ? 0 : f.online ? 1 : 2);
-  // Wer schon mit in der Runde sitzt, braucht weder Frage noch Einladung.
+/**
+ * Der Stand fuer das Freunde-Menue im Player: derselbe wie im Hauptfenster, aber
+ * ohne die anderen Profile. Dazu, wer schon mit in der Runde sitzt.
+ */
+function spielerFreundeStand(stand = profilStand()) {
   const raum = spielerRunde()?.raum || "";
-  const zusammen = (f) => Boolean(raum && f.online && f.spielt && tempRaeume.mit(f.id) === raum);
-  return {
-    an,
-    freunde: an ? freundeApp.liste().sort((a, b) => rang(a) - rang(b) || Number(b.favorit) - Number(a.favorit) || b.letzte - a.letzte).map((f) => ({
-      ...person(f), schaut: Boolean(f.online && f.spielt), stoeren: Boolean(f.stoeren), post: f.post, ungelesen: f.ungelesen, letzte: f.letzte, zusammen: zusammen(f),
-      lage: !f.online ? "Offline" : zusammen(f) ? "Ihr schaut zusammen" : f.spielt ? `Schaut ${f.spielt.titel}${folge(f.spielt)}` : f.stoeren ? "Nicht stören" : "Online"
-    })) : [],
-    fragen: [...mitschauFragen.values()].map((e) => gast(e.id, e.von)),
-    einladungen: [...freundeEinladungen.values()].map((e) => ({ ...gast(e.id, e.von), titel: e.titel })),
-    gefragt: [...mitschauGefragt.keys()]
-  };
-}
-
-function spielerFreundVerlauf(id) {
-  freundeApp.lesen(id);
-  return freundeApp.verlauf(id).slice(-30).map((n) => ({ eigen: Boolean(n.eigen), text: n.art === "text" ? n.text
-    : n.art === "empfehlung" ? `Empfehlung: ${n.titel}${n.text ? ` – ${n.text}` : ""}`
-      : `${n.titel}${n.folge ? ` S${n.staffel || 1} F${n.folge}` : ""}: ${n.verdeckt ? "🙈 erst nach der Folge zu sehen" : [n.zeichen, n.text].filter(Boolean).join(" ")}` }));
+  return { ...stand, profile: stand.profile.filter((p) => p.aktiv),
+    freunde: { ...stand.freunde, freunde: stand.freunde.freunde.map((f) => ({ ...f, zusammen: Boolean(raum && f.online && f.spielt && tempRaeume.mit(f.id) === raum) })) } };
 }
 
 function profilGeaendert() {
@@ -10741,15 +10722,18 @@ function profilGeaendert() {
 }
 
 // Ein Fehler hier ist eine Auskunft ("Name gibt es schon") und keine Panne.
+const profilWege = new Map();
+async function profilRuf(kanal, werte) {
+  try {
+    const ergebnis = await profilWege.get(kanal)(...werte);
+    return { ok: true, ...(ergebnis || {}), stand: profilStand() };
+  } catch (fehler) {
+    return { ok: false, text: String(fehler?.message ?? fehler), ...(fehler?.pinVon ? { pinVon: fehler.pinVon } : {}), stand: profilStand() };
+  }
+}
 function profilHandler(kanal, arbeit) {
-  ipcMain.handle(kanal, async (_event, ...werte) => {
-    try {
-      const ergebnis = await arbeit(...werte);
-      return { ok: true, ...(ergebnis || {}), stand: profilStand() };
-    } catch (fehler) {
-      return { ok: false, text: String(fehler?.message ?? fehler), ...(fehler?.pinVon ? { pinVon: fehler.pinVon } : {}), stand: profilStand() };
-    }
-  });
+  profilWege.set(kanal, arbeit);
+  ipcMain.handle(kanal, (_event, ...werte) => profilRuf(kanal, werte));
 }
 
 ipcMain.handle("profil:stand", () => profilStand());
@@ -11021,30 +11005,18 @@ async function mitschauAntworten(id, ja) {
 }
 profilHandler("freunde:mitantwort", mitschauAntworten);
 ipcMain.handle("spieler:freunde", (ereignis) => (vomSpieler(ereignis) ? spielerFreundeStand() : null));
-ipcMain.handle("spieler:freunde-tun", async (ereignis, art, id, wert) => {
+// Dieselben Wege wie im Hauptfenster, aber nur die der Freunde: Profile wechseln,
+// PINs und Kinderschutz gehen den Player nichts an.
+const SPIELER_FREUNDE = new Set(["schalten", "teilen", "vergleichen", "auftrag", "notiz", "verstecken", "loeschen", "einladen", "einladung", "mitschauen", "mitantwort",
+  "schreiben", "empfehlen", "reagieren", "empfehlung-nehmen", "seite", "uebersicht", "link"].map((n) => `freunde:${n}`).concat("erfolge:waehlen"));
+const SPIELER_NUR_LESEN = new Set(["freunde:seite", "freunde:uebersicht", "freunde:link"]);
+ipcMain.handle("spieler:freunde-tun", async (ereignis, kanal, ...werte) => {
   if (!vomSpieler(ereignis)) return { ok: false, text: "Kein aktiver Player." };
-  const wege = {
-    mitschauen: () => mitschauenFragen(id),
-    einladen: () => freundEinladen(id),
-    annehmen: () => mitschauAntworten(id, true),
-    ablehnen: () => mitschauAntworten(id, false),
-    "einladung-ja": () => einladungBeantworten(id, true),
-    "einladung-nein": () => einladungBeantworten(id, false),
-    verlauf: () => ({ verlauf: spielerFreundVerlauf(id) }),
-    schreiben: async () => {
-      const antwort = await freundeApp.schicken(id, "text", { text: String(wert || "").slice(0, 500) });
-      if (!antwort.ok) throw new Error(antwort.text);
-      return { verlauf: spielerFreundVerlauf(id) };
-    }
-  };
-  try {
-    if (!Object.hasOwn(wege, art) || !profilFrei) throw new Error("Das geht hier nicht.");
-    return { ok: true, text: "", ...(await wege[art]()) };
-  } catch (fehler) {
-    return { ok: false, text: String(fehler?.message || fehler) };
-  } finally {
-    if (art !== "verlauf") profilStandSenden();
-  }
+  if (!SPIELER_FREUNDE.has(kanal) || !profilFrei) return { ok: false, text: "Das geht hier nicht." };
+  const antwort = await profilRuf(kanal, werte);
+  // Das Hauptfenster zeigt dasselbe Menue.
+  if (!SPIELER_NUR_LESEN.has(kanal)) profilStandSenden();
+  return { ...antwort, stand: spielerFreundeStand(antwort.stand) };
 });
 ipcMain.on("spieler:anfrage-antwort", (_event, id, ja) => {
   mitschauAntworten(id, ja).then(({ text }) => { if (text) spielerHinweis(text, "👥"); })
@@ -11147,7 +11119,7 @@ ipcMain.handle("ablage:kopieren", (_ereignis, text) => {
   if (typeof text !== "string" || !text || text.length > 2000) return false;
   try { clipboard.writeText(text); return true; } catch { return false; }
 });
-ipcMain.handle("freunde:link", () => {
+profilHandler("freunde:link", () => {
   const adresse = freundLink();
   return { adresse, svg: adresse ? qr.alsSvg(adresse, { hell: "#ffffff", dunkel: "#0b0f16" }) : "" };
 });
