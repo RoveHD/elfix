@@ -32,6 +32,9 @@ final class Fokusreihe extends HorizontalScrollView {
     /** Ob die Reihe beim Wechsel nach oben oder unten die Spalte haelt. */
     private final boolean spalteHalten;
 
+    /** Was rechts neben der Reihe fest steht und noch dazugehoert - oder null. */
+    private View rechterNachbar;
+
     Fokusreihe(Context context) {
         this(context, true);
     }
@@ -49,11 +52,18 @@ final class Fokusreihe extends HorizontalScrollView {
         this.spalteHalten = spalteHalten;
     }
 
+    void rechterNachbar(View ansicht) {
+        rechterNachbar = ansicht;
+    }
+
     @Override
     public View focusSearch(View fokus, int richtung) {
         if (fokus == null) return super.focusSearch(fokus, richtung);
         if (richtung == FOCUS_LEFT || richtung == FOCUS_RIGHT) {
             View ziel = FocusFinder.getInstance().findNextFocus(this, fokus, richtung);
+            if (ziel == null && richtung == FOCUS_RIGHT && rechterNachbar != null && rechterNachbar.isShown()) {
+                return rechterNachbar;
+            }
             // Kein Ziel in dieser Reihe heisst: hier ist Ende. Den eigenen
             // Fokus zurueckzugeben haelt ihn stehen - gaeben wir null zurueck,
             // suchte der Rahmen weiter und faende die Reihe darunter.

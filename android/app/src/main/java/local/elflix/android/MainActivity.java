@@ -2058,7 +2058,7 @@ public class MainActivity extends Activity {
         chromeHolder.addView(appChrome, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        appChrome.addView(brandLogoView(), new LinearLayout.LayoutParams(dp(132), dp(42)));
+        appChrome.addView(brandLogoView(), new LinearLayout.LayoutParams(dp(116), dp(42)));
 
         // Die Knoepfe stehen in einer eigenen Leiste, und die Leiste in einem
         // Schieber.
@@ -2077,7 +2077,7 @@ public class MainActivity extends Activity {
         // Eine Fokusreihe und keine gewoehnliche: rechts neben "Einstellungen"
         // ist Schluss, statt dass der Fokus in die Seite darunter fiele. Die
         // Spalte haelt sie nicht - siehe den Grund im Konstruktor.
-        HorizontalScrollView kopfSchieber = new Fokusreihe(this, false);
+        Fokusreihe kopfSchieber = new Fokusreihe(this, false);
         kopfSchieber.setHorizontalScrollBarEnabled(false);
         kopfSchieber.setOverScrollMode(View.OVER_SCROLL_NEVER);
         kopfSchieber.setFillViewport(true);
@@ -2121,7 +2121,13 @@ public class MainActivity extends Activity {
         profilKnopf.setOnClickListener(v -> profilAnsicht.auswahl());
         LinearLayout.LayoutParams profilMasse = new LinearLayout.LayoutParams(dp(44), dp(44));
         profilMasse.leftMargin = dp(8);
-        kopfLeiste.addView(profilKnopf, profilMasse);
+        // Neben dem Schieber, nicht darin: mit ihm war die Leiste breiter als der
+        // Platz, und der Knopf stand unsichtbar hinter dem rechten Rand. Das
+        // kleinere Logo und die engeren Abstaende geben die 52 dp wieder her.
+        profilKnopf.setId(View.generateViewId());
+        profilKnopf.setNextFocusRightId(profilKnopf.getId());
+        appChrome.addView(profilKnopf, profilMasse);
+        kopfSchieber.rechterNachbar(profilKnopf);
         profilKnopfZeichnen();
 
         collapsedChrome = new LinearLayout(this);
@@ -2163,7 +2169,7 @@ public class MainActivity extends Activity {
     private LinearLayout.LayoutParams headerSlot() {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        params.leftMargin = dp(10);
+        params.leftMargin = dp(6);
         return params;
     }
 

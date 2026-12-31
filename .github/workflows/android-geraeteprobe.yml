@@ -34,7 +34,7 @@ jobs:
       matrix:
         include:
           - art: handy
-            abbild: system-images;android-34;google_apis;x86_64
+            abbild: system-images;android-34;default;x86_64
             geraet: pixel_6
           - art: tv
             abbild: system-images;android-34;android-tv;x86
