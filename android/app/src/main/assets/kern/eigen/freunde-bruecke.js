@@ -146,6 +146,9 @@
       for (const t of jetzt) ereignis("freunde:termin", { ...terminKurz(t), art: t.erinnerung, laeuft: Boolean(laeuft) });
       if (jetzt.length) melden();
     }, 10000);
+    // Java schickt die Relay-Adresse meist schon, bevor es hier losgeht. Ohne
+    // dieses Nachholen blieben die Freunde nach jedem Neustart aus.
+    abgleichen();
     return stand();
   }
 
@@ -217,7 +220,7 @@
         freunde: Object.fromEntries(status.freunde.map((f) => [f.id, { name: app.name(f), pub: f.pub || "", k: schluessel(f.pub) }])),
         anfragen: status.anfragen.map((p) => p.id),
         termine: app.anstehendes().slice(0, 40).map(terminKurz),
-        runden: Object.fromEntries(status.freunde.flatMap((f) => app.runden(f.id).slice(-3).map((r) => [r.id, { meine: r.ich.ja, seine: r.er.ja, titel: r.titel.map((t) => t.titel) }]))) };
+        runden: Object.fromEntries(status.freunde.flatMap((f) => app.runden(f.id).slice(-6).map((r) => [r.id, { meine: r.ich.ja, seine: r.er.ja, titel: r.titel.map((t) => t.titel) }]))) };
     }
     const text = satz && JSON.stringify(satz);
     if (!text || text === wacheZuletzt) return;
@@ -383,19 +386,28 @@
   /** Aus einer Benachrichtigung: die App geht gerade erst auf, die Leitung steht noch nicht. */
   const erstVerbinden = () => wartenBis(() => client.status().verbunden, 25000, "Das Relay ist gerade nicht erreichbar.");
 
-  /** Was sich zu zweit aussuchen laesst: nichts, das einer von beiden kennt. @param vorschlaege die Reihen von Java */
-  function wischVorschlaege(freund, vorschlaege) {
+  /**
+   * Was sich zu zweit aussuchen laesst: nichts, das einer von beiden kennt.
+   * @param vorschlaege die Reihen von Java
+   * @param neu lehnt ab, was im Stapel schon dran war
+   */
+  async function wischQuellen(freund, vorschlaege, neu) {
     const ich = eigeneKarte();
     const er = app.karteVon(freund.id);
     const kennt = new Set([...ich.serien, ...((er && er.serien) || [])].map((s) => s.key));
-    const genresVon = require("empfehlung-bruecke").genresVon;
-    const alle = (Array.isArray(vorschlaege) ? vorschlaege : []).filter((v) => v && v.title && v.url && !v.viaSearch);
-    const rest = alle.map((v) => ({ titel: v.title, url: v.url, anbieter: v.providerName || "", bild: v.image || "", typ: v.type || "" }));
+    const { genresVon, entdeckungsSeite } = require("empfehlung-bruecke");
+    const alsTitel = (v) => ({ titel: v.title, url: v.url, anbieter: v.providerName || "", bild: v.image || "", typ: v.type || "" });
+    const erlaubt = (t) => /^https?:/.test(t.url) && !folgenadresse.istFreieSeite(t.url) && neu(t.titel) && !kennt.has(taste.titelSchluessel(t.titel)) && !istVersteckt(t.titel);
+    const alle = (Array.isArray(vorschlaege) ? vorschlaege : []).filter((v) => v && v.title && v.url && !v.viaSearch && erlaubt(alsTitel(v)));
     const vorgemerkt = favoriten.filter((f) => watchlist.istVorgemerkt(f) && !f.watchpartyRoom && !f.lastWatchedAt && !f.watched && !(f.completedEpisodes || []).length)
       .map((f) => ({ titel: titelVon(f), url: f.url, anbieter: f.providerName || "", bild: f.thumbnail || "", typ: f.type || "" }));
     const beide = er ? freundeKarte.fuerBeide(alle, (v) => genresVon(v.url), ich, er, plan.WISCHEN_MAX) : [];
-    const erlaubt = (t) => /^https?:/.test(t.url) && !folgenadresse.istFreieSeite(t.url) && !kennt.has(taste.titelSchluessel(t.titel)) && !istVersteckt(t.titel);
-    return plan.mischen([beide, vorgemerkt, rest].map((liste) => liste.filter(erlaubt)), taste.titelSchluessel);
+    const quellen = [beide, vorgemerkt.filter(erlaubt), alle.map(alsTitel)];
+    // Das reicht fuer die ersten Karten. Danach geht es durch den ganzen Katalog.
+    if (new Set(quellen.flat().map((t) => taste.titelSchluessel(t.titel))).size < plan.WISCHEN_MAX) {
+      quellen.push(...(await app.ausKatalog(freund.id, (art, versatz, anzahl) => entdeckungsSeite(art, versatz, anzahl, false), (v) => erlaubt(alsTitel(v)))).map((liste) => liste.map(alsTitel)));
+    }
+    return quellen.map((liste) => liste.map((t) => ({ ...t, info: (genresVon(t.url) || []).slice(0, 3).map((g) => g.label).join(" · ") })));
   }
 
   /** Der Abend ist vorbei: austragen, der Titel gehoert wieder nur einem selbst. */
@@ -611,22 +623,24 @@
       einladungen.set(id, { id, von: freund, raum, titel: String(titel || "").slice(0, 120), at: Date.now() });
       return einladung(id, true);
     },
-    async aussuchen(id, vorschlaege) {
+    /** Karten fuer "Was schauen wir?". @param weiter nur Nachschub, ohne dem Freund Bescheid zu sagen */
+    async aussuchen(id, weiter, vorschlaege) {
       const freund = app.freund(id);
       if (!freund) throw new Error("Das geht nur bei Freunden.");
       if (!datenDa) throw new Error("Einen Moment noch, deine Titel werden geladen.");
-      return gekonnt(await app.wischenStarten(id, wischVorschlaege(freund, vorschlaege)));
+      const antwort = await app.aussuchen(id, weiter === true, (neu) => wischQuellen(freund, vorschlaege, neu));
+      return { ...gekonnt(antwort), stapel: antwort.stapel };
     },
     wischen(id, rundeId, nr, ja) {
-      const treffer = app.wischen(id, rundeId, Number(nr), ja === true);
-      if (!treffer) throw new Error("Diese Runde gibt es nicht mehr.");
-      return { treffer };
+      const antwort = app.wischen(id, rundeId, Number(nr), ja === null ? null : ja === true);
+      if (!antwort) throw new Error("Diese Karte gibt es nicht mehr.");
+      return antwort;
     },
     async zusammen(id, rundeId, nr) {
       const freund = app.freund(id);
       const r = app.runden(id).find((x) => x.id === rundeId);
       const t = r && r.titel[Number(nr)];
-      if (!freund || !t) throw new Error("Diese Runde gibt es nicht mehr.");
+      if (!freund || !t) throw new Error("Diese Karte gibt es nicht mehr.");
       if (!freund.online && !freund.erreichbar) throw new Error(`${app.name(freund)} ist gerade nicht online. Verabredet euch dafür.`);
       const raum = raumFuerFreund(freund);
       const key = await gemeinsamTeilen(freund, t, raum, true);

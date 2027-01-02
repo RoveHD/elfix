@@ -5,9 +5,10 @@ Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
 ## 2.1.37 — 2. Januar 2027
 
-- **Was schauen wir?** Du und ein Freund wischt durch dieselben Vorschläge, am PC und am Handy. Mögt
-  ihr beide denselben Titel, ist es ein Treffer: gleich zusammen schauen oder dafür verabreden. Was
-  einer von euch schon kennt, kommt nicht vor.
+- **Was schauen wir?** Du und ein Freund wischt durch dieselben Karten, am PC und am Handy: nach
+  rechts heißt Ja, nach links Nein. Mögt ihr beide denselben Titel, ist es ein Match: gleich zusammen
+  schauen oder dafür verabreden. Der Stapel füllt sich aus dem ganzen Katalog von selbst nach. Was
+  einer von euch schon kennt, kommt nicht vor, und ein falscher Wisch lässt sich zurücknehmen.
 - **Verabreden:** Schlag einem Freund Titel, Folge, Tag und Uhrzeit vor. Sagt er zu, erinnert ELFIX
   euch eine Viertelstunde vorher, und zum Zeitpunkt öffnet sich der gemeinsame Raum von selbst mit
   dieser Folge. Läuft gerade etwas anderes, fragt ELFIX vorher.
@@ -17,6 +18,8 @@ Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
   Minuten“. Ohne deine Zustimmung bleibt es aus. Ist ELFIX zu, öffnet es sich am Handy zum Termin
   nicht von selbst, sondern mit einem Tipp auf die Erinnerung; am PC muss ELFIX dafür offen sein.
 - Für diese drei Neuerungen brauchen beide Freunde und das Relay 2.1.37.
+- **Handy: Freunde bleiben an.** Nach einem Neustart der App stand dort oft wieder „Freunde
+  einschalten“, obwohl alles eingerichtet war.
 - **Freunde und Watchparty:** Schaut ein Freund schon mit dir, steht dort „Ihr schaut zusammen“ statt „Mitschauen fragen“ und „Zu mir einladen“. Bisher klappte das nur in Räumen, die über „Mitschauen“ entstanden sind, jetzt in jedem Raum, am PC, Handy und Fernseher.
 - **Titelbilder im Freunde-Menü:** Bricht ein Bild beim Laden ab, versucht ELFIX es noch einmal. Klappt auch das nicht, steht dort der Anfangsbuchstabe statt eines kaputten Bildes.
 - **Hey ELFIX redet nicht mehr dazwischen.** Nebenbei Gesagtes wie „Das ist geil.“, „ich weiß.“ oder

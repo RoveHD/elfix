@@ -47,7 +47,9 @@ final class FreundeAnsicht {
         void oeffnen(String url, String titel, String anbieter);
         /** Einen empfohlenen Titel auf die Watchlist setzen. */
         void merken(String url, String titel, String bild);
-        /** Die Vorschlaege der Startseite - daraus waehlt der Kern die Wischrunde. */
+        /** Das eigene Profil, mit Name, Farbe und Bild. */
+        JSONObject ich();
+        /** Die Vorschlaege der Startseite - daraus waehlt der Kern die ersten Wischkarten. */
         JSONArray vorschlaege();
         /** Benachrichtigungen bei geschlossener App einstellen; fragt nach dem Recht dafuer. */
         void benachrichtigen(int art);
@@ -76,8 +78,6 @@ final class FreundeAnsicht {
     private WischAnsicht wischen;
     /** Aus einer Benachrichtigung: dieses Gespraech, sobald der Kern die Freunde kennt. */
     private String gewuenscht = "";
-    /** Gerade eine Runde gestartet: sie geht auf, sobald sie im Verlauf steht. Merkt sich, welche schon da waren. */
-    private java.util.Set<String> rundenVorher;
 
     FreundeAnsicht(Activity activity, FreundeSteuerung freunde, Umgebung umgebung) {
         this.activity = activity;
@@ -183,7 +183,6 @@ final class FreundeAnsicht {
         allesGemeinsame = false;
         seite = null;
         entwurf = "";
-        rundenVorher = null;
         neuZeichnen();
         seiteHolen();
     }
@@ -194,13 +193,6 @@ final class FreundeAnsicht {
             if (flaeche == null || !id.equals(offen) || antwort == null) return;
             seite = antwort;
             zeichnen();
-            if (rundenVorher == null) return;
-            for (JSONObject n : liste(seite, "verlauf")) {
-                if (!"wischen".equals(n.optString("art")) || !n.optBoolean("eigen") || rundenVorher.contains(n.optString("id"))) continue;
-                rundenVorher = null;
-                wischen(n);
-                return;
-            }
         });
     }
 
@@ -497,45 +489,30 @@ final class FreundeAnsicht {
     private View zuZweit(JSONObject f) {
         LinearLayout zeile = waagerecht();
         zeile.setPadding(dp(MobileViews.SCREEN_PADDING), 0, dp(MobileViews.SCREEN_PADDING), dp(8));
-        zeile.addView(knopf("Was schauen wir?", false, () -> aussuchen(f)), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        zeile.addView(knopf("Was schauen wir?", false, () -> wischen(f, false)), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         LinearLayout.LayoutParams rechts = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
         rechts.leftMargin = dp(8);
         zeile.addView(knopf("Verabreden", false, () -> verabreden(f, null)), rechts);
         return zeile;
     }
 
-    private static int gewischt(JSONObject runde) {
-        JSONObject ich = runde.optJSONObject("ich");
-        int summe = 0;
-        for (String feldName : new String[]{"ja", "nein"}) summe += ich == null || ich.optJSONArray(feldName) == null ? 0 : ich.optJSONArray(feldName).length();
-        return summe;
-    }
-
-    /** Eine angefangene Runde geht weiter; sonst beginnt eine neue. */
-    private void aussuchen(JSONObject f) {
-        JSONObject weiter = null;
-        java.util.Set<String> da = new java.util.HashSet<>();
-        for (JSONObject n : liste(seite, "verlauf")) {
-            if (!"wischen".equals(n.optString("art"))) continue;
-            da.add(n.optString("id"));
-            if (gewischt(n) < liste(n, "titel").size() && System.currentTimeMillis() - n.optLong("at") < 3 * 86_400_000L) weiter = n;
-        }
-        if (weiter != null) {
-            wischen(weiter);
-            return;
-        }
-        rundenVorher = da;
-        freunde.auftrag("aussuchen", werte(f.optString("id"), umgebung.vorschlaege()), antwort -> {
-            umgebung.sagen(antwort.optString("text", "Das ging gerade nicht."));
-            if (!antwort.optBoolean("ok")) rundenVorher = null;
-        });
-    }
-
-    private void wischen(JSONObject runde) {
-        JSONObject f = freund(offen);
-        if (f == null || wischen != null && wischen.liegt()) return;
+    /** @param weiter nur weiterwischen; sonst erfaehrt der Freund davon */
+    private void wischen(JSONObject f, boolean weiter) {
+        if (wischen != null && wischen.liegt()) return;
         tastaturZu();
-        wischen = new WischAnsicht(activity, freunde, f, runde, new WischAnsicht.Umgebung() {
+        List<JSONObject> karten = new ArrayList<>();
+        for (JSONObject n : liste(seite, "verlauf")) if ("wischen".equals(n.optString("art"))) karten = liste(n, "offen");
+        wischen = new WischAnsicht(activity, freunde, f, karten, weiter, new WischAnsicht.Umgebung() {
+            @Override
+            public JSONObject ich() {
+                return umgebung.ich();
+            }
+
+            @Override
+            public JSONArray vorschlaege() {
+                return umgebung.vorschlaege();
+            }
+
             @Override
             public String bild(String adresse) {
                 return umgebung.bild(adresse);
@@ -564,17 +541,16 @@ final class FreundeAnsicht {
         wischen.oeffnen();
     }
 
-    private void trefferWahl(JSONObject f, JSONObject runde, int nr) {
-        JSONObject t = liste(runde, "titel").get(nr);
+    private void trefferWahl(JSONObject f, JSONObject t) {
         auswahl(t.optString("titel"), new String[]{"Jetzt zusammen schauen", "Dafür verabreden", "Allein ansehen", "Auf die Watchlist"}, wahl -> {
-            if (wahl == 0) tun("zusammen", werte(f.optString("id"), runde.optString("id"), nr), "");
+            if (wahl == 0) tun("zusammen", werte(f.optString("id"), t.optString("runde"), t.optInt("nr")), "");
             else if (wahl == 1) verabreden(f, t);
             else if (wahl == 2) umgebung.oeffnen(t.optString("url"), t.optString("titel"), t.optString("anbieter"));
             else umgebung.merken(t.optString("url"), t.optString("titel"), umgebung.bild(t.optString("bild")));
         });
     }
 
-    /** @param fest ein Titel aus einem Treffer; sonst wird er ausgesucht */
+    /** @param fest ein Titel aus einem Match; sonst wird er ausgesucht */
     private void verabreden(JSONObject f, JSONObject fest) {
         if (fest != null) {
             List<JSONObject> einer = new ArrayList<>();
@@ -650,28 +626,23 @@ final class FreundeAnsicht {
         return karte;
     }
 
-    private View rundenKarte(JSONObject n, boolean eigen) {
+    /** Der Wischstapel im Chat: wie weit beide sind und was beide moegen. */
+    private View wischKarte(JSONObject n, boolean eigen) {
         JSONObject f = freund(offen);
-        List<JSONObject> titel = liste(n, "titel");
-        int ich = gewischt(n);
+        int ich = n.optInt("ich");
         LinearLayout karte = senkrecht();
-        karte.addView(text("🍿 Was schauen wir?", 16, Color.WHITE, true));
-        karte.addView(abstand(text(titel.size() + " Vorschläge · du: " + ich + " · " + (f == null ? "" : f.optString("name")) + ": " + n.optInt("erWeit"), 13, eigen ? 0xCCFFFFFF : Theme.TEXT_SECONDARY, false), 3));
-        JSONArray treffer = n.optJSONArray("treffer");
-        for (int i = 0; f != null && treffer != null && i < treffer.length(); i += 1) {
-            int nr = treffer.optInt(i, -1);
-            if (nr < 0 || nr >= titel.size()) continue;
-            TextView zeile = knopf("♥  " + titel.get(nr).optString("titel"), false, () -> trefferWahl(f, n, nr));
+        karte.addView(text("🔥 Was schauen wir?", 16, Color.WHITE, true));
+        karte.addView(abstand(text("Gewischt: du " + ich + " · " + (f == null ? "" : f.optString("name")) + " " + n.optInt("er"), 13, eigen ? 0xCCFFFFFF : Theme.TEXT_SECONDARY, false), 3));
+        if (f == null) return karte;
+        for (JSONObject t : liste(n, "treffer")) {
+            TextView zeile = knopf("♥  " + t.optString("titel"), false, () -> trefferWahl(f, t));
             zeile.setGravity(Gravity.CENTER_VERTICAL);
             zeile.setMaxLines(2);
             zeile.setMinHeight(dp(46));
-            zeile.setContentDescription("Treffer: " + titel.get(nr).optString("titel"));
+            zeile.setContentDescription("Match: " + t.optString("titel"));
             karte.addView(abstand(zeile, 8));
         }
-        if (ich < titel.size()) karte.addView(abstand(knopf(ich > 0 ? "Weiterwischen" : "Loswischen", true, () -> wischen(n)), 10));
-        else if ((treffer == null || treffer.length() == 0) && n.optInt("erWeit") >= titel.size()) {
-            karte.addView(abstand(text("Diesmal kein Treffer. Startet einfach eine neue Runde.", 13, eigen ? 0xCCFFFFFF : Theme.TEXT_SECONDARY, false), 8));
-        }
+        karte.addView(abstand(knopf(ich > 0 ? "Weiterwischen" : "Loswischen", true, () -> wischen(f, true)), 10));
         return karte;
     }
 
@@ -780,7 +751,7 @@ final class FreundeAnsicht {
             blase.addView(empfehlungsKarte(n, eigen), new LinearLayout.LayoutParams(dp(272), ViewGroup.LayoutParams.WRAP_CONTENT));
             wort = "";
         } else if ("termin".equals(art) || "wischen".equals(art)) {
-            blase.addView("termin".equals(art) ? terminKarte(n, eigen) : rundenKarte(n, eigen), new LinearLayout.LayoutParams(dp(272), ViewGroup.LayoutParams.WRAP_CONTENT));
+            blase.addView("termin".equals(art) ? terminKarte(n, eigen) : wischKarte(n, eigen), new LinearLayout.LayoutParams(dp(272), ViewGroup.LayoutParams.WRAP_CONTENT));
             wort = "";
         } else if ("reaktion".equals(art)) {
             blase.addView(text(n.optString("titel") + folge(n.optInt("staffel"), n.optInt("folge")), 12, eigen ? Color.WHITE : Theme.TEXT_SECONDARY, false));

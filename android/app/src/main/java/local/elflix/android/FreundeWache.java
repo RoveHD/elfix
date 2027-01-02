@@ -507,12 +507,12 @@ final class FreundeWache {
         if ("text".equals(art)) text = sauber(n.optString("text"), 400);
         else if ("empfehlung".equals(art)) text = "Empfiehlt dir " + sauber(n.optString("titel"), 120) + (n.optString("text").isEmpty() ? "" : ": " + sauber(n.optString("text"), 200));
         else if ("reaktion".equals(art)) text = "Hat auf " + was(n) + " reagiert";
-        else if ("wischen".equals(art)) text = "Was schauen wir? " + (n.optJSONArray("titel") == null ? 0 : n.optJSONArray("titel").length()) + " Vorschläge zum Durchwischen";
+        else if ("wischen".equals(art)) text = n.optBoolean("weiter") ? "" : "Was schauen wir? Wisch mit.";
         else if ("wischwahl".equals(art)) text = treffer(n);
         if (!text.isEmpty()) melden("freund:" + id, name, text, "chat", oeffne(id), KANAL_POST);
     }
 
-    /** Ein Treffer ist, was beide mit Ja gewischt haben - gemeldet wird nur der neue. */
+    /** Ein Match ist, was beide mit Ja gewischt haben - gemeldet wird nur der neue. */
     private String treffer(JSONObject n) throws JSONException {
         JSONObject runden = akte.optJSONObject("runden");
         JSONObject runde = runden == null ? null : runden.optJSONObject(n.optString("zu"));
@@ -527,7 +527,7 @@ final class FreundeWache {
             if (!name.isEmpty()) namen.append(namen.length() == 0 ? "" : ", ").append(name);
         }
         runde.put("seine", ja);
-        return namen.length() == 0 ? "" : "Treffer! Ihr mögt beide " + namen;
+        return namen.length() == 0 ? "" : "Es ist ein Match! Ihr mögt beide " + namen;
     }
 
     private void anfrage(JSONObject p) throws JSONException {

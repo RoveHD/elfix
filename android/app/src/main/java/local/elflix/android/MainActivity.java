@@ -8008,6 +8008,12 @@ public class MainActivity extends Activity {
             }
 
             @Override
+            public JSONObject ich() {
+                JSONObject ich = profile == null ? null : profile.aktives();
+                return ich == null ? new JSONObject() : ich;
+            }
+
+            @Override
             public JSONArray vorschlaege() {
                 JSONArray aus = new JSONArray();
                 if (empfehlungen == null) return aus;

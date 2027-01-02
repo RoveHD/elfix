@@ -107,7 +107,7 @@ contextBridge.exposeInMainWorld("streamingBrowser", {
   freundeTerminStarten: (id, termin) => ipcRenderer.invoke("freunde:termin-starten", id, termin),
   freundeTerminWarten: () => ipcRenderer.invoke("freunde:termin-warten"),
   onFreundeTermin: (callback) => ipcRenderer.on("freunde:termin", (_event, termin) => callback(termin)),
-  freundeAussuchen: (id) => ipcRenderer.invoke("freunde:aussuchen", id),
+  freundeAussuchen: (id, weiter) => ipcRenderer.invoke("freunde:aussuchen", id, weiter),
   freundeWischen: (id, runde, nr, ja) => ipcRenderer.invoke("freunde:wischen", id, runde, nr, ja),
   freundeTrefferNehmen: (id, runde, nr, was) => ipcRenderer.invoke("freunde:treffer-nehmen", id, runde, nr, was),
   freundeSeite: (id) => ipcRenderer.invoke("freunde:seite", id),

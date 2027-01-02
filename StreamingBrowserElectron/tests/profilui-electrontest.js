@@ -150,6 +150,32 @@ app.whenReady().then(async () => {
     assert.deepEqual(await js("[...q('.profil-duell-werte').querySelectorAll('strong')].map((e) => e.textContent + e.classList.contains('ist-vorn'))"), ["3false", "9true"]);
     await js("antwort = altAntwort; q('[data-ansicht=notizen]').click(); ruhe()");
   });
+  await pruefe("Was schauen wir? Ziehen, Tasten, Zurueck, Match - und der Stapel fuellt sich selbst", async () => {
+    await js(`(() => { window.vorWisch = antwort; const karte = (nr) => ({ titel: 'T' + nr, runde: 'r', nr, url: 'https://s.to/x' + nr, anbieter: 'S.to', bild: '', typ: 'serie', info: '2019 · Drama' });
+      antwort = (name, _f, zwei, nr, ja) => name === 'freundeAussuchen' ? { ok: true, stapel: { offen: Array.from({ length: 12 }, (_, i) => karte(zwei ? i + 10 : i)) } }
+        : name === 'freundeWischen' ? { ok: true, treffer: nr === 2 && ja === true } : { ok: true }; window.ab = rufe.length; })()`);
+    const vorn = "document.querySelector('.profil-wischkarte:not(.fliegt, .ist-dahinter) strong').textContent";
+    const gewischt = "rufe.slice(ab).filter((r) => r[0] === 'freundeWischen').map((r) => r.slice(3))";
+    await js("neu((s) => { s.freunde.freunde.find((f) => f.id === 'f').post = true; }); knopf('Was schauen wir?').click(); ruhe()");
+    assert.deepEqual(await js(`[rufe.at(-1), ${vorn}]`), [["freundeAussuchen", "f", false], "T0"]);
+    const ziehen = (weg) => js(`(() => { const k = document.querySelector('.profil-wischkarte:not(.fliegt, .ist-dahinter)'); k.setPointerCapture = () => {};
+      for (const [art, x] of [['pointerdown', 300], ['pointermove', ${300 + weg}], ['pointerup', ${300 + weg}]]) k.dispatchEvent(new PointerEvent(art, { clientX: x, button: 0, bubbles: true })); return ruhe(); })()`);
+    await ziehen(40);
+    assert.deepEqual(await js(gewischt), [], "ein kleiner Ruck zaehlt nicht");
+    await ziehen(-200);
+    await js("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); ruhe()");
+    await js("document.querySelector('.profil-wischzurueck').click(); ruhe()");
+    assert.deepEqual(await js(`[${gewischt}, ${vorn}]`), [[[0, false], [1, true], [1, null]], "T1"]);
+    await js("document.querySelector('.profil-wischja').click(); ruhe()");
+    await ziehen(200);
+    assert.match(await js("document.querySelector('.profil-match').textContent"), /Es ist ein Match!.*„T2“/);
+    await js("knopf2 = (t) => [...document.querySelectorAll('.profil-kasten button')].find((b) => b.textContent === t); knopf2('Weiterwischen').click(); 0");
+    for (let i = 0; i < 2; i += 1) await js("document.querySelector('.profil-wischnein').click(); ruhe()");
+    assert.deepEqual(await js("rufe.slice(ab).filter((r) => r[0] === 'freundeAussuchen').slice(0, 2).map((r) => r[2])"), [false, true], "ab acht Karten kommen neue");
+    for (let i = 0; i < 9; i += 1) await js("document.querySelector('.profil-wischnein').click(); ruhe()");
+    assert.equal(await js(vorn), "T14");
+    await js("antwort = vorWisch; knopf2('Schließen').click(); ruhe()");
+  });
   await pruefe("Entfernen und Blockieren brauchen zwei Klicks", async () => {
     await js("window.vorher = rufe.length; knopf('Freund entfernen').click(); ruhe()");
     assert.equal(await js("rufe.length - vorher"), 0);

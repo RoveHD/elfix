@@ -615,14 +615,10 @@
       if (!antwort?.ok) { melden(antwort?.text || "Das hat nicht geklappt.", true); return; }
       const andere = seite?.id !== id;
       const neu = andere || seite.verlauf.length !== antwort.verlauf.length;
-      const vorher = new Set(andere ? [] : seite.verlauf.map((n) => n.id));
       seite = { ...antwort, id };
       freundZeichnen();
       ansichtZeigen(ansicht);
       if (neu) { const liste = teile.gespraech.querySelector(".profil-verlauf"); if (liste) liste.scrollTop = liste.scrollHeight; }
-      // Die eben gestartete Runde ist da: gleich loswischen.
-      const gestartet = rundeErwartet === id ? seite.verlauf.find((n) => n.art === "wischen" && n.eigen && !vorher.has(n.id)) : null;
-      if (gestartet) { rundeErwartet = ""; if (dialog.open && !kasten.open) wischen(f, gestartet.id); }
       if (nurFreunde && andere && ansicht === "gespraech" && document.activeElement === zu) teile.gespraech.querySelector("textarea")?.focus();
     }
 
@@ -653,7 +649,7 @@
         }
       }
       if (n.art === "termin") terminKarte(zeile, n, f);
-      if (n.art === "wischen") rundenKarte(zeile, n, f);
+      if (n.art === "wischen") wischKarte(zeile, n, f);
       if (n.art === "reaktion") {
         zeile.append(el("small", "", `${n.titel}${n.folge ? ` · S${n.staffel || 1} F${n.folge}` : ""}`),
           n.verdeckt ? el("p", "profil-verdeckt", "🙈 Zu sehen, sobald du die Folge gesehen hast") : el("p", "", [n.zeichen, n.text].filter(Boolean).join(" ")));
@@ -722,40 +718,26 @@
 
     // --- Was schauen wir? ---------------------------------------------------------------
 
-    let rundeErwartet = "";
-    const gewischt = (r) => r.ich.ja.length + r.ich.nein.length;
-    const FRISCH_MS = 3 * 86400000;
+    const NACHSCHUB_AB = 8;
+    const ZIEHEN_PX = 90;
 
-    /** Eine angefangene Runde geht weiter; sonst beginnt eine neue. */
-    async function aussuchen(f) {
-      const offen = seite?.id === f.id ? seite.verlauf.filter((n) => n.art === "wischen" && gewischt(n) < n.titel.length && Date.now() - n.at < FRISCH_MS).at(-1) : null;
-      if (offen) { wischen(f, offen.id); return; }
-      rundeErwartet = f.id;
-      melden("Suche Vorschläge, die ihr beide noch nicht kennt …");
-      const a = await tun(() => api.freundeAussuchen(f.id));
-      if (!a?.ok) rundeErwartet = "";
-    }
-
-    function rundenKarte(zeile, n, f) {
-      const ich = gewischt(n);
-      zeile.append(el("strong", "", "🍿 Was schauen wir?"),
-        el("small", "", `${n.titel.length} Vorschläge · du: ${ich} · ${rufname(f)}: ${n.erWeit}`));
+    /** Der Wischstapel im Chat: wie weit beide sind und was beide moegen. */
+    function wischKarte(zeile, n, f) {
+      zeile.append(el("strong", "", "🔥 Was schauen wir?"), el("small", "", `Gewischt: du ${n.ich} · ${rufname(f)} ${n.er}`));
       if (n.treffer.length) {
         const liste = el("div", "profil-treffer");
-        for (const nr of n.treffer) {
-          const t = n.titel[nr];
-          const k = knopf("", () => trefferWahl(f, n, nr), "");
-          k.append(titelbild(t.bild, () => anfang(t.titel, "profil-serie-leer")), el("strong", "", t.titel), el("small", "", "Treffer"));
+        for (const t of n.treffer) {
+          const k = knopf("", () => trefferWahl(f, t), "");
+          k.append(titelbild(t.bild, () => anfang(t.titel, "profil-serie-leer")), el("strong", "", t.titel), el("small", "", "Match"));
           liste.append(k);
         }
         zeile.append(liste);
-      } else if (ich >= n.titel.length && n.erWeit >= n.titel.length) zeile.append(el("small", "", "Diesmal kein Treffer. Startet einfach eine neue Runde."));
-      if (ich < n.titel.length) zeile.append(knopf(ich ? "Weiterwischen" : "Loswischen", () => wischen(f, n.id), "primary-action"));
+      }
+      zeile.append(knopf(n.ich ? "Weiterwischen" : "Loswischen", () => wischen(f, true), "primary-action"));
     }
 
-    const nehmen = async (f, runde, nr, was) => { const a = await tun(() => api.freundeTrefferNehmen(f.id, runde.id, nr, was)); if (a?.ok && was !== "merken") dialog.close(); };
-    async function trefferWahl(f, runde, nr) {
-      const t = runde.titel[nr];
+    const nehmen = async (f, t, was) => { const a = await tun(() => api.freundeTrefferNehmen(f.id, t.runde, t.nr, was)); if (a?.ok && was !== "merken") dialog.close(); };
+    async function trefferWahl(f, t) {
       const was = await new Promise((fertig) => {
         const form = el("form", "");
         const wege = el("div", "profil-wege");
@@ -765,91 +747,159 @@
         const ende = kastenOeffnen(form, fertig);
       });
       if (was === "verabreden") await verabreden(f, t);
-      else if (was) await nehmen(f, runde, nr, was);
+      else if (was) await nehmen(f, t, was);
     }
 
-    /** Ein Stapel Karten: nach rechts ja, nach links nein. Dazu Knoepfe und Pfeiltasten. */
-    function wischen(f, rundeId) {
-      const runde = seite?.id === f.id ? seite.verlauf.find((n) => n.id === rundeId) : null;
-      if (!runde) return;
-      const fertig = new Set([...runde.ich.ja, ...runde.ich.nein]);
+    /**
+     * Ein Stapel Karten ohne Ende: nach rechts ja, nach links nein. Dazu Knoepfe und
+     * Pfeiltasten. Wird er duenn, holt er sich die naechsten Karten selbst.
+     * @param weiter nur weiterwischen; sonst erfaehrt der Freund davon
+     */
+    function wischen(f, weiter) {
+      const stapel = [];
+      const bekannt = new Set();
       const zuletzt = [];
+      const kennung = (k) => `${k.runde}|${k.nr}`;
+      const dazu = (karten) => (karten || []).filter((k) => { if (bekannt.has(kennung(k))) return false; bekannt.add(kennung(k)); stapel.push(k); return true; }).length;
+      dazu(seite?.id === f.id ? seite.verlauf.find((n) => n.art === "wischen")?.offen : []);
+
       const form = el("form", "profil-stapel");
-      const titel = el("h3", "", "Was schauen wir?");
-      const stelle = el("p", "profil-hinweis", "", { "aria-live": "polite" });
       const buehne = el("div", "profil-buehne");
-      const leisteUnten = el("div", "profil-wischknoepfe");
-      const fehler = el("p", "profil-hinweis ist-fehler", "", { hidden: true });
-      form.append(titel, stelle, buehne, leisteUnten, fehler);
+      const unten = el("div", "profil-wischknoepfe");
+      const fehler = el("p", "profil-hinweis ist-fehler", "", { hidden: true, "aria-live": "polite" });
+      const stelle = el("p", "profil-hinweis", `${rufname(f)} bekommt dieselben Karten.`, { "aria-live": "polite" });
+      const zurueck = knopf("↶", () => zuruecknehmen(), "profil-wischzurueck", "Letzte Karte zurück");
+      const nein = knopf("✕", () => waehlen(false), "profil-wischnein", "Nein (Pfeil nach links)");
+      const ja = knopf("♥", () => waehlen(true), "profil-wischja", "Ja (Pfeil nach rechts)");
+      unten.append(zurueck, nein, ja);
+      form.append(el("h3", "", "Was schauen wir?"), stelle, buehne, unten, fehler);
       form.addEventListener("submit", (e) => e.preventDefault());
-      let nr = -1;
-      let gesperrt = false;
-      const naechster = () => runde.titel.findIndex((_t, i) => !fertig.has(i));
 
-      async function waehlen(ja) {
-        if (gesperrt || nr < 0) return;
-        gesperrt = true;
-        const jetzt = nr;
-        const karte = buehne.querySelector(".profil-wischkarte");
-        karte?.classList.add(ja ? "geht-rechts" : "geht-links");
-        const [a] = await Promise.all([api.freundeWischen(f.id, runde.id, jetzt, ja).catch(() => null), new Promise((r) => { setTimeout(r, 190); })]);
-        gesperrt = false;
-        if (!kasten.open) return;
-        fehler.hidden = Boolean(a?.ok);
-        if (!a?.ok) { fehler.textContent = a?.text || "Das hat nicht geklappt."; karte?.classList.remove("geht-rechts", "geht-links"); if (karte) karte.style.transform = ""; return; }
-        fertig.add(jetzt);
-        zuletzt.push(jetzt);
-        if (ja && a.treffer.includes(jetzt)) trefferZeigen(jetzt); else zeigenKarte();
+      let sucht = false;
+      // Der letzte Versuch brachte nichts Neues: erst auf Wunsch noch einmal.
+      let trocken = false;
+      let warum = "";
+      const offen = () => form.isConnected && kasten.open;
+
+      async function nachfuellen(nur) {
+        if (sucht) return;
+        sucht = true;
+        const a = await api.freundeAussuchen(f.id, nur).catch(() => null);
+        sucht = false;
+        if (!offen()) return;
+        const neu = dazu(a?.stapel?.offen);
+        trocken = !neu && (nur || !a?.ok);
+        warum = a?.ok ? "" : a?.text || "";
+        auslegen();
       }
 
-      function trefferZeigen(i) {
-        nr = -1;
-        const t = runde.titel[i];
-        titel.textContent = "Treffer!";
-        stelle.textContent = `Du und ${rufname(f)} wollt beide „${t.titel}“ sehen.`;
-        const karte = el("div", "profil-wischkarte ist-treffer");
-        karte.append(titelbild(t.bild, () => anfang(t.titel, "profil-wischkarte-leer")));
-        buehne.replaceChildren(karte);
-        leisteUnten.replaceChildren(knopf("Jetzt zusammen schauen", () => ende({ nr: i, was: "zusammen" }), "primary-action"),
-          knopf("Verabreden", () => ende({ nr: i, was: "verabreden" })), knopf(naechster() < 0 ? "Fertig" : "Weiterwischen", () => zeigenKarte()));
-      }
-
-      function zeigenKarte() {
-        nr = naechster();
-        if (nr < 0) { ende(null); return; }
-        const t = runde.titel[nr];
-        titel.textContent = "Was schauen wir?";
-        stelle.textContent = `${fertig.size + 1} von ${runde.titel.length} · ${rufname(f)} sieht dieselben`;
+      function karteBauen(t) {
         const karte = el("div", "profil-wischkarte");
+        karte.dataset.karte = kennung(t);
         const schild = el("div", "profil-wischkarte-text");
         schild.append(el("strong", "", t.titel), el("small", "", [{ film: "Film", anime: "Anime", serie: "Serie" }[t.typ] || "", t.anbieter].filter(Boolean).join(" · ")));
-        karte.append(titelbild(t.bild, () => anfang(t.titel, "profil-wischkarte-leer")), schild);
-        ziehbar(karte);
-        buehne.replaceChildren(karte);
-        const nein = knopf("✕", () => waehlen(false), "profil-wischnein", "Nein (Pfeil nach links)");
-        const ja = knopf("♥", () => waehlen(true), "profil-wischja", "Ja (Pfeil nach rechts)");
-        const zurueck = knopf("↶", () => { if (gesperrt) return; fertig.delete(zuletzt.pop()); zeigenKarte(); }, "profil-wischzurueck", "Letzten noch einmal");
-        zurueck.disabled = !zuletzt.length;
-        leisteUnten.replaceChildren(nein, zurueck, ja);
+        if (t.info) schild.append(el("small", "", t.info));
+        karte.append(titelbild(t.bild, () => anfang(t.titel, "profil-wischkarte-leer")), schild,
+          el("span", "profil-stempel ist-like", "Like", { "aria-hidden": "true" }), el("span", "profil-stempel ist-nope", "Nope", { "aria-hidden": "true" }));
+        ziehbar(karte, t);
+        return karte;
       }
 
-      function ziehbar(karte) {
-        let ab = null;
-        karte.addEventListener("dragstart", (e) => e.preventDefault());
-        karte.addEventListener("pointerdown", (e) => { if (e.button || gesperrt) return; ab = e.clientX; karte.setPointerCapture(e.pointerId); karte.classList.add("wird-gezogen"); });
-        karte.addEventListener("pointermove", (e) => {
-          if (ab === null) return;
-          const weg = e.clientX - ab;
-          karte.style.transform = `translateX(${weg}px) rotate(${weg / 18}deg)`;
-          karte.dataset.neigung = weg > 60 ? "ja" : weg < -60 ? "nein" : "";
+      /** Vorn die naechste Karte, dahinter schon die uebernaechste: so ist ihr Bild da, wenn sie drankommt. */
+      function auslegen() {
+        const da = new Map([...buehne.querySelectorAll(".profil-wischkarte:not(.fliegt)")].map((k) => [k.dataset.karte, k]));
+        const soll = stapel.slice(0, 2);
+        for (const [id, k] of da) if (!soll.some((t) => kennung(t) === id)) k.remove();
+        buehne.querySelector(".profil-wischleer")?.remove();
+        soll.forEach((t, i) => {
+          const karte = da.get(kennung(t)) || karteBauen(t);
+          karte.classList.toggle("ist-dahinter", i === 1);
+          if (i) karte.setAttribute("aria-hidden", "true"); else karte.removeAttribute("aria-hidden");
+          if (!karte.isConnected) buehne.prepend(karte);
         });
+        buehne.style.setProperty("--nah", "0");
+        if (stapel.length <= NACHSCHUB_AB && !trocken) nachfuellen(true);
+        if (!stapel.length) leerZeigen();
+        nein.disabled = ja.disabled = !stapel.length;
+        zurueck.disabled = !zuletzt.length;
+      }
+
+      function leerZeigen() {
+        const leer = el("div", `profil-wischleer${sucht ? " sucht" : ""}`);
+        leer.append(bild({ ...f, name: rufname(f) }, "ist-gross"), el("p", "", sucht ? "Neue Vorschläge kommen …" : warum || "Gerade gibt es keine neuen Vorschläge."));
+        if (!sucht) leer.append(knopf("Erneut versuchen", () => { trocken = false; auslegen(); }));
+        buehne.append(leer);
+      }
+
+      function waehlen(wahl) {
+        const t = stapel[0];
+        if (!t || form.classList.contains("ist-match")) return;
+        stapel.shift();
+        zuletzt.push(t);
+        fehler.hidden = true;
+        const karte = buehne.querySelector(`[data-karte="${kennung(t)}"]`);
+        if (karte) {
+          karte.classList.remove("wird-gezogen");
+          karte.classList.add("fliegt", wahl ? "geht-rechts" : "geht-links");
+          setTimeout(() => karte.remove(), 320);
+        }
+        auslegen();
+        schicken(t, wahl);
+      }
+
+      async function schicken(t, wahl) {
+        const a = await api.freundeWischen(f.id, t.runde, t.nr, wahl).catch(() => null);
+        if (!offen()) return;
+        if (a?.ok) { if (a.treffer) matchZeigen(t); return; }
+        fehler.textContent = a?.text || "Das hat nicht geklappt.";
+        fehler.hidden = false;
+        if (wahl === null) return;
+        zuletzt.splice(zuletzt.indexOf(t), 1);
+        stapel.unshift(t);
+        auslegen();
+      }
+
+      function zuruecknehmen() {
+        const t = zuletzt.pop();
+        if (!t) return;
+        stapel.unshift(t);
+        auslegen();
+        schicken(t, null);
+      }
+
+      function matchZeigen(t) {
+        form.querySelector(".profil-match")?.remove();
+        const match = el("div", "profil-match", null, { role: "alertdialog", "aria-label": "Es ist ein Match!" });
+        const paar = el("div", "profil-match-paar");
+        paar.append(bild(stand.profile.find((p) => p.aktiv) || stand.profile[0], "ist-gross"), el("span", "", "♥", { "aria-hidden": "true" }), bild({ ...f, name: rufname(f) }, "ist-gross"));
+        const poster = el("div", "profil-match-poster");
+        poster.append(titelbild(t.bild, () => anfang(t.titel, "profil-wischkarte-leer")));
+        const wege = el("div", "profil-wege");
+        const los = knopf("Jetzt zusammen schauen", () => ende({ t, was: "zusammen" }), "profil-match-los");
+        wege.append(los, knopf("Verabreden", () => ende({ t, was: "verabreden" })), knopf("Weiterwischen", () => { match.remove(); form.classList.remove("ist-match"); ja.focus(); }));
+        match.append(el("h3", "", "Es ist ein Match!"), paar, poster, el("p", "", `Du und ${rufname(f)} wollt beide „${t.titel}“ sehen.`), wege);
+        form.classList.add("ist-match");
+        form.append(match);
+        los.focus();
+      }
+
+      function ziehbar(karte, t) {
+        let ab = null;
+        const zeigen = (weg) => {
+          karte.style.transform = weg ? `translate(${weg}px, ${Math.abs(weg) / 12}px) rotate(${weg / 16}deg)` : "";
+          karte.style.setProperty("--ja", String(Math.min(1, Math.max(0, weg / ZIEHEN_PX))));
+          karte.style.setProperty("--nein", String(Math.min(1, Math.max(0, -weg / ZIEHEN_PX))));
+          buehne.style.setProperty("--nah", String(Math.min(1, Math.abs(weg) / ZIEHEN_PX)));
+        };
+        karte.addEventListener("dragstart", (e) => e.preventDefault());
+        karte.addEventListener("pointerdown", (e) => { if (e.button || stapel[0] !== t) return; ab = e.clientX; karte.setPointerCapture(e.pointerId); karte.classList.add("wird-gezogen"); });
+        karte.addEventListener("pointermove", (e) => { if (ab !== null) zeigen(e.clientX - ab); });
         const los = (e) => {
           if (ab === null) return;
           const weg = e.type === "pointerup" ? e.clientX - ab : 0;
           ab = null;
           karte.classList.remove("wird-gezogen");
-          karte.dataset.neigung = "";
-          if (Math.abs(weg) > 90) waehlen(weg > 0); else karte.style.transform = "";
+          if (Math.abs(weg) > ZIEHEN_PX) waehlen(weg > 0); else zeigen(0);
         };
         karte.addEventListener("pointerup", los);
         karte.addEventListener("pointercancel", los);
@@ -862,12 +912,13 @@
       });
       const ende = kastenOeffnen(form, async (wahl) => {
         if (freundId === f.id) freundLaden();
-        if (wahl?.was === "verabreden") await verabreden(f, runde.titel[wahl.nr]);
-        else if (wahl) await nehmen(f, runde, wahl.nr, wahl.was);
+        if (wahl?.was === "verabreden") await verabreden(f, wahl.t);
+        else if (wahl) await nehmen(f, wahl.t, wahl.was);
       });
-      zeigenKarte();
-      form.append(knopf("Später weiter", () => ende(null), "profil-leise"));
-      leisteUnten.querySelector(".profil-wischja")?.focus();
+      form.append(knopf("Schließen", () => ende(null), "profil-leise"));
+      if (!weiter) nachfuellen(false);
+      auslegen();
+      ja.focus();
     }
 
     /**
@@ -980,7 +1031,7 @@
         if (f.spielt && !f.zusammen) knoepfe.append(mitschauKnopf(f));
         knoepfe.append(...einladeKnopf(f, "Zu mir einladen"));
         const zuZweit = el("div", "profil-knoepfe");
-        if (f.post) zuZweit.append(knopf("Was schauen wir?", () => aussuchen(f), "soft-action", "Ihr wischt beide durch dieselben Vorschläge. Mögt ihr dasselbe, ist es ein Treffer"),
+        if (f.post) zuZweit.append(knopf("Was schauen wir?", () => wischen(f, false), "soft-action", "Ihr wischt beide durch dieselben Vorschläge. Mögt ihr dasselbe, ist es ein Match"),
           knopf("Verabreden", () => verabreden(f), "soft-action", "Titel, Tag und Uhrzeit vorschlagen"));
         for (const reihe of [knoepfe, zuZweit]) if (reihe.childElementCount) zeile.append(reihe);
         const wahl = el("div", "profil-status");

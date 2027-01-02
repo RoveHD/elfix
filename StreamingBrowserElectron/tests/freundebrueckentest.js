@@ -228,20 +228,41 @@ function rechner() {
   await h.rufe("freunde-bruecke.spielt", null);
   h.lage = {};
   const vorschlag = (title, n) => ({ title, url: `https://aniworld.to/anime/stream/wahl-${n}`, type: "anime", providerName: "AniWorld", image: "" });
-  const wenige = await h.auftrag("aussuchen", david.id, [vorschlag("Eins", 1), vorschlag("Zwei", 2)]);
-  pruefe("Mit zu wenigen Vorschlaegen beginnt keine Runde", wenige.ok === false && /zu wenige/.test(wenige.text), wenige);
-  const los = await h.auftrag("aussuchen", david.id, [vorschlag("Bleach", 0), ...["Eins", "Zwei", "Drei", "Vier", "Fuenf"].map((t, n) => vorschlag(t, n + 1))]);
-  pruefe("Das Handy startet eine Runde", los.ok, los);
+  const wenige = await h.auftrag("aussuchen", david.id, false, [vorschlag("Eins", 1), vorschlag("Zwei", 2)]);
+  pruefe("Mit zu wenigen Vorschlaegen beginnt kein Stapel", wenige.ok === false && /zu wenige/.test(wenige.text), wenige);
+  const fuenf = ["Eins", "Zwei", "Drei", "Vier", "Fuenf"].map((t, n) => vorschlag(t, n + 1));
+  const los = await h.auftrag("aussuchen", david.id, false, [vorschlag("Bleach", 0), ...fuenf]);
+  pruefe("Das Handy legt einen Stapel hin und bekommt ihn gleich zurueck", los.ok && los.stapel?.offen.length === 5, los);
   const runde = await bis(() => r.app.runden(elias.id)[0]);
   pruefe("David hat dieselben Vorschlaege - ohne den, den beide kennen", runde && runde.titel.length === 5 && !runde.titel.some((t) => t.titel === "Bleach"), runde);
   r.app.wischen(elias.id, runde.id, 0, true);
   r.app.wischen(elias.id, runde.id, 1, false);
   const meine = async () => (await h.rufe("freunde-bruecke.seite", david.id)).verlauf.find((n) => n.art === "wischen");
-  const weit = await bis(async () => { const n = await meine(); return n && n.erWeit === 2 && n; }, 12000);
-  pruefe("Man sieht, wie weit David ist, aber nicht, was er mag", Boolean(weit) && !("er" in weit) && weit.treffer.length === 0, weit);
-  pruefe("Beide Ja: Treffer. Nur einer: keiner", (await h.auftrag("wischen", david.id, runde.id, 1, true)).treffer.length === 0
-    && (await h.auftrag("wischen", david.id, runde.id, 0, true)).treffer.join() === "0");
-  pruefe("David erfaehrt vom Treffer", await bis(() => r.gemeldet.some((t) => t.startsWith("Treffer mit") && t.endsWith("Eins")), 12000), r.gemeldet);
+  const weit = await bis(async () => { const n = await meine(); return n && n.er === 2 && n; }, 12000);
+  pruefe("Man sieht, wie weit David ist, aber nicht, was er mag", Boolean(weit) && weit.treffer.length === 0 && weit.offen.every((t) => !("er" in t) && !("ich" in t)), weit);
+  pruefe("Beide Ja: Match. Nur einer: keins", (await h.auftrag("wischen", david.id, runde.id, 1, true)).treffer === false
+    && (await h.auftrag("wischen", david.id, runde.id, 0, true)).treffer === true);
+  await h.auftrag("wischen", david.id, runde.id, 2, false);
+  await h.auftrag("wischen", david.id, runde.id, 2, null);
+  pruefe("Zurueckgenommen liegt die Karte wieder oben", (await meine()).offen[0].titel === "Drei", await meine());
+  const eingeladen = () => r.gemeldet.filter((t) => t.includes("Was schauen wir?")).length;
+  const mehr = [...fuenf, ...Array.from({ length: 12 }, (_, n) => vorschlag(`Mehr ${n}`, 20 + n))];
+  const nachschub = await h.auftrag("aussuchen", david.id, true, mehr);
+  const offenBei = (stapel) => stapel.offen.map((t) => t.titel).join();
+  pruefe("Wird der Stapel duenn, kommen neue Karten dazu, keine doppelt", nachschub.stapel?.offen.length === 15 && offenBei(nachschub.stapel).startsWith("Drei,Vier,Fuenf,Mehr 0"), nachschub);
+  pruefe("David bekommt sie in derselben Reihenfolge", await bis(() => offenBei(r.app.stapel(elias.id)) === offenBei(nachschub.stapel)), r.app.stapel(elias.id));
+  pruefe("Gemeldet wird ihm nur die erste Einladung", eingeladen() === 1 && r.app.verlauf(elias.id).filter((n) => n.art === "wischen").length === 1, r.gemeldet);
+  const runden = r.app.runden(elias.id).length;
+  await h.auftrag("aussuchen", david.id, true, mehr);
+  pruefe("Liegt genug da, geht nichts hinaus", r.app.runden(elias.id).length === runden);
+  // Der ganze Katalog ist durchgewischt: dann geht es mit Altem weiter.
+  for (let mal = 0; mal < 6; mal += 1) {
+    for (const t of (await meine()).offen) await h.auftrag("wischen", david.id, t.runde, t.nr, false);
+    const wieder = await h.auftrag("aussuchen", david.id, true, [vorschlag("Bleach", 0), ...Array.from({ length: 40 }, (_, n) => vorschlag(`Lauf ${n}`, 50 + n))]);
+    if (!wieder.ok || !wieder.stapel.offen.length) { pruefe("Der Stapel hoert nie auf", mal >= 2, [mal, wieder]); break; }
+    if (mal === 5) pruefe("Der Stapel hoert nie auf", true);
+  }
+  pruefe("David erfaehrt vom Match", await bis(() => r.gemeldet.some((t) => t.startsWith("Match mit") && t.endsWith("Eins")), 12000), r.gemeldet);
   const zwei = await h.auftrag("zusammen", david.id, runde.id, 0);
   const geladen = await bis(() => r.hinweise.find((x) => x.art === "einladung" && x.titel === "Eins"), 12000);
   pruefe("Zusammen schauen laedt David in den Raum ein", zwei.ok && geladen && istFreundeRaum(geladen.raum), [zwei, r.hinweise]);
@@ -280,6 +301,15 @@ function rechner() {
   const ohne = await h.auftrag("terminStarten", david.id, zweiter.termin);
   pruefe("Ohne den Anbieter dazu sagt das Handy warum", ohne.ok === false && /Anbieter/.test(ohne.text), ohne);
   await h.rufe("freunde-bruecke.sichtbar", false);
+
+  // --- Neustart: wie in Java kommt die Relay-Adresse, bevor die Freunde starten ---
+  const neu = { stand: {} };
+  neu.rufe = kernStarten({ hoechstens: 2500, ereignis(art, wert) { if (art === "freunde:stand") neu.stand = wert; } });
+  await neu.rufe("profil-bruecke.starten", { dateien: h.dateien, ordner: [], fernseher: false, name: "Elias" });
+  await neu.rufe("freunde-bruecke.konfigurieren", { serverUrl: RELAY, abgleich: false });
+  await neu.rufe("freunde-bruecke.starten", h.datei);
+  pruefe("Nach einem Neustart sind die Freunde gleich wieder da", await bis(() => neu.stand.gewollt && neu.stand.verbunden && neu.stand.freunde?.[0]?.echt === "David"), neu.stand);
+  await neu.rufe("freunde-bruecke.wach", false);
 
   // --- Weg und wieder da ---
   await h.rufe("freunde-bruecke.wach", false);

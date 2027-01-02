@@ -120,9 +120,13 @@ function inhaltSaeubern(roh) {
   }
   if (roh.art === "terminantwort") return kennung(roh.zu) ? { id, art: "terminantwort", zu: roh.zu, ja: roh.ja === true } : null;
   if (roh.art === "wischen") {
-    const titel = (Array.isArray(roh.titel) ? roh.titel : []).slice(0, plan.WISCHEN_MAX).map(werk);
+    const titel = (Array.isArray(roh.titel) ? roh.titel : []).slice(0, plan.WISCHEN_MAX).map((t) => {
+      const was = werk(t);
+      const info = text(t?.info, 60);
+      return was && info ? { ...was, info } : was;
+    });
     // Die Wahl nennt Nummern: faellt einer heraus, zaehlten beide verschieden.
-    return titel.length && titel.every(Boolean) ? { id, art: "wischen", titel } : null;
+    return titel.length && titel.every(Boolean) ? { id, art: "wischen", titel, ...(roh.weiter === true ? { weiter: true } : {}) } : null;
   }
   if (roh.art === "wischwahl") return kennung(roh.zu) ? { id, art: "wischwahl", zu: roh.zu, ja: nummern(roh.ja), nein: nummern(roh.nein) } : null;
   if (roh.art === "reaktion") {
@@ -141,6 +145,12 @@ function nachricht(art, felder) {
 
 // --- Das Postfach auf diesem Geraet -------------------------------------------
 
+/** Der Verlauf waechst nicht ewig. Wischkarten zaehlen fuer sich, damit sie kein Gespraech verdraengen. */
+function kuerzen(liste) {
+  const runden = new Set(liste.filter((e) => e.art === "wischen").slice(-plan.WISCHEN_RUNDEN).map((e) => e.id));
+  return liste.filter((e) => (e.art === "wischen" ? runden.has(e.id) : e.art !== "wischwahl" || runden.has(e.zu))).slice(-JE_FREUND);
+}
+
 /**
  * Was angekommen ist, je Freund. `nr` ist die Nummer des Relays; an ihr haengt,
  * was beim naechsten Verbinden nachgeholt wird.
@@ -155,7 +165,7 @@ class Postfach {
         const inhalt = inhaltSaeubern(e);
         return inhalt ? [{ ...inhalt, nr: zahl(e.nr, Number.MAX_SAFE_INTEGER), at: zahl(e.at, Number.MAX_SAFE_INTEGER), eigen: e.eigen === true }] : [];
       });
-      if (gut.length) this.verlauf.set(freund, gut.slice(-JE_FREUND));
+      if (gut.length) this.verlauf.set(freund, kuerzen(gut));
     }
     for (const [freund, nr] of Object.entries(roh?.gelesen || {})) this.gelesen.set(freund, zahl(nr, Number.MAX_SAFE_INTEGER));
   }
@@ -177,7 +187,7 @@ class Postfach {
     if (alt >= 0) liste.splice(alt, 1);
     liste.push(neu);
     liste.sort((a, b) => a.nr - b.nr);
-    this.verlauf.set(freund, liste.slice(-JE_FREUND));
+    this.verlauf.set(freund, kuerzen(liste));
     // Wer antwortet, hat gelesen.
     if (neu.eigen) this.lesen(freund, neu.nr);
     return neu;
@@ -191,7 +201,7 @@ class Postfach {
 
   ungelesen(freund) {
     const bis = this.gelesen.get(freund) || 0;
-    return (this.verlauf.get(freund) || []).filter((e) => !e.eigen && e.nr > bis && !plan.STILL.has(e.art)).length;
+    return (this.verlauf.get(freund) || []).filter((e) => !e.eigen && e.nr > bis && !plan.stumm(e)).length;
   }
 
   vergessen(freund) {

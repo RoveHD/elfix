@@ -10,7 +10,7 @@
  *
  *   termin         "Freitag 20 Uhr, Bleach Folge 12?" - mit dem Raum dafuer
  *   terminantwort  Ja oder Nein dazu; auch die Absage eines zugesagten Termins
- *   wischen        eine Runde "Was schauen wir?" mit ihren Vorschlaegen
+ *   wischen        Karten fuer "Was schauen wir?"; alle Runden zusammen sind ein Stapel
  *   wischwahl      was jemand in der Runde bisher gewaehlt hat, als Nummern
  *
  * Hier wird nur gerechnet. Geschickt wird in freunde-app.js, geoeffnet in main.js
@@ -26,10 +26,21 @@ const START_MS = 10 * 60 * 1000;
 const VORBEI_MS = 3 * 60 * 60 * 1000;
 const WEIT_MS = 90 * 24 * 60 * 60 * 1000;
 const WISCHEN_MIN = 4;
-const WISCHEN_MAX = 16;
+const WISCHEN_MAX = 30;
+// So viele Runden bleiben je Freund liegen - sonst waere bald der ganze Verlauf Wischkarten.
+const WISCHEN_RUNDEN = 20;
+// Liegen nur noch so viele Karten da, kommen die naechsten.
+const NACHSCHUB_AB = 8;
+// Ein Titel kommt fruehestens nach so vielen Runden wieder.
+const WIEDER = 3;
+// Der Stapel fuer die Oberflaeche: mehr braucht niemand auf einmal.
+const BLICK_OFFEN = 40;
+const BLICK_TREFFER = 30;
 
 // Was im Chat keine eigene Zeile bekommt: es aendert nur eine Karte, die schon dasteht.
 const STILL = new Set(["terminantwort", "wischwahl"]);
+/** Nichts, was als neue Nachricht zaehlt: auch der Nachschub beim Wischen nicht. */
+const stumm = (n) => STILL.has(n.art) || (n.art === "wischen" && n.weiter === true);
 
 /** Der Raum fuer zwei: "Elias-David-0720cd43f6e3". */
 function neuerRaum(ich, freund) {
@@ -102,8 +113,29 @@ function wischrunden(verlauf) {
   return [...alle.values()];
 }
 
+/**
+ * Alle Runden hintereinander: ein Stapel ohne Ende, bei beiden in derselben Reihenfolge.
+ * Fuellen beide zugleich nach, kaeme ein Titel doppelt - der zweite bleibt weg.
+ * @returns {{ runde, nr, ich, er }[]} `ich` und `er`: true, false oder null fuer noch nicht gewischt
+ */
+function stapel(runden, schluessel) {
+  const namen = runden.map((r) => new Set(r.titel.map((t) => schluessel(t.titel))));
+  const wahl = (wer, nr) => (wer.ja.includes(nr) ? true : wer.nein.includes(nr) ? false : null);
+  return runden.flatMap((r, i) => r.titel.flatMap((t, nr) => {
+    const key = schluessel(t.titel);
+    return namen.slice(Math.max(0, i - WIEDER), i).some((da) => da.has(key)) ? [] : [{ ...t, runde: r.id, nr, ich: wahl(r.ich, nr), er: wahl(r.er, nr) }];
+  }));
+}
+
+/** Was davon zu sehen ist. Wie weit der andere ist, ja; was er mag, erst beim Match. */
+function blick(karten) {
+  const zeigen = ({ ich: _ich, er: _er, ...t }) => t;
+  return { offen: karten.filter((k) => k.ich === null).slice(0, BLICK_OFFEN).map(zeigen),
+    treffer: karten.filter((k) => k.ich === true && k.er === true).reverse().slice(0, BLICK_TREFFER).map(zeigen),
+    ich: karten.filter((k) => k.ich !== null).length, er: karten.filter((k) => k.er !== null).length };
+}
+
 const treffer = (runde) => runde.ich.ja.filter((nr) => runde.er.ja.includes(nr)).sort((a, b) => a - b);
-const gewischt = (wer) => wer.ja.length + wer.nein.length;
 
 /**
  * Die Vorschlaege einer neuen Runde: zuerst, was zu beiden passt, dann Vorgemerktes
@@ -143,5 +175,5 @@ function wannText(wann, jetzt = Date.now()) {
 
 const werText = (t) => `${t.titel}${t.folge ? ` S${t.staffel || 1} F${t.folge}` : ""}`;
 
-module.exports = { BALD_MS, START_MS, VORBEI_MS, WEIT_MS, WISCHEN_MIN, WISCHEN_MAX, STILL, neuerRaum, folgeAdresse, startAdresse, folgeAus,
-  termine, anstehend, wischrunden, treffer, gewischt, mischen, wannText, werText };
+module.exports = { BALD_MS, START_MS, VORBEI_MS, WEIT_MS, WISCHEN_MIN, WISCHEN_MAX, WISCHEN_RUNDEN, NACHSCHUB_AB, WIEDER, STILL, stumm, neuerRaum, folgeAdresse, startAdresse, folgeAus,
+  termine, anstehend, wischrunden, stapel, blick, treffer, mischen, wannText, werText };

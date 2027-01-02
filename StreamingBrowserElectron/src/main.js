@@ -10582,22 +10582,27 @@ setInterval(() => {
   if (jetzt.length) profilGeaendert();
 }, 10000).unref?.();
 
-/** Was sich zu zweit aussuchen laesst: nichts, das einer von beiden kennt. */
-async function wischVorschlaege(freund) {
-  let alle = tasteCache?.personal?.items || [];
-  if (alle.length < freundePlan.WISCHEN_MIN) {
-    alle = await Promise.race([lauf.persoenlich(40, false, "", true), new Promise((fertig) => { setTimeout(() => fertig([]), 20000); })]).catch(() => []) || [];
-  }
+/** Was sich zu zweit aussuchen laesst: nichts, das einer von beiden kennt. @param neu lehnt ab, was im Stapel schon dran war */
+async function wischQuellen(freund, neu) {
+  const alle = tasteCache?.personal?.items || [];
   const ich = eigeneKarte();
   const er = freundeApp.karteVon(freund.id);
   const kennt = new Set([...ich.serien, ...(er?.serien || [])].map((s) => s.key));
   const seiten = loadTasteCache()?.pages || {};
-  const offen = fuerKind(alle.filter((v) => !v.viaSearch && v.url));
+  const erlaubt = (titel) => neu(titel) && !kennt.has(taste.titelSchluessel(titel)) && !istVersteckt(titel);
+  const offen = fuerKind(alle.filter((v) => !v.viaSearch && v.url && erlaubt(v.title)));
   const beide = er ? freundeKarte.fuerBeide(offen, (v) => seiten[v.url]?.genres, ich, er, freundePlan.WISCHEN_MAX) : [];
   const vorgemerkt = fuerKind(favorites.filter((f) => watchlist.istVorgemerkt(f) && !f.watchpartyRoom && !f.lastWatchedAt && !f.watched && !(f.completedEpisodes || []).length && teilbar(f)))
     .map((f) => ({ titel: cleanBaseMediaTitle(f.title, f.url) || f.title, url: f.url, anbieter: f.providerName, bild: f.thumbnail, typ: f.type }));
-  const rest = offen.map((v) => ({ titel: v.title, url: v.url, anbieter: v.providerName, bild: v.image, typ: v.type }));
-  return freundePlan.mischen([beide, vorgemerkt, rest].map((liste) => liste.filter((t) => !kennt.has(taste.titelSchluessel(t.titel)) && !istVersteckt(t.titel))), taste.titelSchluessel);
+  const alsTitel = (v) => ({ titel: v.title, url: v.url, anbieter: v.providerName, bild: v.image, typ: v.type });
+  const info = (t) => [seiten[t.url]?.meta?.jahr, ...(seiten[t.url]?.genres || []).slice(0, 3).map((g) => g.label)].filter(Boolean).join(" · ");
+  const quellen = [beide, vorgemerkt.filter((t) => erlaubt(t.titel)), offen.map(alsTitel)];
+  // Das reicht fuer die ersten Karten. Danach geht es durch den ganzen Katalog.
+  if (new Set(quellen.flat().map((t) => taste.titelSchluessel(t.titel))).size < freundePlan.WISCHEN_MAX) {
+    const seite = async (art, versatz, anzahl) => { const s = await lauf.entdeckungsSeite(art, versatz, anzahl, false); return { ...s, items: fuerKind(s?.items || []) }; };
+    quellen.push(...(await freundeApp.ausKatalog(freund.id, seite, (v) => erlaubt(v.title))).map((liste) => liste.map(alsTitel)));
+  }
+  return quellen.map((liste) => liste.map((t) => ({ ...t, info: info(t) })));
 }
 
 /** Ein Titel, den man jemandem nennen kann: von einem Anbieter und nicht versteckt. */
@@ -11194,21 +11199,23 @@ profilHandler("freunde:termin", async (id, terminId, ja) => {
 });
 profilHandler("freunde:termin-starten", (id, terminId) => terminStarten(String(id), String(terminId)));
 profilHandler("freunde:termin-warten", () => { terminWarten(); });
-profilHandler("freunde:aussuchen", async (id) => {
+/** Karten fuer "Was schauen wir?". @param weiter nur Nachschub, ohne dem Freund Bescheid zu sagen */
+profilHandler("freunde:aussuchen", async (id, weiter) => {
   const freund = freundeApp.freund(String(id));
   if (!freund) throw new Error("Das geht nur bei Freunden.");
-  return gekonntMitText(await freundeApp.wischenStarten(freund.id, await wischVorschlaege(freund)));
+  const antwort = await freundeApp.aussuchen(freund.id, weiter === true, (neu) => wischQuellen(freund, neu));
+  return { ...gekonntMitText(antwort), stapel: stapelBilder(antwort.stapel) };
 });
 profilHandler("freunde:wischen", (id, rundeId, nr, ja) => {
-  const treffer = freundeApp.wischen(String(id), String(rundeId), Number(nr), ja === true);
-  if (!treffer) throw new Error("Diese Runde gibt es nicht mehr.");
-  return { treffer };
+  const antwort = freundeApp.wischen(String(id), String(rundeId), Number(nr), ja === null ? null : ja === true);
+  if (!antwort) throw new Error("Diese Karte gibt es nicht mehr.");
+  return antwort;
 });
-/** Ein Treffer: gleich zusammen schauen, allein ansehen oder vormerken. */
+/** Ein Match: gleich zusammen schauen, allein ansehen oder vormerken. */
 profilHandler("freunde:treffer-nehmen", async (id, rundeId, nr, was) => {
   const freund = freundeApp.freund(String(id));
   const t = freundeApp.runden(String(id)).find((r) => r.id === String(rundeId))?.titel[Number(nr)];
-  if (!freund || !t) throw new Error("Diese Runde gibt es nicht mehr.");
+  if (!freund || !t) throw new Error("Diese Karte gibt es nicht mehr.");
   if (was === "zusammen") {
     if (!freund.online && !freund.erreichbar) throw new Error(`${freundeApp.name(freund)} ist gerade nicht online. Verabredet euch dafür.`);
     const raum = raumFuerFreund(freund);
@@ -11231,6 +11238,8 @@ function bildVonBekannt(adresse) {
     return hosts.some((h) => url.host === h || url.host.endsWith(`.${h.replace(/^www\./, "")}`));
   } catch { return false; }
 }
+const bildPruefen = (n) => (n.bild && !bildVonBekannt(n.bild) ? { ...n, bild: "" } : n);
+const stapelBilder = (s) => ({ ...s, offen: s.offen.map(bildPruefen), treffer: s.treffer.map(bildPruefen) });
 /** Alles zu einem Freund: Verlauf und Vergleich. */
 profilHandler("freunde:seite", (id) => {
   const freund = freundeApp.freund(String(id));
@@ -11258,8 +11267,7 @@ profilHandler("freunde:seite", (id) => {
       gesehen.add(k);
       return [f];
     }).slice(0, 12);
-  const bildPruefen = (n) => (n.bild && !bildVonBekannt(n.bild) ? { ...n, bild: "" } : n);
-  return { verlauf: freundeApp.verlauf(freund.id).map((n) => (Array.isArray(n.titel) ? { ...n, titel: n.titel.map(bildPruefen) } : bildPruefen(n))), vergleich, folgen, zeichen: freundePost.ZEICHEN };
+  return { verlauf: freundeApp.verlauf(freund.id).map((n) => (n.art === "wischen" ? stapelBilder(n) : bildPruefen(n))), vergleich, folgen, zeichen: freundePost.ZEICHEN };
 });
 /** Rangliste, Erfolge und was bei Freunden los ist. */
 profilHandler("freunde:uebersicht", () => {

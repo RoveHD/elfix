@@ -165,7 +165,9 @@ function seiteAnbieten() {
       return;
     }
     res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-    res.end("<!doctype html><title>Probe</title><body style='margin:0;background:#223'><h1 style='color:#fff'>Probe</h1><video src='/video.mp4' controls autoplay muted playsinline style='width:100%'></video>");
+    // Die Stoerungsproben brauchen kein Video - an dem stuerzt der Emulator gern ab ("Failed to find ColorBuffer").
+    const film = ["/einmal", "/dauernd"].includes(req.url.split("?")[0]) ? "" : "<video src='/video.mp4' controls autoplay muted playsinline style='width:100%'></video>";
+    res.end(`<!doctype html><title>Probe</title><body style='margin:0;background:#223'><h1 style='color:#fff'>Probe</h1>${film}`);
   }).listen(SEITE_PORT, "127.0.0.1");
 }
 
@@ -352,15 +354,17 @@ async function zuZweit(r, elias) {
   pruefe("Der erste Vorschlag liegt da", await finde("Wahl Eins"));
   await warte(800);
   bild("wischen");
+  // Langsam nach rechts ziehen und loslassen, bevor es zaehlt: die Karte kommt zurueck.
+  schale("input swipe 500 1100 640 1100 300");
   await tippe("Nein");
-  await finde("Wahl Zwei");
   await warte(600);
   // Nach rechts ziehen heisst Ja.
   schale("input swipe 350 1100 950 1100 250");
-  pruefe("Beide Ja: Treffer", await finde("Treffer!"), sicht().map((e) => e.text).filter(Boolean));
-  bild("treffer");
+  pruefe("Beide Ja: Match", await finde("Es ist ein Match!"), sicht().map((e) => e.text).filter(Boolean));
+  await warte(600);
+  bild("match");
   await tippe("Verabreden");
-  pruefe("Der Dialog schlaegt den Treffer vor", await finde("Mit David verabreden") && sicht().some(passt("Wahl Zwei")), sicht().map((e) => e.text).filter(Boolean));
+  pruefe("Der Dialog schlaegt den Titel vom Match vor", await finde("Mit David verabreden") && sicht().some(passt("Wahl Zwei")), sicht().map((e) => e.text).filter(Boolean));
   bild("verabreden");
   await tippe(/^vorschlagen$/i);
   const seins = await bis(() => r.app.termine(elias.id).find((t) => !t.eigen));
