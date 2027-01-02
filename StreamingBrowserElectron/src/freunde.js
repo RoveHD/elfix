@@ -227,7 +227,8 @@ class Freunde {
   sicht(id, an) { return this.auftrag("frsicht", { id, an: an === true }); }
   mitschauen(id) { return this.auftrag("frmit", { id }); }
   mitschauenAntwort(id, antwort) { return this.auftrag("frmitantwort", { id, ...antwort }); }
-  post(id, blob) { return this.auftrag("frpost", { id, blob }); }
+  /** @param marke ersetzt beim Relay die vorige Nachricht mit derselben Marke */
+  post(id, blob, marke = "") { return this.auftrag("frpost", { id, blob, ...(marke ? { marke } : {}) }); }
   karte(id, blob) { return this.auftrag("frkarte", { id, blob }); }
 
   /** Was gerade laeuft - oder null. Ob das geteilt werden darf, entscheidet der Aufrufer. */

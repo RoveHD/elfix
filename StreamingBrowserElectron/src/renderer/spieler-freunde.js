@@ -20,7 +20,9 @@
   const wege = { freundeSchalten: "schalten", freundeTeilen: "teilen", freundeVergleichen: "vergleichen", freundeAuftrag: "auftrag", freundeNotiz: "notiz",
     freundeVerstecken: "verstecken", freundeLoeschen: "loeschen", freundeEinladen: "einladen", freundeEinladung: "einladung", freundeMitschauen: "mitschauen",
     freundeMitantwort: "mitantwort", freundeSchreiben: "schreiben", freundeEmpfehlen: "empfehlen", freundeReagieren: "reagieren",
-    freundeEmpfehlungNehmen: "empfehlung-nehmen", freundeSeite: "seite", freundeUebersicht: "uebersicht", freundeLink: "link" };
+    freundeEmpfehlungNehmen: "empfehlung-nehmen", freundeSeite: "seite", freundeUebersicht: "uebersicht", freundeLink: "link",
+    freundeTitelwahl: "titelwahl", freundeVerabreden: "verabreden", freundeTermin: "termin", freundeTerminStarten: "termin-starten",
+    freundeAussuchen: "aussuchen", freundeWischen: "wischen", freundeTrefferNehmen: "treffer-nehmen" };
   const api = Object.fromEntries(Object.entries(wege).map(([name, kanal]) => [name, (...werte) => bruecke.freundeRuf(`freunde:${kanal}`, ...werte)]));
   api.profilStand = () => bruecke.freundeStand();
   api.erfolgeWaehlen = (wahl) => bruecke.freundeRuf("erfolge:waehlen", wahl);

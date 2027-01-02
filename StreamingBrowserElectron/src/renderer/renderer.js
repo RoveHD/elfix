@@ -3296,7 +3296,12 @@ const profilFenster = window.ProfilUi?.erstellen(document.querySelector("#profil
   aufStand: profilStandZeigen
 });
 
-api.onProfilZu?.(() => { const d = document.querySelector("#profilFenster"); if (d?.open) d.close(); });
+api.onProfilZu?.(() => profilFenster?.zu());
+// Ein verabredeter Termin beginnt: 20 Sekunden zum Absagen, dann geht er auf.
+api.onFreundeTermin?.(async (termin) => {
+  if (termin && currentRoute?.startsWith("provider:")) await showHome();
+  profilFenster?.terminZeigen(termin);
+});
 
 /** Die Punkte im Kartenmenue: empfehlen, weitergeben, verstecken. */
 function profilEintraege(titel, item, favorit = null) {

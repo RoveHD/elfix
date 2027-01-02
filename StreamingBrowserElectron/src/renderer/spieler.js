@@ -2397,7 +2397,7 @@ function sprachHinweisZeigen(text, symbol = "🎙") {
 // "Mia möchte mitschauen" - die Frage steht oben im Bild, bis sie beantwortet
 // ist oder verfällt. Der Name kommt von jemand anderem: nur textContent.
 const mitschauFelder = new Map();
-bruecke.aufAnfrage?.(({ id, text, weg } = {}) => {
+bruecke.aufAnfrage?.(({ id, text, weg, ja: zusage = "Annehmen", nein: absage = "Ablehnen" } = {}) => {
   const alt = mitschauFelder.get(id);
   if (alt) { clearTimeout(alt.uhr); alt.feld.remove(); mitschauFelder.delete(id); }
   if (weg || !id || !text) return;
@@ -2409,7 +2409,7 @@ bruecke.aufAnfrage?.(({ id, text, weg } = {}) => {
   const satz = document.createElement("span");
   satz.textContent = String(text).slice(0, 200);
   feld.append(satz);
-  for (const [name, ja, farbe] of [["Annehmen", true, "#3b82f6"], ["Ablehnen", false, "rgba(255,255,255,.16)"]]) {
+  for (const [name, ja, farbe] of [[zusage, true, "#3b82f6"], [absage, false, "rgba(255,255,255,.16)"]]) {
     const knopf = document.createElement("button");
     knopf.type = "button";
     knopf.textContent = name;

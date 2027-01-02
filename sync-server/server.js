@@ -4388,8 +4388,13 @@ function nachzueglerHolen() {
 
 setInterval(nachzueglerHolen, NACHZIEHEN_TAKT_MS).unref?.();
 
+let pulsNummer = 0;
 setInterval(() => {
+  pulsNummer += 1;
   for (const socket of wss.clients) {
+    // Ein Handy, das nur auf Nachrichten wartet, wird nicht alle 30 Sekunden
+    // geweckt: jeder Puls schaltet dort das Funkteil ein.
+    if (socket.freundeStill && pulsNummer % 10) continue;
     if (!socket.isAlive) {
       socket.terminate();
       continue;

@@ -12,16 +12,23 @@
  *   karte()                     die eigene Vergleichskarte
  *   karteRuht()                 ein anderes Geraet fuehrt sie, oder die Zahlen fehlen noch (darf fehlen)
  *   melden(text, freund)        ein Hinweis fuer den Menschen
+ *   name()                      wie dieses Profil heisst - fuer den Namen des Raums
  *   geaendert()                 die Oberflaeche braucht einen neuen Stand
  */
 
 const post = require("./freunde-post");
 const karten = require("./freunde-karte");
+const plan = require("./freunde-plan");
 
 // Nach dem Verbinden erscheint jeder als "gerade gekommen" - das ist keine Meldung.
 const RUHE_MS = 15000;
 const KARTE_FRUEHESTENS_MS = 60 * 1000;
 const SPEICHERN_MS = 500;
+// Wer wischt, schickt nicht jeden Wisch einzeln.
+const WAHL_MS = 2500;
+const WAHL_NOCHMAL_MS = 20000;
+// Die Post nimmt 12 KB je Nachricht, verschluesselt und verpackt.
+const WISCHEN_ZEICHEN = 8800;
 
 const lautstaerke = (wert) => { const n = Math.round(Number(wert ?? 50)); return Number.isFinite(n) ? Math.min(100, Math.max(0, n)) : 50; };
 
@@ -43,6 +50,13 @@ class FreundeApp {
     // Was sich aus keiner Sitzung ablesen laesst - fuer die Erfolge.
     this.zaehler = Object.fromEntries(["mitgeschaut", "empfohlen", "nachrichten", "reaktionen", "hey"].map((name) => [name, Math.max(0, Math.floor(Number(roh.zaehler?.[name])) || 0)]));
     this.erfolgWahl = { zeigen: roh.erfolgWahl?.zeigen !== false, ton: roh.erfolgWahl?.ton !== false, laut: lautstaerke(roh.erfolgWahl?.laut) };
+    // Woran schon erinnert wurde: Termin -> "bald" oder "jetzt".
+    this.erinnert = new Map(Object.entries(roh.erinnert || {}));
+    // Gewischt, aber noch nicht beim Freund: "freund|runde" -> { ja, nein }.
+    this.wahlen = new Map(Object.entries(roh.wahlen || {}).filter(([, w]) => Array.isArray(w?.ja) && Array.isArray(w?.nein)));
+    this.wahlUhr = 0;
+    // Bis hierhin hat auf dem Handy schon die Benachrichtigung Bescheid gesagt.
+    this.gemeldetBis = 0;
     this.online = null;
     this.verbundenSeit = 0;
     this.speicherUhr = 0;
@@ -65,7 +79,8 @@ class FreundeApp {
     const tun = () => {
       this.speicherUhr = 0;
       this.schreiben({ version: 1, postfach: this.postfach.alsObjekt(), karten: Object.fromEntries(this.karten),
-        geschickt: Object.fromEntries(this.geschickt), erfolge: this.erfolge, zaehler: this.zaehler, erfolgWahl: this.erfolgWahl });
+        geschickt: Object.fromEntries(this.geschickt), erfolge: this.erfolge, zaehler: this.zaehler, erfolgWahl: this.erfolgWahl,
+        erinnert: Object.fromEntries(this.erinnert), wahlen: Object.fromEntries(this.wahlen) });
     };
     if (sofort) { tun(); return; }
     this.speicherUhr = setTimeout(tun, SPEICHERN_MS);
@@ -75,6 +90,7 @@ class FreundeApp {
   /** Beim Beenden: was noch wartet, gleich schreiben. */
   beenden() {
     clearTimeout(this.kartenUhr);
+    clearTimeout(this.wahlUhr);
     if (this.speicherUhr) this.sichern(true);
   }
 
@@ -106,7 +122,9 @@ class FreundeApp {
       this.geschickt.delete(id);
       weg = true;
     }
+    for (const schluessel of this.wahlen.keys()) if (!freunde.has(schluessel.split("|")[0])) this.wahlen.delete(schluessel);
     if (weg) this.sichern();
+    if (this.wahlen.size) this.wahlSpaeter();
     this.karteSpaeter();
   }
 
@@ -119,15 +137,21 @@ class FreundeApp {
       if (eintrag.nr <= this.postfach.seit) continue;
       const freund = this.freund(eintrag.id);
       const inhalt = eigenes && freund?.pub ? post.oeffnen(eigenes, freund.pub, eintrag.blob, eintrag.eigen === true) : null;
+      const vorher = inhalt?.art === "wischwahl" ? this.treffer(eintrag.id, inhalt.zu) : [];
       const angekommen = this.postfach.annehmen(eintrag.id, eintrag, inhalt);
-      if (angekommen && !angekommen.eigen) neu.push([freund, angekommen]);
+      if (!angekommen || angekommen.eigen || angekommen.nr <= this.gemeldetBis) continue;
+      if (angekommen.art === "wischwahl") angekommen.treffer = this.treffer(eintrag.id, angekommen.zu).filter((titel) => !vorher.includes(titel));
+      const text = this.postText(freund, angekommen);
+      if (text) neu.push([freund, text]);
     }
     this.sichern();
     this.umgebung.geaendert();
     if (this.client.stand?.ich?.status === "stoeren") return;
     if (neu.length > 2) this.umgebung.melden(`${neu.length} neue Nachrichten von Freunden.`, neu.at(-1)[0]);
-    else for (const [freund, n] of neu) this.umgebung.melden(this.postText(freund, n), freund);
+    else for (const [freund, text] of neu) this.umgebung.melden(text, freund);
   }
+
+  /** Was dazu zu sagen ist - leer, wenn es niemanden unterbrechen soll. */
 
   postText(freund, n) {
     const name = this.name(freund);
@@ -137,11 +161,18 @@ class FreundeApp {
       return this.umgebung.gesehen(n.key, n.staffel, n.folge) ? `${name} zu ${wo}: ${[n.zeichen, n.text].filter(Boolean).join(" ")}`
         : `${name} hat auf ${wo} reagiert. Zu sehen, sobald du die Folge kennst.`;
     }
+    if (n.art === "termin") return `${name} will mit dir schauen: ${plan.werText(n)}, ${plan.wannText(n.wann, this.jetzt())}.`;
+    if (n.art === "terminantwort") {
+      const t = this.termin(freund?.id, n.zu);
+      return t ? `${name} ${n.ja ? "ist dabei" : "sagt ab"}: ${plan.werText(t)}, ${plan.wannText(t.wann, this.jetzt())}.` : "";
+    }
+    if (n.art === "wischen") return `${name} fragt: Was schauen wir? ${n.titel.length} Vorschläge zum Durchwischen.`;
+    if (n.art === "wischwahl") return n.treffer?.length ? `Treffer mit ${name}: ${n.treffer.slice(0, 3).join(", ")}` : "";
     return `${name}: ${n.text}`;
   }
 
   /** @returns {Promise<{ok, text}>} */
-  async schicken(id, art, felder) {
+  async schicken(id, art, felder, marke = "") {
     const freund = this.freund(id);
     if (!freund) return { ok: false, text: "Das geht nur bei Freunden." };
     const eigenes = this.paar();
@@ -150,7 +181,7 @@ class FreundeApp {
     if (!inhalt) return { ok: false, text: "Da steht noch nichts drin." };
     // Eingetragen wird sie, wenn das Relay sie zurueckspiegelt - auf allen
     // eigenen Geraeten gleich.
-    const antwort = await this.client.post(id, post.verschliessen(eigenes, freund.pub, inhalt));
+    const antwort = await this.client.post(id, post.verschliessen(eigenes, freund.pub, inhalt), marke);
     if (antwort?.ok) this.zaehlen({ text: "nachrichten", empfehlung: "empfohlen", reaktion: "reaktionen" }[art]);
     return antwort;
   }
@@ -169,7 +200,125 @@ class FreundeApp {
     return this.erfolgWahl;
   }
 
-  verlauf(id) { return post.fuerAnzeige(this.postfach.verlauf.get(id) || [], this.umgebung.gesehen); }
+  /** Der Verlauf, wie er zu sehen ist: Termine und Runden mit ihrem Stand, ohne die Antworten dahinter. */
+  verlauf(id) {
+    const roh = this.postfach.verlauf.get(id) || [];
+    const nachId = new Map([...this.termine(id), ...this.runden(id).map(fuerBlick)].map((e) => [e.id, e]));
+    return post.fuerAnzeige(roh.filter((e) => !plan.STILL.has(e.art)), this.umgebung.gesehen).map((e) => nachId.get(e.id) || e);
+  }
+
+  // --- Verabreden -------------------------------------------------------------------
+
+  /** Die Termine mit einem Freund. */
+  termine(id) {
+    const jetzt = this.jetzt();
+    return plan.termine(this.postfach.verlauf.get(id), jetzt).map((t) => ({ ...t, was: plan.werText(t), wannText: plan.wannText(t.wann, jetzt) }));
+  }
+
+  termin(id, terminId) { return this.termine(id).find((t) => t.id === terminId) || null; }
+
+  /** Was mit allen Freunden noch ansteht, das Naechste zuerst. */
+  anstehendes() {
+    return [...this.postfach.verlauf.keys()].flatMap((id) => {
+      const freund = this.freund(id);
+      return freund ? this.termine(id).filter((t) => ["offen", "steht", "jetzt"].includes(t.stand)).map((t) => ({ ...t, freundId: id, name: this.name(freund) })) : [];
+    }).sort((a, b) => a.wann - b.wann);
+  }
+
+  async verabreden(id, was) {
+    const freund = this.freund(id);
+    if (!freund) return { ok: false, text: "Das geht nur bei Freunden." };
+    const wann = Math.round(Number(was?.wann));
+    if (!(wann > this.jetzt())) return { ok: false, text: "Der Zeitpunkt ist schon vorbei." };
+    if (wann > this.jetzt() + plan.WEIT_MS) return { ok: false, text: "So weit im Voraus geht es nicht. Höchstens drei Monate." };
+    const felder = { ...was, wann, url: plan.folgeAdresse(was.url, was.staffel, was.folge), raum: plan.neuerRaum(this.umgebung.name?.(), freund.name) };
+    const antwort = await this.schicken(id, "termin", felder);
+    return antwort.ok ? { ok: true, text: `Vorgeschlagen: ${plan.werText(felder)}, ${plan.wannText(wann, this.jetzt())}.` } : antwort;
+  }
+
+  async terminAntworten(id, terminId, ja) {
+    const t = this.termin(id, terminId);
+    if (!t || t.stand === "abgesagt" || t.stand === "vorbei") return { ok: false, text: "Dieser Termin gilt nicht mehr." };
+    const antwort = await this.schicken(id, "terminantwort", { zu: terminId, ja: ja === true });
+    return antwort.ok ? { ok: true, text: ja === true ? `Abgemacht: ${t.was}, ${t.wannText}. ELFIX erinnert dich.` : "Abgesagt." } : antwort;
+  }
+
+  /** Woran jetzt zu erinnern ist. Jedes kommt hier genau einmal heraus. */
+  erinnerungen() {
+    const jetzt = this.jetzt();
+    const alle = this.anstehendes();
+    let anders = false;
+    const aus = alle.flatMap((t) => {
+      const art = plan.anstehend(t, this.erinnert.get(t.id), jetzt);
+      if (!art) return [];
+      this.erinnert.set(t.id, art);
+      anders = true;
+      return [{ ...t, erinnerung: art }];
+    });
+    const da = new Set(alle.map((t) => t.id));
+    // Der Verlauf ist vor dem ersten Verbinden leer - dann gilt noch nichts als vorbei.
+    if (this.client.stand) for (const id of this.erinnert.keys()) if (!da.has(id)) { this.erinnert.delete(id); anders = true; }
+    if (anders) this.sichern();
+    return aus;
+  }
+
+  // --- Was schauen wir? -----------------------------------------------------------------
+
+  /** Die Runden mit einem Freund, samt dem, was hier gewischt und noch nicht verschickt ist. */
+  runden(id) {
+    return plan.wischrunden(this.postfach.verlauf.get(id)).map((r) => {
+      const wahl = this.wahlen.get(`${id}|${r.id}`);
+      return wahl ? { ...r, ich: wahl } : r;
+    });
+  }
+
+  treffer(id, rundeId) {
+    const runde = this.runden(id).find((r) => r.id === rundeId);
+    return runde ? plan.treffer(runde).map((nr) => runde.titel[nr].titel) : [];
+  }
+
+  /** @param titel { titel, url, anbieter, bild, typ } - das Beste zuerst */
+  async wischenStarten(id, titel) {
+    const freund = this.freund(id);
+    if (!freund) return { ok: false, text: "Das geht nur bei Freunden." };
+    const liste = (titel || []).slice(0, plan.WISCHEN_MAX).map(({ titel: t, url, anbieter, bild, typ }) => ({ titel: t, url, anbieter, bild, typ }));
+    while (liste.length > plan.WISCHEN_MIN && Buffer.byteLength(JSON.stringify(liste)) > WISCHEN_ZEICHEN) liste.pop();
+    if (liste.length < plan.WISCHEN_MIN) return { ok: false, text: "Gerade gibt es zu wenige Vorschläge, die ihr beide noch nicht kennt." };
+    const antwort = await this.schicken(id, "wischen", { titel: liste });
+    return antwort.ok ? { ok: true, text: `${this.name(freund)} bekommt dieselben ${liste.length} Vorschläge.` } : antwort;
+  }
+
+  /** Ein Wisch. @returns die Nummern aller Treffer, samt einem neuen */
+  wischen(id, rundeId, nr, ja) {
+    const runde = this.runden(id).find((r) => r.id === rundeId);
+    if (!runde || !Number.isInteger(nr) || !runde.titel[nr]) return null;
+    const ohne = (liste) => liste.filter((n) => n !== nr);
+    const wahl = { ja: ohne(runde.ich.ja), nein: ohne(runde.ich.nein) };
+    wahl[ja === true ? "ja" : "nein"].push(nr);
+    this.wahlen.set(`${id}|${rundeId}`, wahl);
+    this.sichern();
+    this.wahlSpaeter();
+    return plan.treffer({ ...runde, ich: wahl });
+  }
+
+  wahlSpaeter(verzug = WAHL_MS) {
+    if (this.wahlUhr) return;
+    this.wahlUhr = setTimeout(() => { this.wahlUhr = 0; this.wahlenSchicken().catch(() => {}); }, verzug);
+    this.wahlUhr.unref?.();
+  }
+
+  async wahlenSchicken() {
+    if (!this.client.status().verbunden) return; // standNeu() versucht es wieder
+    for (const [schluessel, wahl] of [...this.wahlen]) {
+      const [id, zu] = schluessel.split("|");
+      // Die Marke laesst das Relay den vorigen Stand ersetzen, statt ihn aufzuheben.
+      const antwort = await this.schicken(id, "wischwahl", { zu, ...wahl }, zu);
+      // Inzwischen weitergewischt: dann geht gleich der neue Stand hinaus.
+      if (!antwort.ok || this.wahlen.get(schluessel) !== wahl) this.wahlSpaeter(antwort.ok ? WAHL_MS : WAHL_NOCHMAL_MS);
+      else this.wahlen.delete(schluessel);
+      this.sichern();
+    }
+  }
 
   lesen(id) {
     if (!this.postfach.lesen(id)) return;
@@ -249,6 +398,9 @@ class FreundeApp {
     }).sort((a, b) => b.at - a.at).slice(0, 30);
   }
 }
+
+/** Wie weit der andere ist, darf man sehen. Was er mag, erst beim Treffer. */
+const fuerBlick = ({ er, ...runde }) => ({ ...runde, erWeit: plan.gewischt(er), treffer: plan.treffer({ ...runde, er }) });
 
 const gleichgemacht = (text) => String(text || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 

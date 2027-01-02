@@ -16,6 +16,8 @@
 
 const crypto = require("crypto");
 const schluesselModul = require("./geraete-schluessel");
+const { istFreundeRaum } = require("../shared/raumname");
+const plan = require("./freunde-plan");
 
 const PRIVAT_KOPF = Buffer.from("302e020100300506032b656e04220420", "hex");
 const OEFFENTLICH_KOPF = Buffer.from("302a300506032b656e032100", "hex");
@@ -87,20 +89,42 @@ function adresse(wert) {
   }
 }
 
+const nummern = (liste) => [...new Set((Array.isArray(liste) ? liste : []).filter((n) => Number.isInteger(n) && n >= 0 && n < plan.WISCHEN_MAX))];
+const kennung = (wert) => (/^[0-9a-f]{16}$/.test(String(wert || "")) ? wert : "");
+
+/** Ein Titel samt Adresse - oder null, wenn eines davon fehlt. */
+function werk(roh) {
+  const titel = text(roh?.titel, 160);
+  const url = adresse(roh?.url);
+  return titel && url ? { titel, url, anbieter: text(roh.anbieter, 60), bild: adresse(roh.bild), typ: text(roh.typ, 20) } : null;
+}
+
 /** Eine Nachricht in Form bringen - vor dem Schicken und nach dem Oeffnen. Null, wenn nichts Brauchbares drinsteht. */
 function inhaltSaeubern(roh) {
-  const id = /^[0-9a-f]{16}$/.test(String(roh?.id || "")) ? roh.id : "";
+  const id = kennung(roh?.id);
   if (!id) return null;
   if (roh.art === "text") {
     const inhalt = text(roh.text, TEXT_MAX);
     return inhalt ? { id, art: "text", text: inhalt } : null;
   }
   if (roh.art === "empfehlung") {
-    const titel = text(roh.titel, 160);
-    const url = adresse(roh.url);
-    return titel && url ? { id, art: "empfehlung", titel, url, anbieter: text(roh.anbieter, 60), bild: adresse(roh.bild), typ: text(roh.typ, 20),
+    const was = werk(roh);
+    return was ? { id, art: "empfehlung", ...was, text: text(roh.text, KOMMENTAR_MAX) } : null;
+  }
+  if (roh.art === "termin") {
+    const was = werk(roh);
+    const wann = zahl(roh.wann, Number.MAX_SAFE_INTEGER);
+    // Der Raum kommt vom anderen: nur die Form, die ELFIX selbst fuer zwei Freunde anlegt.
+    return was && wann && istFreundeRaum(roh.raum) ? { id, art: "termin", ...was, staffel: zahl(roh.staffel, 999), folge: zahl(roh.folge, 9999), wann, raum: roh.raum,
       text: text(roh.text, KOMMENTAR_MAX) } : null;
   }
+  if (roh.art === "terminantwort") return kennung(roh.zu) ? { id, art: "terminantwort", zu: roh.zu, ja: roh.ja === true } : null;
+  if (roh.art === "wischen") {
+    const titel = (Array.isArray(roh.titel) ? roh.titel : []).slice(0, plan.WISCHEN_MAX).map(werk);
+    // Die Wahl nennt Nummern: faellt einer heraus, zaehlten beide verschieden.
+    return titel.length && titel.every(Boolean) ? { id, art: "wischen", titel } : null;
+  }
+  if (roh.art === "wischwahl") return kennung(roh.zu) ? { id, art: "wischwahl", zu: roh.zu, ja: nummern(roh.ja), nein: nummern(roh.nein) } : null;
   if (roh.art === "reaktion") {
     const key = text(roh.key, 200);
     const titel = text(roh.titel, 160);
@@ -148,6 +172,9 @@ class Postfach {
     const liste = this.verlauf.get(freund) || [];
     if (liste.some((e) => e.id === sauber.id && e.eigen === eintrag.eigen)) return null;
     const neu = { ...sauber, nr: eintrag.nr, at: eintrag.at, eigen: eintrag.eigen === true };
+    // Jede Wahl nennt alles bisher Gewischte: die vorige ist damit ueberholt.
+    const alt = neu.art === "wischwahl" ? liste.findIndex((e) => e.art === "wischwahl" && e.zu === neu.zu && e.eigen === neu.eigen) : -1;
+    if (alt >= 0) liste.splice(alt, 1);
     liste.push(neu);
     liste.sort((a, b) => a.nr - b.nr);
     this.verlauf.set(freund, liste.slice(-JE_FREUND));
@@ -164,7 +191,7 @@ class Postfach {
 
   ungelesen(freund) {
     const bis = this.gelesen.get(freund) || 0;
-    return (this.verlauf.get(freund) || []).filter((e) => !e.eigen && e.nr > bis).length;
+    return (this.verlauf.get(freund) || []).filter((e) => !e.eigen && e.nr > bis && !plan.STILL.has(e.art)).length;
   }
 
   vergessen(freund) {

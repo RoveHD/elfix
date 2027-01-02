@@ -156,6 +156,7 @@ const { FreundeApp, schautMit } = require("./freunde-app");
 const freundePost = require("./freunde-post");
 const profilSprache = require("./profil-sprache");
 const freundeKarte = require("./freunde-karte");
+const freundePlan = require("./freunde-plan");
 const erfolge = require("./erfolge");
 const {
   absoluteHttpUrl,
@@ -10206,6 +10207,7 @@ const freundeApp = new FreundeApp({
   schreiben: (daten) => { ensureDataDir(); nutzerdatenSchreiben(SOZIAL_FILE, JSON.stringify(daten)); },
   umgebung: {
     schluessel: () => profilAblage.freundeSchluessel(),
+    name: () => profilAblage.aktives()?.name || "",
     notizen: () => profilAblage.aktives()?.notizen || {},
     gesehen: folgeGesehen,
     gezaehlt: () => erfolgeSpaeter(),
@@ -10357,9 +10359,7 @@ async function wartenBis(pruefen, frist, text) {
 /** Der Raum fuer heute mit diesem Freund. Steht schon einer, ist es derselbe. */
 function raumFuerFreund(freund) {
   const offen = tempRaeume.mit(freund.id);
-  if (offen) return offen;
-  const teil = (name) => (String(name).normalize("NFC").match(/[\p{L}\p{N}]+/u)?.[0] || "").slice(0, 12);
-  return [teil(profilAblage.aktives().name) || "ELFIX", teil(freund.name), require("crypto").randomBytes(6).toString("hex")].filter(Boolean).join("-");
+  return offen || freundePlan.neuerRaum(profilAblage.aktives().name, freund.name);
 }
 
 /** Gerade darin schauen - im eigenen Player oder auf der Seite des Anbieters. */
@@ -10506,6 +10506,102 @@ async function titelImRaumOeffnen(key, raum) {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("profil:zu");
   await openWatchpartyItem(key, raum);
   rundeAnschieben(raum).catch(() => {});
+}
+
+// --- Verabreden und gemeinsam aussuchen -------------------------------------------
+
+const TERMIN_VORLAUF_MS = 20 * 1000;
+/** Der Termin, der gleich von selbst losgeht. */
+let terminLauf = null;
+
+const schautGerade = () => Boolean(spielerLauf) || Boolean(isLiveView(activeView) && activeView.webContents.isCurrentlyAudible());
+
+/**
+ * Einen Titel fuer beide in diesen Raum stellen.
+ * @param zuerst false: der andere stellt ihn ein, hier wird kurz darauf gewartet -
+ *   sonst staende er bei gleichzeitigem Beginn zweimal da
+ * @returns {Promise<string>} der Schluessel des Titels
+ */
+async function gemeinsamTeilen(freund, was, raum, zuerst) {
+  const provider = providerForWatchpartyUrl(was.url, was.anbieter);
+  if (!provider || istFreierAnbieter(provider)) throw new Error("Den Anbieter dazu hast du nicht eingerichtet.");
+  await raumBetreten(raum, { temporaer: true, freundId: freund.id });
+  const url = freundePlan.startAdresse(was.url);
+  const stelle = freundePlan.folgeAus(url);
+  const satz = { title: was.titel, url, providerName: provider.name, thumbnail: bildVonBekannt(was.bild) ? was.bild : "",
+    type: normalizeMediaType(was.typ || inferMediaType(url)), season: stelle.staffel || was.staffel || 0, episode: stelle.folge || was.folge || 0 };
+  const key = watchpartyKey(satz);
+  const da = () => watchpartyEintrag(key, raum);
+  if (!zuerst) await wartenBis(da, 6000, "").catch(() => {});
+  if (da()) return key;
+  const geteilt = await shareWatchpartyFavorite(satz, raum);
+  if (!geteilt.shared) throw new Error(geteilt.reason || "Der Titel ließ sich nicht teilen.");
+  return geteilt.key;
+}
+
+function terminWarten(terminId = "") {
+  if (!terminLauf || (terminId && terminLauf.terminId !== terminId)) return;
+  clearTimeout(terminLauf.uhr);
+  terminLauf = null;
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("freunde:termin", null);
+}
+
+async function terminStarten(id, terminId) {
+  const freund = freundeApp.freund(id);
+  const t = freundeApp.termin(id, terminId);
+  terminWarten(terminId);
+  mitschauFrageWeg(`termin:${id}:${terminId}`);
+  if (!freund || !t || !["steht", "jetzt"].includes(t.stand)) throw new Error("Dieser Termin gilt nicht mehr.");
+  if (spielerRunde()?.raum === t.raum) return { text: "Ihr seid schon mittendrin." };
+  await titelImRaumOeffnen(await gemeinsamTeilen(freund, t, t.raum, t.eigen), t.raum);
+  freundeApp.zaehlen("mitgeschaut");
+  return { text: `${t.was} geht auf.` };
+}
+
+/** Kurz vorher ein Hinweis; zum Zeitpunkt geht es von selbst los - ausser hier laeuft gerade etwas. */
+function terminErinnern(t) {
+  const minuten = Math.max(1, Math.round((t.wann - Date.now()) / 60000));
+  const text = t.erinnerung === "bald" ? `In ${minuten === 1 ? "einer Minute" : `${minuten} Minuten`}: ${t.was} mit ${t.name}.` : `Ihr seid verabredet: ${t.was} mit ${t.name}.`;
+  const frage = t.erinnerung === "jetzt" && Boolean(spielerView && !spielerView.webContents.isDestroyed() && spielerLauf);
+  if (frage) spielerView.webContents.send("spieler:anfrage", { id: `termin:${t.freundId}:${t.id}`, text, ja: "Jetzt starten", nein: "Später" });
+  freundeMelden(text, { id: t.freundId }, { imSpieler: frage });
+  if (t.erinnerung !== "jetzt" || schautGerade() || !mainWindow || mainWindow.isDestroyed()) return;
+  terminWarten();
+  terminLauf = { terminId: t.id, uhr: setTimeout(() => {
+    terminWarten(t.id);
+    if (schautGerade() || !profilFrei || imHintergrund) return;
+    terminStarten(t.freundId, t.id).catch((fehler) => freundeMelden(String(fehler?.message || fehler)));
+  }, TERMIN_VORLAUF_MS) };
+  mainWindow.webContents.send("freunde:termin", { freund: t.freundId, termin: t.id, text, titel: t.was, sekunden: TERMIN_VORLAUF_MS / 1000 });
+}
+setInterval(() => {
+  if (!profilFrei || imHintergrund || !profilAblage.aktives()?.freunde) return;
+  const jetzt = freundeApp.erinnerungen();
+  for (const t of jetzt) terminErinnern(t);
+  if (jetzt.length) profilGeaendert();
+}, 10000).unref?.();
+
+/** Was sich zu zweit aussuchen laesst: nichts, das einer von beiden kennt. */
+async function wischVorschlaege(freund) {
+  let alle = tasteCache?.personal?.items || [];
+  if (alle.length < freundePlan.WISCHEN_MIN) {
+    alle = await Promise.race([lauf.persoenlich(40, false, "", true), new Promise((fertig) => { setTimeout(() => fertig([]), 20000); })]).catch(() => []) || [];
+  }
+  const ich = eigeneKarte();
+  const er = freundeApp.karteVon(freund.id);
+  const kennt = new Set([...ich.serien, ...(er?.serien || [])].map((s) => s.key));
+  const seiten = loadTasteCache()?.pages || {};
+  const offen = fuerKind(alle.filter((v) => !v.viaSearch && v.url));
+  const beide = er ? freundeKarte.fuerBeide(offen, (v) => seiten[v.url]?.genres, ich, er, freundePlan.WISCHEN_MAX) : [];
+  const vorgemerkt = fuerKind(favorites.filter((f) => watchlist.istVorgemerkt(f) && !f.watchpartyRoom && !f.lastWatchedAt && !f.watched && !(f.completedEpisodes || []).length && teilbar(f)))
+    .map((f) => ({ titel: cleanBaseMediaTitle(f.title, f.url) || f.title, url: f.url, anbieter: f.providerName, bild: f.thumbnail, typ: f.type }));
+  const rest = offen.map((v) => ({ titel: v.title, url: v.url, anbieter: v.providerName, bild: v.image, typ: v.type }));
+  return freundePlan.mischen([beide, vorgemerkt, rest].map((liste) => liste.filter((t) => !kennt.has(taste.titelSchluessel(t.titel)) && !istVersteckt(t.titel))), taste.titelSchluessel);
+}
+
+/** Ein Titel, den man jemandem nennen kann: von einem Anbieter und nicht versteckt. */
+function teilbar(f) {
+  return providerModel.isHttpUrl(f.url || "") && !youtube.istYoutubeUrl(f.url) && !folgenadresse.istFreieSeite(f.url) && !istVersteckt(cleanBaseMediaTitle(f.title, f.url) || f.title);
 }
 
 // --- Schutz: Freigabe beim Start, PIN, Kinderprofil, Zeitlimit -------------------
@@ -10707,6 +10803,7 @@ function profilStand() {
     einladungen: [...freundeEinladungen.values()],
     fragenMit: [...mitschauFragen.values()],
     gefragt: [...mitschauGefragt.keys()],
+    termine: aktiv.freunde ? freundeApp.anstehendes().slice(0, 20).map(({ id, freundId, name, was, wannText, stand, ich }) => ({ id, freundId, name, was, wannText, stand, ich })) : [],
     raeume: settings.watchparty?.rooms || []
   };
 }
@@ -11022,8 +11119,9 @@ ipcMain.handle("spieler:freunde", (ereignis) => (vomSpieler(ereignis) ? spielerF
 // Dieselben Wege wie im Hauptfenster, aber nur die der Freunde: Profile wechseln,
 // PINs und Kinderschutz gehen den Player nichts an.
 const SPIELER_FREUNDE = new Set(["schalten", "teilen", "vergleichen", "auftrag", "notiz", "verstecken", "loeschen", "einladen", "einladung", "mitschauen", "mitantwort",
-  "schreiben", "empfehlen", "reagieren", "empfehlung-nehmen", "seite", "uebersicht", "link"].map((n) => `freunde:${n}`).concat("erfolge:waehlen"));
-const SPIELER_NUR_LESEN = new Set(["freunde:seite", "freunde:uebersicht", "freunde:link"]);
+  "schreiben", "empfehlen", "reagieren", "empfehlung-nehmen", "seite", "uebersicht", "link",
+  "titelwahl", "verabreden", "termin", "termin-starten", "aussuchen", "wischen", "treffer-nehmen"].map((n) => `freunde:${n}`).concat("erfolge:waehlen"));
+const SPIELER_NUR_LESEN = new Set(["freunde:seite", "freunde:uebersicht", "freunde:link", "freunde:titelwahl", "freunde:wischen"]);
 ipcMain.handle("spieler:freunde-tun", async (ereignis, kanal, ...werte) => {
   if (!vomSpieler(ereignis)) return { ok: false, text: "Kein aktiver Player." };
   if (!SPIELER_FREUNDE.has(kanal) || !profilFrei) return { ok: false, text: "Das geht hier nicht." };
@@ -11033,6 +11131,11 @@ ipcMain.handle("spieler:freunde-tun", async (ereignis, kanal, ...werte) => {
   return { ...antwort, stand: spielerFreundeStand(antwort.stand) };
 });
 ipcMain.on("spieler:anfrage-antwort", (_event, id, ja) => {
+  const termin = /^termin:([0-9a-f]+):([0-9a-f]+)$/.exec(String(id || ""));
+  if (termin) {
+    if (ja === true) terminStarten(termin[1], termin[2]).catch((fehler) => spielerHinweis(String(fehler?.message || fehler), "👥"));
+    return;
+  }
   mitschauAntworten(id, ja).then(({ text }) => { if (text) spielerHinweis(text, "👥"); })
     .catch((fehler) => spielerHinweis(String(fehler?.message || fehler), "👥")).finally(profilStandSenden);
 });
@@ -11040,6 +11143,7 @@ ipcMain.on("spieler:anfrage-antwort", (_event, id, ja) => {
 // --- Schreiben, empfehlen, reagieren, vergleichen ---------------------------------------
 
 const gekonnt = (antwort) => { if (!antwort.ok) throw new Error(antwort.text); return {}; };
+const gekonntMitText = (antwort) => ({ ...gekonnt(antwort), text: antwort.text || "" });
 profilHandler("freunde:schreiben", async (id, text) => gekonnt(await freundeApp.schicken(String(id), "text", { text })));
 profilHandler("freunde:empfehlen", async (id, was, text) => {
   const favorit = was?.favoriteId ? favorites.find((f) => f.id === String(was.favoriteId)) : null;
@@ -11050,12 +11154,13 @@ profilHandler("freunde:empfehlen", async (id, was, text) => {
 });
 profilHandler("freunde:reagieren", async (id, folge, zeichen, text) => gekonnt(await freundeApp.schicken(String(id), "reaktion",
   { key: taste.titelSchluessel(folge?.titel), titel: folge?.titel, staffel: folge?.staffel, folge: folge?.folge, zeichen, text })));
-/** Eine Empfehlung auf die Watchlist oder gleich ansehen. Die Adresse kommt von jemand anderem: nur bekannte Anbieter. */
-profilHandler("freunde:empfehlung-nehmen", async (id, nachrichtId, ansehen) => {
-  const e = (freundeApp.postfach.verlauf.get(String(id)) || []).find((n) => n.id === nachrichtId && n.art === "empfehlung");
+profilHandler("freunde:empfehlung-nehmen", (id, nachrichtId, ansehen) => titelNehmen(
+  (freundeApp.postfach.verlauf.get(String(id)) || []).find((n) => n.id === nachrichtId && n.art === "empfehlung"), ansehen === true));
+/** Einen Titel auf die Watchlist setzen oder gleich ansehen. Die Adresse kommt von jemand anderem: nur bekannte Anbieter. */
+async function titelNehmen(e, ansehen) {
   const provider = e ? providerForWatchpartyUrl(e.url, e.anbieter) : null;
   if (!provider || istFreierAnbieter(provider)) throw new Error("Den Anbieter dazu hast du nicht eingerichtet.");
-  if (ansehen === true) {
+  if (ansehen) {
     activeFavoriteId = null;
     await navigateProvider(provider, e.url);
     return {};
@@ -11063,6 +11168,56 @@ profilHandler("freunde:empfehlung-nehmen", async (id, nachrichtId, ansehen) => {
   const ergebnis = await trefferAufWatchlist({ providerId: provider.id, url: e.url, title: e.titel, thumbnail: e.bild, type: e.typ });
   if (!ergebnis.added) throw new Error(ergebnis.reason || "Das hat nicht geklappt.");
   return { text: ergebnis.already ? `„${e.titel}“ steht schon auf deiner Watchlist.` : `„${e.titel}“ steht auf deiner Watchlist.` };
+}
+// Womit man sich verabreden kann: zuletzt Geschautes mit seiner Folge, dann Vorgemerktes.
+profilHandler("freunde:titelwahl", () => {
+  const da = new Set();
+  const geschaut = favorites.filter((f) => f.lastWatchedAt).sort((a, b) => String(b.lastWatchedAt).localeCompare(String(a.lastWatchedAt)));
+  return { titel: [...geschaut, ...favorites.filter((f) => !f.lastWatchedAt && watchlist.istVorgemerkt(f))].flatMap((f) => {
+    const titel = cleanBaseMediaTitle(f.title, f.url) || f.title;
+    const key = taste.titelSchluessel(titel);
+    if (!key || da.has(key) || !teilbar(f)) return [];
+    da.add(key);
+    const gelesen = folgenadresse.lesen(f.url);
+    return [{ titel, url: f.url, anbieter: f.providerName || "", bild: f.customThumbnail || f.thumbnail || "", typ: f.type || "", serie: Boolean(gelesen && !gelesen.filme),
+      staffel: gelesen?.staffel || Number(f.season) || 1, folge: gelesen?.folge || Number(f.episode) || 1 }];
+  }).slice(0, 80) };
+});
+profilHandler("freunde:verabreden", async (id, was) => {
+  const { text } = gekonntMitText(await freundeApp.verabreden(String(id), was));
+  return { text };
+});
+profilHandler("freunde:termin", async (id, terminId, ja) => {
+  terminWarten(String(terminId));
+  return gekonntMitText(await freundeApp.terminAntworten(String(id), String(terminId), ja === true));
+});
+profilHandler("freunde:termin-starten", (id, terminId) => terminStarten(String(id), String(terminId)));
+profilHandler("freunde:termin-warten", () => { terminWarten(); });
+profilHandler("freunde:aussuchen", async (id) => {
+  const freund = freundeApp.freund(String(id));
+  if (!freund) throw new Error("Das geht nur bei Freunden.");
+  return gekonntMitText(await freundeApp.wischenStarten(freund.id, await wischVorschlaege(freund)));
+});
+profilHandler("freunde:wischen", (id, rundeId, nr, ja) => {
+  const treffer = freundeApp.wischen(String(id), String(rundeId), Number(nr), ja === true);
+  if (!treffer) throw new Error("Diese Runde gibt es nicht mehr.");
+  return { treffer };
+});
+/** Ein Treffer: gleich zusammen schauen, allein ansehen oder vormerken. */
+profilHandler("freunde:treffer-nehmen", async (id, rundeId, nr, was) => {
+  const freund = freundeApp.freund(String(id));
+  const t = freundeApp.runden(String(id)).find((r) => r.id === String(rundeId))?.titel[Number(nr)];
+  if (!freund || !t) throw new Error("Diese Runde gibt es nicht mehr.");
+  if (was === "zusammen") {
+    if (!freund.online && !freund.erreichbar) throw new Error(`${freundeApp.name(freund)} ist gerade nicht online. Verabredet euch dafür.`);
+    const raum = raumFuerFreund(freund);
+    const key = await gemeinsamTeilen(freund, t, raum, true);
+    const antwort = await freunde.einladen(freund.id, raum, watchpartyEintrag(key, raum)?.title || t.titel);
+    if (!antwort.ok) throw new Error(antwort.text);
+    await titelImRaumOeffnen(key, raum);
+    return { text: antwort.text };
+  }
+  return titelNehmen(t, was === "ansehen");
 });
 /**
  * Bilder aus Empfehlungen nur von Anbietern und Bilddiensten, die ELFIX ohnehin
@@ -11102,7 +11257,8 @@ profilHandler("freunde:seite", (id) => {
       gesehen.add(k);
       return [f];
     }).slice(0, 12);
-  return { verlauf: freundeApp.verlauf(freund.id).map((n) => (n.bild && !bildVonBekannt(n.bild) ? { ...n, bild: "" } : n)), vergleich, folgen, zeichen: freundePost.ZEICHEN };
+  const bildPruefen = (n) => (n.bild && !bildVonBekannt(n.bild) ? { ...n, bild: "" } : n);
+  return { verlauf: freundeApp.verlauf(freund.id).map((n) => (Array.isArray(n.titel) ? { ...n, titel: n.titel.map(bildPruefen) } : bildPruefen(n))), vergleich, folgen, zeichen: freundePost.ZEICHEN };
 });
 /** Rangliste, Erfolge und was bei Freunden los ist. */
 profilHandler("freunde:uebersicht", () => {

@@ -15,6 +15,10 @@
  * Inhalt ist zwischen den beiden Profilen verschluesselt (src/freunde-post.js),
  * das Relay sieht nur von wem, an wen, wann und wie gross.
  *
+ * Eine stille Leitung (2.1.2027) haelt das Handy, waehrend ELFIX zu ist: sie
+ * bekommt Post und Hinweise fuer eine Benachrichtigung, zaehlt aber nicht als "da".
+ * Freunde sehen dann "erreichbar" - ausser man ist unsichtbar.
+ *
  * Was es nur im Speicher haelt: wer gerade da ist und - nur wenn jemand das
  * ausdruecklich teilt - welchen Titel er schaut. Beides steht nie auf der
  * Platte.
@@ -50,6 +54,9 @@ const MAX_POST_JE_FREUND = 120;
 const POST_LEBENSDAUER_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_ABLAGE = 64 * 1024 * 1024;
 const MAX_SCHUB = 150 * 1024;
+const MARKE = /^[0-9a-f]{16}$/;
+// Was auch eine stille Leitung erfaehrt.
+const STILLES = new Set(["frpost", "frhinweis", "frgeloescht"]);
 const MITSCHAUEN_MS = 3 * 60 * 1000;
 const LEER_LEBENSDAUER_MS = 365 * 24 * 60 * 60 * 1000;
 // Codes durchprobieren soll sich nicht lohnen: 40 Bit und hoechstens so viele.
@@ -173,7 +180,13 @@ function sperreMinuten(kennung, art, jetzt = Date.now()) {
 }
 
 function istOnline(kennung) {
-  return (verbunden.get(kennung)?.size || 0) > 0;
+  for (const leitung of verbunden.get(kennung)?.values() || []) if (!leitung.still) return true;
+  return false;
+}
+
+/** ELFIX ist zu, aber das Handy sagt Bescheid. Auch das verraet unsichtbar nicht. */
+function istErreichbar(kennung) {
+  return zeigtSich(kennung) || ((verbunden.get(kennung)?.size || 0) > 0 && konten.get(kennung)?.status !== "unsichtbar");
 }
 
 /** Online, soweit es andere etwas angeht. */
@@ -187,10 +200,10 @@ function spieltFuer(kennung, freund) {
 }
 
 /** Warum jemand gerade nicht gefragt werden kann - oder "". */
-function nichtAnsprechbar(kennung) {
+function nichtAnsprechbar(kennung, da = zeigtSich) {
   const { name, status } = konten.get(kennung);
   // Unsichtbar liest sich wie weg. Alles andere verriete es.
-  if (!zeigtSich(kennung)) return `${name} ist gerade nicht online.`;
+  if (!da(kennung)) return `${name} ist gerade nicht online.`;
   return status === "stoeren" ? `${name} möchte gerade nicht gestört werden.` : "";
 }
 
@@ -203,6 +216,8 @@ function postNr(konto) {
 function postAblegen(kennung, eintrag) {
   const konto = konten.get(kennung);
   const satz = { nr: postNr(konto), at: Date.now(), ...eintrag };
+  const ueberholt = satz.marke ? konto.post.findIndex((e) => e.marke === satz.marke && e.mit === satz.mit && Boolean(e.eigen) === Boolean(satz.eigen)) : -1;
+  if (ueberholt >= 0) ablageGroesse -= konto.post.splice(ueberholt, 1)[0].blob.length;
   const mitDiesem = konto.post.filter((e) => e.mit === satz.mit).length;
   const zuViel = mitDiesem >= MAX_POST_JE_FREUND ? konto.post.findIndex((e) => e.mit === satz.mit) : konto.post.length >= MAX_POST ? 0 : -1;
   if (zuViel >= 0) ablageGroesse -= konto.post.splice(zuViel, 1)[0].blob.length;
@@ -218,7 +233,7 @@ function postNachricht(eintraege) {
   }) };
 }
 
-function nachholen(kennung, seit, senden) {
+function nachholen(kennung, seit, senden, still = false) {
   const konto = konten.get(kennung);
   let teil = [];
   let umfang = 0;
@@ -230,6 +245,7 @@ function nachholen(kennung, seit, senden) {
     umfang += eintrag.blob.length;
   }
   schicken();
+  if (still) return;
   for (const [von, karte] of konto.karten) senden({ type: "frkarte", id: konten.get(von)?.id, blob: karte.blob, at: karte.at });
 }
 
@@ -267,7 +283,7 @@ function stand(kennung) {
     ich: { ...kurz(konto), status: konto.status, code: `${konto.code.slice(0, 4)}-${konto.code.slice(4)}` },
     freunde: liste(konto.freunde, (andere, anderes, at) => {
       const online = zeigtSich(andere);
-      return { ...kurz(anderes), pub: anderes.pub || "", seit: at, online, stoeren: online && anderes.status === "stoeren",
+      return { ...kurz(anderes), pub: anderes.pub || "", seit: at, online, erreichbar: istErreichbar(andere), stoeren: istErreichbar(andere) && anderes.status === "stoeren",
         zuletzt: online ? 0 : anderes.gesehen, spielt: spieltFuer(andere, kennung), sicht: !konto.verborgen.has(andere) };
     }),
     anfragen: liste(konto.anfragen, (_andere, anderes, at) => ({ ...kurz(anderes), at }))
@@ -280,6 +296,7 @@ function stand(kennung) {
 function anKonto(kennung, nachricht) {
   let anzahl = 0;
   for (const leitung of verbunden.get(kennung)?.values() || []) {
+    if (leitung.still && !STILLES.has(nachricht.type)) continue;
     leitung.senden(nachricht);
     anzahl += 1;
   }
@@ -332,6 +349,7 @@ function anmelden(socket, nachricht, senden) {
     return false;
   }
   if (socket.freundeKonto && socket.freundeKonto !== kennung) abmelden(socket);
+  if (nachricht.still === true) return stillAnmelden(socket, kennung, nachricht, senden);
   let geaendert = false;
   const profil = profilSaeubern(nachricht.profil);
   let konto = konten.get(kennung);
@@ -358,7 +376,7 @@ function anmelden(socket, nachricht, senden) {
   }
   let leitungen = verbunden.get(kennung);
   if (!leitungen) verbunden.set(kennung, leitungen = new Map());
-  const warDa = leitungen.size > 0;
+  const warDa = istOnline(kennung);
   const neueLeitung = !leitungen.has(socket);
   if (!leitungen.has(socket) && leitungen.size >= MAX_VERBINDUNGEN) {
     senden({ type: "frfehler", text: "Zu viele Verbindungen für dieses Profil" });
@@ -374,22 +392,48 @@ function anmelden(socket, nachricht, senden) {
   return geaendert;
 }
 
+/** Das Handy haelt Wache. Legt nichts an, aendert nichts am Profil und macht niemanden "online". */
+function stillAnmelden(socket, kennung, nachricht, senden) {
+  if (!konten.has(kennung)) {
+    senden({ type: "frfehler", text: "Dieses Profil gibt es hier nicht" });
+    return false;
+  }
+  let leitungen = verbunden.get(kennung);
+  if (!leitungen) verbunden.set(kennung, leitungen = new Map());
+  const neu = !leitungen.has(socket);
+  if (neu && leitungen.size >= MAX_VERBINDUNGEN) {
+    senden({ type: "frfehler", text: "Zu viele Verbindungen für dieses Profil" });
+    return false;
+  }
+  const warDa = istErreichbar(kennung);
+  leitungen.set(socket, { senden, spielt: null, still: true, at: Date.now() });
+  socket.freundeKonto = kennung;
+  socket.freundeStill = true;
+  konten.get(kennung).at = Date.now();
+  // Einmal der Stand: darin stehen Anfragen, die in der Zwischenzeit kamen.
+  senden({ ...stand(kennung), still: true });
+  if (neu) nachholen(kennung, zahl(nachricht.seit, Number.MAX_SAFE_INTEGER), senden, true);
+  if (!warDa) freundeWissenLassen(kennung);
+  return false;
+}
+
 /** Die Verbindung ist weg. Rueckgabe: ob sich etwas Gespeichertes aenderte. */
 function abmelden(socket) {
   const kennung = socket.freundeKonto;
   if (!kennung) return false;
   socket.freundeKonto = "";
   const leitungen = verbunden.get(kennung);
+  const still = leitungen?.get(socket)?.still === true;
   if (!leitungen?.delete(socket)) return false;
   if (!leitungen.size) verbunden.delete(kennung);
   const konto = konten.get(kennung);
   if (konto) {
     konto.at = Date.now();
-    if (konto.status !== "unsichtbar") konto.gesehen = Date.now();
+    if (!still && konto.status !== "unsichtbar") konto.gesehen = Date.now();
   }
   for (const [schluessel, anfrage] of mitAnfragen) if (anfrage.socket === socket) mitAnfragen.delete(schluessel);
   freundeWissenLassen(kennung);
-  return !leitungen.size;
+  return !still && !istOnline(kennung);
 }
 
 const AUFTRAEGE = {
@@ -452,7 +496,7 @@ const AUFTRAEGE = {
     if (!konto.freunde.has(andere)) return { fehler: "Einladen kannst du nur Freunde." };
     const raum = typeof nachricht.raum === "string" ? nachricht.raum.normalize("NFC") : "";
     if (!RAUMCODE.test(raum)) return { fehler: "Der Raumcode ist ungültig." };
-    const hindernis = nichtAnsprechbar(andere);
+    const hindernis = nichtAnsprechbar(andere, istErreichbar);
     if (hindernis) return { fehler: hindernis };
     anKonto(andere, { type: "frhinweis", art: "einladung", von: kurz(konto), raum, titel: text(nachricht.titel, 120) });
     return { ok: true, text: `Einladung an ${anderes.name} gesendet` };
@@ -514,8 +558,10 @@ const AUFTRAEGE = {
     const blob = blobPruefen(nachricht.blob, MAX_POST_BLOB);
     if (!blob) return { fehler: "Die Nachricht ist zu lang." };
     if (ablageGroesse + 2 * blob.length > MAX_ABLAGE) return { fehler: "Das Relay hat gerade keinen Platz mehr." };
-    postAblegen(andere, { mit: ich, blob });
-    postAblegen(ich, { mit: andere, eigen: true, blob });
+    // Was sich laufend aendert (wer was gewischt hat), liegt nur einmal da.
+    const marke = MARKE.test(String(nachricht.marke || "")) ? { marke: nachricht.marke } : {};
+    postAblegen(andere, { mit: ich, blob, ...marke });
+    postAblegen(ich, { mit: andere, eigen: true, blob, ...marke });
     return { ok: true, geaendert: true };
   },
   // Die Vergleichskarte: je Freund liegt nur die neueste.
@@ -664,7 +710,7 @@ function zustandSetzen(roh) {
       pub: NACHWEIS.test(satz.pub) ? satz.pub : "", status: STATUS.has(satz.status) ? satz.status : "", gesehen: Number(satz.gesehen) || Number(satz.at) || 0,
       verborgen: new Set((Array.isArray(satz.verborgen) ? satz.verborgen : []).filter((e) => FINGERABDRUCK.test(e))),
       post: (Array.isArray(satz.post) ? satz.post : []).filter((e) => FINGERABDRUCK.test(e?.mit) && Number.isSafeInteger(e.nr) && blobPruefen(e.blob, MAX_POST_BLOB))
-        .slice(-MAX_POST).map((e) => ({ nr: e.nr, at: Number(e.at) || 0, mit: e.mit, ...(e.eigen ? { eigen: true } : {}), blob: e.blob })),
+        .slice(-MAX_POST).map((e) => ({ nr: e.nr, at: Number(e.at) || 0, mit: e.mit, ...(e.eigen ? { eigen: true } : {}), ...(MARKE.test(String(e.marke || "")) ? { marke: e.marke } : {}), blob: e.blob })),
       karten: new Map((Array.isArray(satz.karten) ? satz.karten : [])
         .filter((e) => Array.isArray(e) && FINGERABDRUCK.test(e[0]) && blobPruefen(e[1]?.blob, MAX_KARTE_BLOB)).map(([von, e]) => [von, { blob: e.blob, at: Number(e.at) || 0 }])) };
     konto.postLetzte = konto.post.at(-1)?.nr || 0;

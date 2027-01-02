@@ -109,7 +109,7 @@
     // Drei Reiter und die Seite eines einzelnen Freundes. Fragen von Freunden
     // stehen ueberall oben.
     const REITER = { profile: ["Profile", ["zeit", "profile", "geraet"]],
-      freunde: ["Freunde", ["status", "lage", "anfragen", "liste", "code", "freunde", "blockiert", "versteckt", "fuss"]],
+      freunde: ["Freunde", ["status", "lage", "anfragen", "termine", "liste", "code", "freunde", "blockiert", "versteckt", "fuss"]],
       erfolge: ["Erfolge", ["rangliste", "aktivitaeten", "erfolge"]], freund: ["", ["person", "gespraech", "vergleich", "notizen"]] };
     const teile = Object.fromEntries(["einladungen", ...Object.values(REITER).flatMap(([, namen]) => namen)]
       .map((name) => [name, el("section", `profil-teil teil-${name}`)]));
@@ -164,6 +164,8 @@
 
     // Eine PIN - in einem eigenen kleinen Fenster ueber allem. Null heisst abgebrochen.
     const kasten = el("dialog", `profil-kasten${nurFreunde ? " im-player" : ""}`);
+    // Im Player gehoeren Pfeile und Leertaste hier dem Kasten, nicht dem Film.
+    if (nurFreunde) kasten.addEventListener("keydown", (ereignis) => ereignis.stopPropagation());
     document.body.append(kasten);
     // Nicht am "close"-Ereignis haengen: Chromium stellt es erst mit dem naechsten
     // Bild zu, und dann traefe es womoeglich schon die naechste Frage.
@@ -469,11 +471,21 @@
     const auftrag = (art, wert, gelungen) => tun(() => api.freundeAuftrag(art, wert), gelungen);
 
     function freundeZeichnen() {
-      const { freunde, teilen, vergleichen, einladungen, fragenMit = [], gefragt = [], versteckt = [] } = stand;
+      const { freunde, teilen, vergleichen, einladungen, fragenMit = [], gefragt = [], versteckt = [], termine = [] } = stand;
       const an = freunde.gewollt;
       const bereit = an && Boolean(freunde.ich);
 
-      teilZeichnen("einladungen", [einladungen, fragenMit], () => [
+      const mit = (t) => freunde.freunde.find((f) => f.id === t.freundId) || { name: t.name };
+      const vorschlaege = termine.filter((t) => t.stand === "offen" && t.ich === null);
+      const verabredet = termine.filter((t) => !vorschlaege.includes(t));
+      teilZeichnen("termine", verabredet, () => (!verabredet.length ? [] : [el("h4", "", "Verabredet"),
+        ...verabredet.map((t) => zumFreund(mensch({ ...mit(t), name: t.name }, `${t.was} · ${t.wannText}${t.stand === "offen" ? " · wartet auf Antwort" : ""}`,
+          ...(t.stand === "jetzt" ? [knopf("Jetzt starten", () => terminStarten(t.freundId, t.id), "primary-action")] : [])), t.freundId))]));
+
+      teilZeichnen("einladungen", [einladungen, fragenMit, vorschlaege], () => [
+        ...vorschlaege.map((t) => mensch({ ...mit(t), name: t.name }, `Will mit dir schauen: ${t.was}, ${t.wannText}`,
+          knopf("Zusagen", () => tun(() => api.freundeTermin(t.freundId, t.id, true)), "primary-action"),
+          knopf("Ablehnen", () => tun(() => api.freundeTermin(t.freundId, t.id, false))))),
         ...fragenMit.map((e) => mensch(e.von, `Möchte mitschauen${e.titel ? ` · ${e.titel}` : ""}`,
           knopf("Annehmen", () => tun(() => api.freundeMitantwort(e.id, true)), "primary-action"),
           knopf("Ablehnen", () => tun(() => api.freundeMitantwort(e.id, false))))),
@@ -576,7 +588,7 @@
     const rufname = (f) => f.spitz || f.name;
     const lage = (f) => (f.zusammen ? "Ihr schaut zusammen" : f.online ? [schautText(f.spielt) || "Online", f.stoeren ? "Nicht stören" : ""].filter(Boolean).join(" · ") : zuletztText(f.zuletzt));
     // Wer schon mit in der Runde sitzt (weiss nur der Player), braucht weder Frage noch Einladung.
-    const einladeKnopf = (f, text) => (f.online && !f.stoeren && !f.zusammen
+    const einladeKnopf = (f, text) => ((f.online || f.erreichbar) && !f.stoeren && !f.zusammen
       ? [knopf(text, () => tun(() => api.freundeEinladen(f.id, "")), "soft-action", `${rufname(f)} zu dir einladen. Legt bei Bedarf einen Raum für euch beide an`)] : []);
     function mitschauKnopf(f, gefragt = stand.gefragt || []) {
       const wartet = gefragt.includes(f.id);
@@ -589,22 +601,28 @@
 
     let seite = null;
     let seiteMarke = "";
+    // Ein Termin aendert sich auch ohne neue Nachricht: wenn er beginnt.
+    const marke = (f) => JSON.stringify([f.letzte, f.karte, (stand.termine || []).filter((t) => t.freundId === f.id).map((t) => t.stand)]);
     const freund = () => stand?.freunde.freunde.find((f) => f.id === freundId) || null;
 
     async function freundLaden() {
       const id = freundId;
       const f = freund();
       if (!f) { zeigen("freunde"); return; }
-      seiteMarke = JSON.stringify([f.letzte, f.karte]);
+      seiteMarke = marke(f);
       const antwort = await api.freundeSeite(id).catch(() => null);
       if (freundId !== id) return;
       if (!antwort?.ok) { melden(antwort?.text || "Das hat nicht geklappt.", true); return; }
       const andere = seite?.id !== id;
       const neu = andere || seite.verlauf.length !== antwort.verlauf.length;
+      const vorher = new Set(andere ? [] : seite.verlauf.map((n) => n.id));
       seite = { ...antwort, id };
       freundZeichnen();
       ansichtZeigen(ansicht);
       if (neu) { const liste = teile.gespraech.querySelector(".profil-verlauf"); if (liste) liste.scrollTop = liste.scrollHeight; }
+      // Die eben gestartete Runde ist da: gleich loswischen.
+      const gestartet = rundeErwartet === id ? seite.verlauf.find((n) => n.art === "wischen" && n.eigen && !vorher.has(n.id)) : null;
+      if (gestartet) { rundeErwartet = ""; if (dialog.open && !kasten.open) wischen(f, gestartet.id); }
       if (nurFreunde && andere && ansicht === "gespraech" && document.activeElement === zu) teile.gespraech.querySelector("textarea")?.focus();
     }
 
@@ -634,11 +652,222 @@
           zeile.append(knoepfe);
         }
       }
+      if (n.art === "termin") terminKarte(zeile, n, f);
+      if (n.art === "wischen") rundenKarte(zeile, n, f);
       if (n.art === "reaktion") {
         zeile.append(el("small", "", `${n.titel}${n.folge ? ` · S${n.staffel || 1} F${n.folge}` : ""}`),
           n.verdeckt ? el("p", "profil-verdeckt", "🙈 Zu sehen, sobald du die Folge gesehen hast") : el("p", "", [n.zeichen, n.text].filter(Boolean).join(" ")));
       }
       return zeile;
+    }
+
+    // --- Verabreden ------------------------------------------------------------------
+
+    async function terminStarten(id, terminId) {
+      const a = await tun(() => api.freundeTerminStarten(id, terminId));
+      if (a?.ok) dialog.close();
+      return a;
+    }
+
+    function terminKarte(zeile, n, f) {
+      const karte = el("div", "profil-empfehlung");
+      const text = el("div", "");
+      text.append(el("small", "", n.eigen ? "Du schlägst vor" : `${rufname(f)} schlägt vor`), el("strong", "", n.was), el("span", "profil-wann", n.wannText), ...(n.text ? [el("p", "", `„${n.text}“`)] : []));
+      karte.append(titelbild(n.bild, () => anfang(n.titel, "profil-empfehlung-leer")), text);
+      const antworten = (ja) => tun(() => api.freundeTermin(f.id, n.id, ja));
+      const knoepfe = el("div", "profil-knoepfe");
+      if (n.stand === "offen" && n.ich === null) knoepfe.append(knopf("Zusagen", () => antworten(true), "primary-action"), knopf("Ablehnen", () => antworten(false)));
+      if (n.stand === "offen" && n.ich) knoepfe.append(doppelt("Zurückziehen", "Wirklich?", () => antworten(false)));
+      if (n.stand === "jetzt") knoepfe.append(knopf("Jetzt starten", () => terminStarten(f.id, n.id), "primary-action"));
+      if (n.stand === "steht") knoepfe.append(doppelt("Absagen", "Wirklich absagen?", () => antworten(false)));
+      const lageText = { offen: n.ich ? `Wartet auf ${rufname(f)}` : "", steht: "✓ Abgemacht. ELFIX erinnert euch und öffnet dann den Raum.", jetzt: "Es ist so weit.",
+        abgesagt: n.ich === false ? "Du hast abgesagt" : `${rufname(f)} hat abgesagt`, vorbei: "Vorbei" }[n.stand];
+      zeile.append(karte, ...(lageText ? [el("small", "", lageText)] : []), ...(knoepfe.childElementCount ? [knoepfe] : []));
+    }
+
+    /** @param was ein fester Titel (aus einem Treffer); sonst wird er ausgesucht */
+    async function verabreden(f, was = null) {
+      const auswahl = was ? [{ ...was, serie: was.typ !== "film", staffel: 1, folge: 1 }] : (await api.freundeTitelwahl().catch(() => null))?.titel || [];
+      if (!auswahl.length) { melden("Schau zuerst etwas oder setz einen Titel auf deine Watchlist.", true); return; }
+      const wahl = el("select", "", null, { "aria-label": "Titel" });
+      auswahl.forEach((t, i) => wahl.append(el("option", "", t.titel, { value: String(i) })));
+      const nummer = (name) => el("input", "", null, { type: "number", min: "1", max: "9999", "aria-label": name });
+      const staffel = nummer("Staffel");
+      const folge = nummer("Folge");
+      const feld = (name, ...inhalt) => { const l = el("label", "profil-feld"); l.append(el("span", "", name), ...inhalt); return l; };
+      const folgen = el("div", "profil-felder");
+      folgen.append(feld("Staffel", staffel), feld("Folge", folge));
+      const gewaehlt = () => auswahl[Number(wahl.value)];
+      const anpassen = () => { const t = gewaehlt(); folgen.hidden = !t.serie; staffel.value = String(t.staffel || 1); folge.value = String(t.folge || 1); };
+      wahl.addEventListener("change", anpassen);
+      anpassen();
+      const jetzt = new Date();
+      const tagWert = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      // Abends ist "heute um 20 Uhr" schon vorbei.
+      const vorschlag = new Date(jetzt.getFullYear(), jetzt.getMonth(), jetzt.getDate() + (jetzt.getHours() >= 19 ? 1 : 0));
+      const tag = el("input", "", null, { type: "date", min: tagWert(jetzt), value: tagWert(vorschlag), required: true, "aria-label": "Tag" });
+      const uhr = el("input", "", null, { type: "time", value: "20:00", required: true, "aria-label": "Uhrzeit" });
+      const zeit = el("div", "profil-felder");
+      zeit.append(feld("Tag", tag), feld("Uhrzeit", uhr));
+      const wort = el("input", "", null, { type: "text", maxLength: 300, placeholder: "Kommentar (freiwillig)", autocomplete: "off", "aria-label": "Kommentar" });
+      const fehler = el("p", "profil-hinweis ist-fehler", "", { hidden: true, "aria-live": "polite" });
+      const termin = await fragen(was ? `„${was.titel}“ mit ${rufname(f)}` : `Mit ${rufname(f)} verabreden`, { felder: [...(was ? [] : [wahl]), folgen, zeit, wort, fehler], lesen: () => {
+        const wann = new Date(`${tag.value}T${uhr.value}`).getTime();
+        if (!(wann > Date.now())) { fehler.textContent = "Der Zeitpunkt ist schon vorbei."; fehler.hidden = false; return null; }
+        const t = gewaehlt();
+        return { titel: t.titel, url: t.url, anbieter: t.anbieter, bild: t.bild, typ: t.typ, staffel: t.serie ? Number(staffel.value) || 1 : 0, folge: t.serie ? Number(folge.value) || 1 : 0, wann, text: wort.value.trim() };
+      } }, "Vorschlagen");
+      if (termin) await tun(() => api.freundeVerabreden(f.id, termin));
+    }
+
+    // --- Was schauen wir? ---------------------------------------------------------------
+
+    let rundeErwartet = "";
+    const gewischt = (r) => r.ich.ja.length + r.ich.nein.length;
+    const FRISCH_MS = 3 * 86400000;
+
+    /** Eine angefangene Runde geht weiter; sonst beginnt eine neue. */
+    async function aussuchen(f) {
+      const offen = seite?.id === f.id ? seite.verlauf.filter((n) => n.art === "wischen" && gewischt(n) < n.titel.length && Date.now() - n.at < FRISCH_MS).at(-1) : null;
+      if (offen) { wischen(f, offen.id); return; }
+      rundeErwartet = f.id;
+      melden("Suche Vorschläge, die ihr beide noch nicht kennt …");
+      const a = await tun(() => api.freundeAussuchen(f.id));
+      if (!a?.ok) rundeErwartet = "";
+    }
+
+    function rundenKarte(zeile, n, f) {
+      const ich = gewischt(n);
+      zeile.append(el("strong", "", "🍿 Was schauen wir?"),
+        el("small", "", `${n.titel.length} Vorschläge · du: ${ich} · ${rufname(f)}: ${n.erWeit}`));
+      if (n.treffer.length) {
+        const liste = el("div", "profil-treffer");
+        for (const nr of n.treffer) {
+          const t = n.titel[nr];
+          const k = knopf("", () => trefferWahl(f, n, nr), "");
+          k.append(titelbild(t.bild, () => anfang(t.titel, "profil-serie-leer")), el("strong", "", t.titel), el("small", "", "Treffer"));
+          liste.append(k);
+        }
+        zeile.append(liste);
+      } else if (ich >= n.titel.length && n.erWeit >= n.titel.length) zeile.append(el("small", "", "Diesmal kein Treffer. Startet einfach eine neue Runde."));
+      if (ich < n.titel.length) zeile.append(knopf(ich ? "Weiterwischen" : "Loswischen", () => wischen(f, n.id), "primary-action"));
+    }
+
+    const nehmen = async (f, runde, nr, was) => { const a = await tun(() => api.freundeTrefferNehmen(f.id, runde.id, nr, was)); if (a?.ok && was !== "merken") dialog.close(); };
+    async function trefferWahl(f, runde, nr) {
+      const t = runde.titel[nr];
+      const was = await new Promise((fertig) => {
+        const form = el("form", "");
+        const wege = el("div", "profil-wege");
+        wege.append(knopf("Jetzt zusammen schauen", () => ende("zusammen"), "primary-action"), knopf("Dafür verabreden", () => ende("verabreden")),
+          knopf("Allein ansehen", () => ende("ansehen")), knopf("Auf die Watchlist", () => ende("merken")), knopf("Abbrechen", () => ende(null)));
+        form.append(el("h3", "", t.titel), wege);
+        const ende = kastenOeffnen(form, fertig);
+      });
+      if (was === "verabreden") await verabreden(f, t);
+      else if (was) await nehmen(f, runde, nr, was);
+    }
+
+    /** Ein Stapel Karten: nach rechts ja, nach links nein. Dazu Knoepfe und Pfeiltasten. */
+    function wischen(f, rundeId) {
+      const runde = seite?.id === f.id ? seite.verlauf.find((n) => n.id === rundeId) : null;
+      if (!runde) return;
+      const fertig = new Set([...runde.ich.ja, ...runde.ich.nein]);
+      const zuletzt = [];
+      const form = el("form", "profil-stapel");
+      const titel = el("h3", "", "Was schauen wir?");
+      const stelle = el("p", "profil-hinweis", "", { "aria-live": "polite" });
+      const buehne = el("div", "profil-buehne");
+      const leisteUnten = el("div", "profil-wischknoepfe");
+      const fehler = el("p", "profil-hinweis ist-fehler", "", { hidden: true });
+      form.append(titel, stelle, buehne, leisteUnten, fehler);
+      form.addEventListener("submit", (e) => e.preventDefault());
+      let nr = -1;
+      let gesperrt = false;
+      const naechster = () => runde.titel.findIndex((_t, i) => !fertig.has(i));
+
+      async function waehlen(ja) {
+        if (gesperrt || nr < 0) return;
+        gesperrt = true;
+        const jetzt = nr;
+        const karte = buehne.querySelector(".profil-wischkarte");
+        karte?.classList.add(ja ? "geht-rechts" : "geht-links");
+        const [a] = await Promise.all([api.freundeWischen(f.id, runde.id, jetzt, ja).catch(() => null), new Promise((r) => { setTimeout(r, 190); })]);
+        gesperrt = false;
+        if (!kasten.open) return;
+        fehler.hidden = Boolean(a?.ok);
+        if (!a?.ok) { fehler.textContent = a?.text || "Das hat nicht geklappt."; karte?.classList.remove("geht-rechts", "geht-links"); if (karte) karte.style.transform = ""; return; }
+        fertig.add(jetzt);
+        zuletzt.push(jetzt);
+        if (ja && a.treffer.includes(jetzt)) trefferZeigen(jetzt); else zeigenKarte();
+      }
+
+      function trefferZeigen(i) {
+        nr = -1;
+        const t = runde.titel[i];
+        titel.textContent = "Treffer!";
+        stelle.textContent = `Du und ${rufname(f)} wollt beide „${t.titel}“ sehen.`;
+        const karte = el("div", "profil-wischkarte ist-treffer");
+        karte.append(titelbild(t.bild, () => anfang(t.titel, "profil-wischkarte-leer")));
+        buehne.replaceChildren(karte);
+        leisteUnten.replaceChildren(knopf("Jetzt zusammen schauen", () => ende({ nr: i, was: "zusammen" }), "primary-action"),
+          knopf("Verabreden", () => ende({ nr: i, was: "verabreden" })), knopf(naechster() < 0 ? "Fertig" : "Weiterwischen", () => zeigenKarte()));
+      }
+
+      function zeigenKarte() {
+        nr = naechster();
+        if (nr < 0) { ende(null); return; }
+        const t = runde.titel[nr];
+        titel.textContent = "Was schauen wir?";
+        stelle.textContent = `${fertig.size + 1} von ${runde.titel.length} · ${rufname(f)} sieht dieselben`;
+        const karte = el("div", "profil-wischkarte");
+        const schild = el("div", "profil-wischkarte-text");
+        schild.append(el("strong", "", t.titel), el("small", "", [{ film: "Film", anime: "Anime", serie: "Serie" }[t.typ] || "", t.anbieter].filter(Boolean).join(" · ")));
+        karte.append(titelbild(t.bild, () => anfang(t.titel, "profil-wischkarte-leer")), schild);
+        ziehbar(karte);
+        buehne.replaceChildren(karte);
+        const nein = knopf("✕", () => waehlen(false), "profil-wischnein", "Nein (Pfeil nach links)");
+        const ja = knopf("♥", () => waehlen(true), "profil-wischja", "Ja (Pfeil nach rechts)");
+        const zurueck = knopf("↶", () => { if (gesperrt) return; fertig.delete(zuletzt.pop()); zeigenKarte(); }, "profil-wischzurueck", "Letzten noch einmal");
+        zurueck.disabled = !zuletzt.length;
+        leisteUnten.replaceChildren(nein, zurueck, ja);
+      }
+
+      function ziehbar(karte) {
+        let ab = null;
+        karte.addEventListener("dragstart", (e) => e.preventDefault());
+        karte.addEventListener("pointerdown", (e) => { if (e.button || gesperrt) return; ab = e.clientX; karte.setPointerCapture(e.pointerId); karte.classList.add("wird-gezogen"); });
+        karte.addEventListener("pointermove", (e) => {
+          if (ab === null) return;
+          const weg = e.clientX - ab;
+          karte.style.transform = `translateX(${weg}px) rotate(${weg / 18}deg)`;
+          karte.dataset.neigung = weg > 60 ? "ja" : weg < -60 ? "nein" : "";
+        });
+        const los = (e) => {
+          if (ab === null) return;
+          const weg = e.type === "pointerup" ? e.clientX - ab : 0;
+          ab = null;
+          karte.classList.remove("wird-gezogen");
+          karte.dataset.neigung = "";
+          if (Math.abs(weg) > 90) waehlen(weg > 0); else karte.style.transform = "";
+        };
+        karte.addEventListener("pointerup", los);
+        karte.addEventListener("pointercancel", los);
+      }
+
+      form.addEventListener("keydown", (e) => {
+        if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+        e.preventDefault();
+        if (!e.repeat) waehlen(e.key === "ArrowRight");
+      });
+      const ende = kastenOeffnen(form, async (wahl) => {
+        if (freundId === f.id) freundLaden();
+        if (wahl?.was === "verabreden") await verabreden(f, runde.titel[wahl.nr]);
+        else if (wahl) await nehmen(f, runde, wahl.nr, wahl.was);
+      });
+      zeigenKarte();
+      form.append(knopf("Später weiter", () => ende(null), "profil-leise"));
+      leisteUnten.querySelector(".profil-wischja")?.focus();
     }
 
     /**
@@ -750,7 +979,10 @@
         const knoepfe = el("div", "profil-knoepfe");
         if (f.spielt && !f.zusammen) knoepfe.append(mitschauKnopf(f));
         knoepfe.append(...einladeKnopf(f, "Zu mir einladen"));
-        if (knoepfe.childElementCount) zeile.append(knoepfe);
+        const zuZweit = el("div", "profil-knoepfe");
+        if (f.post) zuZweit.append(knopf("Was schauen wir?", () => aussuchen(f), "soft-action", "Ihr wischt beide durch dieselben Vorschläge. Mögt ihr dasselbe, ist es ein Treffer"),
+          knopf("Verabreden", () => verabreden(f), "soft-action", "Titel, Tag und Uhrzeit vorschlagen"));
+        for (const reihe of [knoepfe, zuZweit]) if (reihe.childElementCount) zeile.append(reihe);
         const wahl = el("div", "profil-status");
         for (const [name, text] of [["gespraech", "Chat"], ["vergleich", "Vergleich"], ["notizen", "Einstellungen"]]) {
           const k = knopf(text, () => ansichtZeigen(name), "");
@@ -1032,14 +1264,40 @@
         freundeZeichnen();
         const f = freundId ? freund() : null;
         if (freundId && !f) zeigen("freunde");
-        else if (f) { freundZeichnen(); if (seiteMarke !== JSON.stringify([f.letzte, f.karte])) freundLaden(); }
+        else if (f) { freundZeichnen(); if (seiteMarke !== marke(f)) freundLaden(); }
       }
       if (!nurFreunde) torZeichnen();
       wege.aufStand?.(stand);
     }
 
+    // Ein verabredeter Termin beginnt. Ohne Antwort geht er von selbst auf; gezaehlt
+    // wird im Hauptprozess, hier steht nur die Zahl dazu.
+    const beginn = el("dialog", "profil-kasten", null, { "aria-label": "Verabredet" });
+    if (!nurFreunde) document.body.append(beginn);
+    beginn.addEventListener("cancel", () => api.freundeTerminWarten());
+    let beginnUhr = 0;
+    function terminZeigen(t) {
+      clearInterval(beginnUhr);
+      if (!t) { if (beginn.open) beginn.close(); return; }
+      const bis = Date.now() + t.sekunden * 1000;
+      const rest = el("p", "profil-hinweis", "");
+      const zaehlen = () => { rest.textContent = `Geht in ${Math.max(0, Math.ceil((bis - Date.now()) / 1000))} Sekunden von selbst auf.`; };
+      const knoepfe = el("div", "profil-knoepfe");
+      const los = knopf("Jetzt starten", () => { beginn.close(); terminStarten(t.freund, t.termin).then((a) => { if (a?.text && !a.ok) wege.hinweis?.(a.text); }); }, "primary-action");
+      knoepfe.append(los, knopf("Nicht jetzt", () => { beginn.close(); api.freundeTerminWarten(); }));
+      const form = el("form", "");
+      form.append(el("h3", "", t.text), rest, knoepfe);
+      zaehlen();
+      beginnUhr = setInterval(zaehlen, 500);
+      beginn.replaceChildren(form);
+      if (!beginn.open) beginn.showModal();
+      los.focus();
+    }
+
     return {
       setzen,
+      terminZeigen,
+      zu() { for (const d of [kasten, beginn, dialog]) if (d.open) d.close(); },
       offen: () => dialog.open,
       /** Eine Ebene zurueck: vom Freund zur Liste. false heisst, weiter zurueck geht es nicht. */
       zurueck: () => reiter === "freund" && (zeigen("freunde"), true),
