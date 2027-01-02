@@ -353,6 +353,8 @@ const BELEG = {
   nochmal_drehen: /gefall|dabei|langweil|kenn|nochmal|noch mal|reroll|re roll|neu|andere|anderes|dreh|wurfel|wuerfel|again|other|spin|weiter/,
   watchparty: /watch ?party|party|raum|zusammen|gemeinsam|anderen|freunde|online|room|together|friends|teil|beitret|verlass/,
   qualitaet: /qualitat|qualitaet|aufloesung|auflosung|\d{3,4}\s*p|hd|bild|schaerfe|scharfe|quality|resolution|beste|niedrig|automatisch/,
+  // "Ach mal, zaehle ich es auf" setzte Bleach auf die Watchlist (30.12.2026).
+  watchlist: /list|merk|speicher|spater|spaeter|hinzu|vormerk|favorit|mediathek|drauf|dazu|setz|pack|leg|schreib|nimm|runter|raus|weg|losch|loesch|entfern|streich|save|later|add|remov|delet|put|take/,
   youtube_video: /video|clip|nummer|erste|zweite|dritte|vierte|funfte|fuenfte|letzte|youtube|number|first|second|third/
 };
 // Dasselbe je Wiedergabe-Aktion: "mach den Ton wieder an" ist kein
@@ -375,6 +377,7 @@ function planBelegen(schritte, satz) {
     if (schon.has(kennung)) return false;
     schon.add(kennung);
     if (BELEG[schritt.tool] && !BELEG[schritt.tool].test(flach)) return false;
+    if (schritt.tool === "einstellung" && !katalog.belegt(schritt, satz)) return false;
     if (schritt.tool === "wiedergabe" && BELEG_WIEDERGABE[schritt.aktion] && !BELEG_WIEDERGABE[schritt.aktion].test(flach)) return false;
     if (schritt.tool === "navigieren" && BELEG_ANSICHT[schritt.ziel] && !BELEG_ANSICHT[schritt.ziel].test(flach)) return false;
     // "Starten." wurde "naechste Folge" (15.12.2026): ein relativer Wechsel
@@ -594,7 +597,14 @@ const JA = /^(?:(?:ja|jo|jawohl|jep|genau|passt|mach|machs|das|es|bitte|mal|ruhi
 // zu tun. Kam er nur mit, weil das Mikrofon nach einem Weckwort offen war, bleibt
 // ELFIX still ("Ah, 15 Minuten Aufwand fuer sechs Stunden ist ganz okay" wurde am
 // 30.12.2026 beantwortet, samt Rueckfrage und wieder offenem Mikrofon).
-const GERICHTET = /^(?:hallo|hi|hey|servus|moin|guten \w+|gute nacht|danke|vielen dank|tschuss|bye|hello|thanks|thank you)\b|\b(?:elfix|du|dir|dich|dein\w*|bitte|kannst|konntest|will|mochte|you|please|can|want)\b/;
+// Ein blosses "du" genuegt nicht: so reden auch Freunde miteinander ("du hast
+// gelogen" wurde beantwortet).
+const GERICHTET = /^(?:hallo|hi|hey|servus|moin|guten \w+|gute nacht|danke|vielen dank|tschuss|bye|hello|thanks|thank you)\b|\b(?:elfix|bitte|kannst|konntest|ich (?:will|mochte|brauch\w*|hatte gern)|please|can you|could you|i want)\b/;
+// Eine Aufforderung steht vorn: "erzaehl mir einen Witz", "naja, suche nach ...".
+const VORREDE = /^(?:(?:ja|jo|na|naja|nein|ne|ok|okay|gut|also|und|aber|dann|jetzt|komm|bro|bruder|alter|oida|sag mal) )+/;
+const FORDERT = /^(?:erzahl|erzaehl|erklar|erklaer|sag|sage|nenn|nenne|beschreib|beschreibe|such|suche|find|finde|klick|klicke|hilf|rechne|ubersetz|uebersetz|empfiehl|lies|sing|frag|lass|tell|explain|say|search|click|help|translate|calculate)\b/;
+// "Ich schaue es mit Jakob" erzaehlt, "schau Bleach" ist ein Befehl.
+const ERZAEHLT = /\b(?:ich|wir|er|sie|man|ihr|i|we|he|she|they) (?:schau\w*|spiel\w*|start\w*|zeig\w*|offn\w*|oeffn\w*|mach\w*|watch\w*|play\w*|start\w*|open\w*)\b/g;
 const FRAGT = /^(?:(?:und|aber|also|sag|sag mal|ok|okay) )*(?:was|wer|wie|wo|wann|warum|wieso|weshalb|welche\w*|wieviel|wie viele|gibt|ist|sind|hat|habe|kann|soll|lauft|what|who|how|where|when|why|which|is|are|does|do)\b/;
 const NEIN = /^(?:nein|na|naa|nö|noe|nicht|lieber nicht|abbrechen|stopp|halt|no|nope|cancel|non|nessuno)(?:\s|$)/;
 
@@ -1937,8 +1947,14 @@ function erstellen(wege) {
     // gesagt - dann sprechen die Ergebnisse der Schritte fuer sich.
     if (plan.antwort && plan.sprache !== s) plan = { ...plan, antwort: "" };
     const flachSatz = befehle.flach(satz);
-    const nebenbei = ["weckwort", "nachfrage"].includes(quelle) && !plan.schritte.length && (plan.antwort || plan.frage || quelle === "nachfrage") && !(kiFrageVorher && !kiFrageVorher.plauderei)
-      && !/\?\s*$/.test(satz) && !GERICHTET.test(flachSatz) && !FRAGT.test(flachSatz) && !START_VERB.test(flachSatz)
+    // Das Modell hat etwas geplant, wovon im Satz nichts steht: auch das ist Gerede.
+    const erfunden = planRoh.schritte.length > 0 && !plan.schritte.length;
+    const wort = plan.antwort || plan.frage;
+    const aufforderung = flachSatz.replace(VORREDE, "");
+    const nebenbei = ["weckwort", "nachfrage"].includes(quelle) && !plan.schritte.length && (wort || erfunden || quelle === "nachfrage") && !(kiFrageVorher && !kiFrageVorher.plauderei)
+      && !/\?\s*$/.test(satz) && !GERICHTET.test(flachSatz) && !FRAGT.test(flachSatz) && !FRAGE_VORN.test(flachSatz) && !TITEL_FRAGE.test(flachSatz) && !VORSCHLAG.test(flachSatz)
+      && !START_VERB.test(flachSatz.replace(ERZAEHLT, " "))
+      && !FORDERT.test(aufforderung) && !BEFEHLSVERB.test(aufforderung.split(" ")[0])
       && !aktionImSatz(satz) && !MAG_NICHT.test(flachSatz) && !titelklang.finden(satz, bibliothek().eintraege);
     if (nebenbei) {
       protokoll("Nicht an ELFIX gerichtet - keine Antwort");

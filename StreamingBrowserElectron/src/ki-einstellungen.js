@@ -245,6 +245,27 @@ function ausSatz(schritt, satz) {
   return { ...schritt, name: eintrag.id, ...(treffer.length === 1 ? { wert: treffer[0].name } : {}) };
 }
 
+// Kommen in jedem zweiten Satz vor und sagen nichts ueber eine Einstellung.
+const ALLERWELT = new Set(["serie", "serien", "folge", "folgen", "film", "filme", "elfix", "jede", "jeder", "beim", "nach", "wenn", "ansehen", "nicht", "alle", "dem", "runde", "stand"]);
+// Ein Schaltwort: das Verb, oder "an", "aus" ... am Ende. Mitten im Satz ist "ein"
+// nur ein Artikel und "auf" irgendetwas.
+const SCHALTET = /\b(?:(?:um|ein|aus|ab)?schalt\w*|(?:de)?aktivier\w*|stell\w*|mach|macht|dreh\w*|setz|setze|wechsel\w*|nicht mehr|enable|disable|turn|switch|change)\b|\b(?:an|aus|ein|auf|ab|weg|rein|raus|on|off)(?: (?:bitte|wieder|jetzt|mal|lassen|haben|machen|please|again))*[^a-z0-9]*$/;
+
+/**
+ * Spricht der Satz ueberhaupt von einer Einstellung? Das Modell machte aus
+ * "Achivement.", "ich weiss." und "Du sagst immer das selbe." dreimal "Sprache
+ * je Serie merken" (30.12.2026) - ohne ein Wort davon und ohne "an" oder "aus".
+ */
+function belegt(schritt, satz) {
+  const f = ` ${flach(satz)} `;
+  if (SCHALTET.test(f)) return true;
+  const eintrag = NACH_ID.get(schritt.name);
+  if (!eintrag) return true;
+  const worte = flach([eintrag.id.replace(/_/g, " "), eintrag.name, schritt.wert || "", ...(eintrag.werte || []).flatMap((x) => [x.name, ...x.worte]), ...Object.keys(eintrag.worte || {})].join(" ")).split(" ");
+  if (worte.some((wort) => wort.length > 2 && !ALLERWELT.has(wort) && f.includes(` ${wort.slice(0, 5)}`))) return true;
+  return ausSatz(schritt, satz).name !== schritt.name;
+}
+
 function lesen(objekt, pfad) {
   return String(pfad).split(".").reduce((teil, schluessel) => (teil && typeof teil === "object" ? teil[schluessel] : undefined), objekt);
 }
@@ -278,4 +299,4 @@ function zeile(e) {
       : `${e.id}(${e.min}-${e.max})`);
 }
 
-module.exports = { KATALOG, pruefen, ausSatz, lesen, setzen, beschreibung, IDS: KATALOG.map((e) => e.id) };
+module.exports = { KATALOG, pruefen, ausSatz, belegt, lesen, setzen, beschreibung, IDS: KATALOG.map((e) => e.id) };

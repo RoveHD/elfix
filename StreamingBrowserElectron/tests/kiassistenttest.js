@@ -365,7 +365,7 @@ const plan = (schritte, antwort = "", mehr = {}) => ({ sprache: "de", schritte, 
     && /Watchlist/.test(letzte(nav.log.antworten)?.text || "") && !/nicht verstanden/.test(letzte(nav.log.antworten)?.text || ""),
   JSON.stringify(letzte(nav.log.antworten)));
   const unsinn = buehne({ plaene: [plan([{ tool: "navigieren", ziel: "start" }])] });
-  await sag(unsinn, "öf");
+  await unsinn.a.verarbeiten({ text: "öf", roh: "öf", quelle: "chat" });
   pruefe("Ohne Beleg im Satz keine Ansicht (\"öf\" ist nicht die Startseite)", !unsinn.log.navigiert.length);
   pruefe("Zwei-Wort-Fetzen bleiben in der eingestellten Sprache", /verstanden/.test(letzte(unsinn.log.antworten)?.text || ""), JSON.stringify(letzte(unsinn.log.antworten)));
 
@@ -492,6 +492,33 @@ const plan = (schritte, antwort = "", mehr = {}) => ({ sprache: "de", schritte, 
   pruefe("Eine Frage auch", /384/.test(letzte(gerede.log.antworten)?.text || ""));
   await gerede.a.verarbeiten({ text: "das Essen war gut gestern", roh: "das Essen war gut gestern", quelle: "chat" });
   pruefe("Im Chat getippt gilt alles ELFIX", /Schoen/.test(letzte(gerede.log.antworten)?.text || ""));
+
+  // Woertlich aus dem Protokoll vom 29. bis 31.12.2026, samt dem, was das Modell
+  // daraus machte: nebenbei Gesagtes darf weder beantwortet noch ausgefuehrt werden.
+  const merken = (an) => [{ tool: "einstellung", name: "sprache_merken", an }];
+  const mitschnitt = (satz, schritte, quelle, antwort = "Hallo! Wie kann ich dir helfen?") => {
+    const b = buehne({ laeuft: SPIELER, lage: LAGE, bibliothek: [{ titel: "Bleach", url: `${ANIWORLD}/bleach` }], plaene: [plan(schritte, schritte.length ? "" : antwort)] });
+    return b.a.verarbeiten({ text: satz, roh: satz, quelle }).then(() => b.log);
+  };
+  const getan = (log) => log.einstellung.length + log.watchlist.length + log.gesteuert.length + log.spieler.length + log.fassung.length + log.geoeffnet.length + log.navigiert.length;
+  for (const [satz, schritte] of [["Das ist geil.", []], ["geschaut.", []], ["Elmos.", []], ["Ich.", []], ["Hahaha, leer.", []], ["Buhu so, du hast gelogen.", []], ["zum Glück auch", []],
+    ["Neun, achtzehn.", [{ tool: "folge", relativ: 9 }, { tool: "folge", relativ: 18 }]], ["Achivement.", merken(true)], ["ich weiß.", merken(true)], ["Du sagst immer das selbe.", merken(false)],
+    ["Das sollst fucking einstellen nochmal.", merken(true)], ["Das ist ein Hund.", merken(true)], ["Ach mal, zähle ich es auf.", [{ tool: "watchlist", aktion: "hinzufuegen", titel: "Bleach" }]],
+    ["Ja, ich weiß, was es gibt. Ich schaue es mit Jakob. Soll's mal.", [{ tool: "wiedergabe", aktion: "abspielen" }, { tool: "fassung", ton: "deutsch" }, { tool: "untertitel", an: false }]]]) {
+    for (const quelle of ["weckwort", "nachfrage"]) {
+      const log = await mitschnitt(satz, schritte, quelle);
+      pruefe(`Nebenbei gesagt (${quelle}): "${satz}"`, !log.antworten.length && !getan(log), JSON.stringify([log.antworten, log.einstellung, log.watchlist]));
+    }
+  }
+  // Und was gemeint ist, kommt weiter durch.
+  for (const [satz, schritte] of [["Nein, lass es an.", merken(true)], ["Sprache je Serie merken an.", merken(true)], ["schalt das Intro aus", [{ tool: "einstellung", name: "elfix_intro", an: false }]],
+    ["Bleach auf die Watchlist", [{ tool: "watchlist", aktion: "hinzufuegen", titel: "Bleach" }]], ["stopp", [{ tool: "wiedergabe", aktion: "pause" }]]]) {
+    pruefe(`Befehl bleibt Befehl: "${satz}"`, getan(await mitschnitt(satz, schritte, "weckwort")) > 0);
+  }
+  for (const satz of ["Erzähl mir einen Witz", "Hilf mir", "Rechne zwölf mal acht", "Ich will was Lustiges", "Was kannst du so noch?", "Lohnt sich Bleach"]) {
+    pruefe(`Wird beantwortet: "${satz}"`, (await mitschnitt(satz, [], "weckwort", "Gern.")).antworten.length === 1);
+  }
+  pruefe("Ein Befehl ohne brauchbaren Plan bekommt eine Rueckmeldung", (await mitschnitt("Naja, suche nach Don Tendo.", merken(true), "weckwort")).antworten.length === 1);
 
   const frageTon = buehne({ plaene: [plan([{ tool: "einstellung", name: "lautstaerke_angleichen", an: true }])] });
   await sag(frageTon, "lohnt sich attack on titan");

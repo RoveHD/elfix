@@ -7,6 +7,11 @@ Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
 - **Freunde und Watchparty:** Schaut ein Freund schon mit dir, steht dort „Ihr schaut zusammen“ statt „Mitschauen fragen“ und „Zu mir einladen“. Bisher klappte das nur in Räumen, die über „Mitschauen“ entstanden sind, jetzt in jedem Raum, am PC, Handy und Fernseher.
 - **Titelbilder im Freunde-Menü:** Bricht ein Bild beim Laden ab, versucht ELFIX es noch einmal. Klappt auch das nicht, steht dort der Anfangsbuchstabe statt eines kaputten Bildes.
+- **Hey ELFIX redet nicht mehr dazwischen.** Nebenbei Gesagtes wie „Das ist geil.“, „ich weiß.“ oder
+  „du hast gelogen“ bleibt unbeantwortet. Die KI hatte aus solchen Sätzen auch Befehle gemacht und
+  zum Beispiel „Sprache je Serie merken“ umgestellt oder Bleach auf die Watchlist gesetzt – auch das
+  passiert nicht mehr. Umgekehrt werden Aufforderungen wie „Erzähl mir einen Witz“ oder „Hilf mir“
+  wieder beantwortet; die waren seit 2.1.34 verschluckt worden.
 
 ## 2.1.36 — 31. Dezember 2026
 
