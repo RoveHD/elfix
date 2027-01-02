@@ -49,6 +49,7 @@ async function handy() {
   await h.rufe("profil-bruecke.starten", { dateien: {}, ordner: [], fernseher: false, name: "Elias" });
   await h.rufe("freunde-bruecke.starten", "");
   await h.rufe("freunde-bruecke.konfigurieren", { serverUrl: RELAY, abgleich: false });
+  h.raeume = raeume;
   h.auftrag = (was, ...werte) => h.rufe("freunde-bruecke.auftrag", was, werte);
   h.jetzt = () => h.rufe("freunde-bruecke.stand");
   return h;
@@ -198,6 +199,27 @@ function rechner() {
   h.getan.length = 0;
   const an = await h.auftrag("einladung", david.id, true);
   pruefe("Annehmen oeffnet den Titel", an.ok && await bis(() => h.getan.find((t) => t.was === "oeffnen")), [an, h.getan]);
+
+  // --- Zusammen in einem Dauerraum, ganz ohne "Mitschauen" (Meldung vom 2.1.2027) ---
+  const folge = "https://aniworld.to/anime/stream/naruto/staffel-1/episode-3";
+  h.fest.push("Bangus"); h.raeume();
+  r.raeume(raum, "Bangus");
+  await bis(() => r.wp.status().rooms.find((x) => x.room === "Bangus")?.connected);
+  r.wp.teilen({ key: "serie:naruto", title: "Naruto", url: folge, type: "serie", providerName: "AniWorld", season: 1, episode: 3 }, "Bangus");
+  await bis(async () => (await h.rufe("watchparty-bruecke.eintraege")).some((e) => e.key === "serie:naruto"));
+  await h.rufe("watchparty-bruecke.beitreten", "serie:naruto", "Bangus");
+  r.wp.beitreten("serie:naruto", "Bangus");
+  await h.rufe("freunde-bruecke.spielt", { titel: "Naruto", url: folge, staffel: 1, folge: 3, typ: "serie" });
+  r.f.spieltSetzen({ titel: "Naruto", staffel: 1, folge: 3 });
+  await bis(async () => (await h.jetzt()).freunde[0].schaut && (await h.rufe("watchparty-bruecke.lageFuer", folge)).room === "Bangus");
+  await bis(() => r.wp.eintraege().find((e) => e.key === "serie:naruto")?.joined);
+  pruefe("Dieselbe Folge allein ist noch nicht zusammen", (await h.jetzt()).freunde[0].zusammen === false, (await h.jetzt()).freunde[0]);
+  const hier = { url: folge, season: 1, episode: 3, position: 5, paused: false, duration: 1400 };
+  await h.rufe("watchparty-bruecke.meldeStand", "serie:naruto", hier, "Bangus");
+  r.wp.meldeStand("serie:naruto", hier, "Bangus");
+  pruefe("Auch im Dauerraum: ihr schaut zusammen", await bis(() => h.stand.freunde?.[0]?.zusammen === true && h.stand.freunde[0].lage === "Ihr schaut zusammen"), h.stand.freunde);
+  r.wp.verlasseStand("serie:naruto", "Bangus");
+  pruefe("Geht David aus der Runde, kann man ihn wieder fragen", await bis(() => h.stand.freunde?.[0]?.zusammen === false), h.stand.freunde);
 
   // --- Weg und wieder da ---
   await h.rufe("freunde-bruecke.wach", false);

@@ -115,6 +115,21 @@ app.whenReady().then(async () => {
     assert.deepEqual(await js("[q('.profil-empfehlung strong').textContent, q('.profil-empfehlung-leer')?.textContent, document.querySelectorAll('.profil-empfehlung img').length]"), ["One Piece (2023)", "O", 0]);
     await js("antwort = vorEmpfehlung; knopf('Freunde', '.profil-reiter').click(); ruhe()");
   });
+  await pruefe("Ein abgebrochenes Titelbild bekommt einen zweiten Versuch und dann einen Ersatz", async () => {
+    // Der Vergleich ist zu: dort laedt ein lazy-Bild nicht von selbst, jeder Fehler hier ist gestellt.
+    await js(`(() => { window.vorBild = antwort; const wer = { woche: { folgen: 1, sekunden: 1 }, gesamt: { folgen: 1, sekunden: 1, fertig: 1 }, genres: [], erfolge: 1, level: 1 };
+      antwort = (name) => name !== 'freundeSeite' ? { ok: true } : { ok: true, folgen: [], zeichen: [], verlauf: [], vergleich: { ich: wer, er: wer, genres: [], gemeinsamGesamt: 0, gemeinsame: [],
+        beide: [{ titel: 'InuYasha', genres: [], bild: 'http://127.0.0.1:9/a.jpg', url: 'x' }, { titel: 'Loki', genres: [], bild: '', url: 'y' }] } }; })()`);
+    await js("neu((s) => { for (const f of s.freunde.freunde) f.letzte = Date.now() + 9000; }); q('.teil-liste .profil-mensch').click(); ruhe()");
+    const wand = "[...document.querySelectorAll('#d .teil-vergleich .profil-wand button')].map((b) => b.firstChild.tagName + ':' + b.textContent)";
+    const fehler = "q('.teil-vergleich .profil-wand img')?.dispatchEvent(new Event('error')); 0";
+    assert.deepEqual(await js(wand), ["IMG:InuYasha", "SPAN:LLoki"]);
+    await js(fehler);
+    assert.deepEqual(await js(wand), ["IMG:InuYasha", "SPAN:LLoki"]);
+    await js(fehler);
+    assert.deepEqual(await js(wand), ["SPAN:IInuYasha", "SPAN:LLoki"]);
+    await js("antwort = vorBild; knopf('← Alle Freunde').click(); ruhe()");
+  });
   await pruefe("Chat, Vergleich und Einstellungen einzeln; Verlauf nach Tagen; der Vergleich nach Vorsprung", async () => {
     await js(`(() => { const jetzt = Date.now(); const wer = (n) => ({ woche: { folgen: n, sekunden: n * 1400 }, gesamt: { folgen: n * 10, sekunden: n * 9000, fertig: n }, genres: [], erfolge: n, level: n });
       const serie = (titel, vorn, ich, er) => ({ titel, vorn, bild: '', ich, er }); const f = (folge) => ({ staffel: 1, folge });

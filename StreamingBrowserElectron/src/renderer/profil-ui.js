@@ -33,6 +33,23 @@
     return kreis;
   }
 
+  /**
+   * Ein Titelbild, das nie als kaputter Rahmen stehen bleibt. Bricht das Laden ab,
+   * gibt es einen zweiten Versuch; klappt auch der nicht, steht dort `ersatz()`.
+   */
+  function titelbild(adresse, ersatz) {
+    if (!adresse) return ersatz();
+    const poster = el("img", "", null, { alt: "", loading: "lazy", referrerPolicy: "no-referrer", src: adresse });
+    let versuche = /^https?:/i.test(adresse) ? 1 : 0;
+    poster.addEventListener("error", () => {
+      if (versuche <= 0) { poster.replaceWith(ersatz()); return; }
+      versuche -= 1;
+      setTimeout(() => { poster.src = adresse; }, 1200);
+    });
+    return poster;
+  }
+  const anfang = (titel, klasse) => el("span", klasse, ([...String(titel || "").trim()][0] || "?").toUpperCase(), { "aria-hidden": "true" });
+
   function schautText(spielt) {
     if (!spielt?.titel) return "";
     const folge = spielt.staffel && spielt.folge ? ` · S${spielt.staffel} F${spielt.folge}` : spielt.folge ? ` · Folge ${spielt.folge}` : "";
@@ -257,7 +274,7 @@
         const wand = el("div", "profil-wand");
         for (const t of (wege.titel?.() || []).slice(0, 60)) {
           const k = el("button", "", null, { type: "button", title: t.titel, "aria-label": t.titel });
-          k.append(el("img", "", null, { src: t.bild, alt: "", loading: "lazy" }));
+          k.append(titelbild(t.bild, () => anfang(t.titel, "profil-wand-leer")));
           k.addEventListener("click", async () => {
             const antwort = await tun(() => api.profilBildHolen(t.id), "Bild übernommen. Noch speichern.");
             try { if (antwort?.bild) { foto = await zuschneiden(antwort.bild); fotoZeigen(); } } catch { melden("Das Bild ließ sich nicht lesen.", true); }
@@ -604,12 +621,7 @@
       if (n.art === "empfehlung") {
         const karte = el("div", "profil-empfehlung");
         // Ohne Bild, oder wenn es nicht laedt: der Anfangsbuchstabe statt eines kaputten Rahmens.
-        const platzhalter = () => el("span", "profil-empfehlung-leer", ([...String(n.titel)][0] || "?").toUpperCase(), { "aria-hidden": "true" });
-        if (n.bild) {
-          const poster = el("img", "", null, { src: n.bild, alt: "", loading: "lazy", referrerPolicy: "no-referrer" });
-          poster.addEventListener("error", () => poster.replaceWith(platzhalter()), { once: true });
-          karte.append(poster);
-        } else karte.append(platzhalter());
+        karte.append(titelbild(n.bild, () => anfang(n.titel, "profil-empfehlung-leer")));
         const text = el("div", "");
         text.append(el("small", "", n.eigen ? "Du empfiehlst" : `${rufname(f)} empfiehlt dir`), el("strong", "", n.titel),
           ...(n.anbieter ? [el("small", "", n.anbieter)] : []), ...(n.text ? [el("p", "", `„${n.text}“`)] : []));
@@ -700,7 +712,7 @@
         gruppe.append(el("h5", "", `${name} · ${serien.length}`));
         for (const s of alles ? serien : serien.slice(0, 4)) {
           const zeile = el("div", "profil-serie");
-          zeile.append(s.bild ? el("img", "", null, { src: s.bild, alt: "", loading: "lazy", referrerPolicy: "no-referrer" }) : el("span", "profil-serie-leer", "", { "aria-hidden": "true" }), el("strong", "", s.titel));
+          zeile.append(titelbild(s.bild, () => el("span", "profil-serie-leer", "", { "aria-hidden": "true" })), el("strong", "", s.titel));
           const gleich = !s.vorn;
           const staende = el("span", "profil-staende");
           if (gleich) staende.append(el("b", "", folgeText(s.ich)));
@@ -798,7 +810,7 @@
           const wand = el("div", "profil-wand ist-gross");
           for (const t of v.beide) {
             const k = el("button", "", null, { type: "button", title: `${t.titel} · ${t.genres.join(", ")}` });
-            k.append(...(t.bild ? [el("img", "", null, { src: t.bild, alt: "", loading: "lazy" })] : []), el("span", "", t.titel));
+            k.append(titelbild(t.bild, () => anfang(t.titel, "profil-wand-leer")), el("span", "", t.titel));
             k.addEventListener("click", () => empfehlenAn(f, { titel: t.titel, url: t.url, anbieter: t.anbieter, bild: t.bild }));
             wand.append(k);
           }

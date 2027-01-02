@@ -103,6 +103,20 @@ async function anschieben({ eigen = false, andere = false, da = true }) {
   return befehle.join();
 }
 
+// Echter Code: wer schon mitschaut, wird nicht gefragt - in jedem Raum (Meldung vom 2.1.2027).
+{
+  const MAIN = fs.readFileSync(path.join(__dirname, "../src/main.js"), "utf8").replace(/\r/g, "");
+  const { schautMit } = require("../src/freunde-app");
+  const bleach = { titel: "Bleach", staffel: 11, folge: 3 };
+  const wer = (freund, { andere = ["Jakob"], raum = "Bangus", rundenRaum = raum, hier = bleach, temp = "" } = {}) => new Function("spielerRunde", "rundeZuletzt", "tempRaeume", "laeuftHier", "schautMit", "profilStand",
+    `return ${funktion(MAIN, "function spielerFreundeStand(")}`)(() => (raum ? { raum } : null), { raum: rundenRaum, andere }, { mit: () => temp }, hier, schautMit)({ profile: [], freunde: { freunde: [{ id: "j", online: true, ...freund }] } }).freunde.freunde[0].zusammen;
+  const jakob = { name: "Jakob", spielt: bleach };
+  const lage = [wer(jakob), wer(jakob, { andere: ["Jakobs PC"] }), wer({ name: "Jakob", spielt: null }), wer({ name: "jakob ", spielt: null }),
+    wer(jakob, { andere: [] }), wer(jakob, { raum: "" }), wer(jakob, { rundenRaum: "Alt" }), wer({ ...jakob, online: false }),
+    wer({ name: "Mia", spielt: { ...bleach, folge: 4 } }), wer({ name: "Mia", spielt: null }), wer({ name: "Mia", spielt: bleach }, { andere: [], temp: "Bangus" })];
+  pruefe("Name oder dieselbe Folge genuegt; allein, woanders oder offline nicht", lage.join() === "true,true,true,true,false,false,false,false,false,false,true", lage.join());
+}
+
 // Echter Code aus dem Relay: nur verlassene Freundes-Raeume verschwinden.
 {
   const RELAY = fs.readFileSync(path.join(__dirname, "../../sync-server/server.js"), "utf8").replace(/\r/g, "");

@@ -3,6 +3,11 @@
 Alle Versionen von ELFIX, neueste zuerst. Die Eintraege stammen aus den
 Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
+## 2.1.37 — 2. Januar 2027
+
+- **Freunde und Watchparty:** Schaut ein Freund schon mit dir, steht dort „Ihr schaut zusammen“ statt „Mitschauen fragen“ und „Zu mir einladen“. Bisher klappte das nur in Räumen, die über „Mitschauen“ entstanden sind, jetzt in jedem Raum, am PC, Handy und Fernseher.
+- **Titelbilder im Freunde-Menü:** Bricht ein Bild beim Laden ab, versucht ELFIX es noch einmal. Klappt auch das nicht, steht dort der Anfangsbuchstabe statt eines kaputten Bildes.
+
 ## 2.1.36 — 31. Dezember 2026
 
 - **Keine Anbieterseiten mehr aus Versehen (Handy und Fernseher):** Eine Serie von AniWorld oder S.to öffnet jetzt immer die Folgenliste im Player. Seit dem Umbau der beiden Seiten landete man stattdessen oft auf der Seite des Anbieters. Dorthin führen nur noch die eigenen Knöpfe dafür.

@@ -197,7 +197,8 @@
 .profil-wand img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .profil-wand.ist-gross { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); max-height: none; }
 .profil-wand.ist-gross button { display: grid; grid-template-rows: minmax(0, 1fr) auto; }
-.profil-wand.ist-gross span { padding: 5px 7px 7px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profil-wand .profil-wand-leer { display: grid; place-items: center; width: 100%; height: 100%; padding: 0; font-size: 26px; font-weight: 800; color: var(--text-secondary); }
+.profil-wand.ist-gross span:not(.profil-wand-leer) { padding: 5px 7px 7px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .profil-dabei { display: flex; flex-wrap: wrap; gap: 8px; }
 .profil-dabei-knopf { display: flex; align-items: center; gap: 9px; min-height: 48px; padding: 4px 16px 4px 5px; border-radius: 26px; background: color-mix(in srgb, var(--text), transparent 90%); color: var(--text); font-size: 14px; }
 .profil-dabei-knopf .profil-bild { width: 38px; height: 38px; }

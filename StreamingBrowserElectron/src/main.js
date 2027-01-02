@@ -152,7 +152,7 @@ const ablage = require("./ablage");
 const profile = require("./profile");
 const profilSchutz = require("./profil-schutz");
 const { Freunde } = require("./freunde");
-const { FreundeApp } = require("./freunde-app");
+const { FreundeApp, schautMit } = require("./freunde-app");
 const freundePost = require("./freunde-post");
 const profilSprache = require("./profil-sprache");
 const freundeKarte = require("./freunde-karte");
@@ -10031,9 +10031,19 @@ let geraeteSpiegel = null;
 let geraeteFolgestaende = false;
 let geraeteLiveAdresse = "";
 
+// Was hier laeuft, so benannt, wie es auch Freunde voneinander sehen.
+let laeuftHier = null;
+
+function laeuftHierSetzen(neu) {
+  if (JSON.stringify(neu) === JSON.stringify(laeuftHier)) return;
+  laeuftHier = neu;
+  profilStandSenden();
+}
+
 function geraeteWiedergabeMelden(url, titel, messwert) {
   if (!messwert || messwert.ended || !(Number(messwert.duration) > 0)) {
     geraeteLiveAdresse = "";
+    laeuftHierSetzen(null);
     geraete.liveSetzen(null);
     freundeSpieltMelden();
     return;
@@ -10046,7 +10056,9 @@ function geraeteWiedergabeMelden(url, titel, messwert) {
     position: sanitizePositiveNumber(messwert.currentTime),
     duration: sanitizePositiveNumber(messwert.duration), paused: Boolean(messwert.paused)
   });
-  freundeSpieltMelden(cleanBaseMediaTitle(titel, url) || titelAusSlug(mediaSlugFromUrl(url)), folge?.season, folge?.episode);
+  const name = cleanBaseMediaTitle(titel, url) || titelAusSlug(mediaSlugFromUrl(url));
+  freundeSpieltMelden(name, folge?.season, folge?.episode);
+  laeuftHierSetzen({ titel: name, staffel: folge?.season || 0, folge: folge?.episode || 0 });
 }
 
 const geraete = new Geraeteabgleich({
@@ -10473,7 +10485,7 @@ async function mitschauBeitreten({ von, raum, key }, name) {
  * Laeuft sie bei einem anderen, bleibt sie in Ruhe: dann holt der normale
  * Beitritt auf, und ein eigener Start zoege alle an die falsche Stelle.
  */
-let rundeZuletzt = { raum: "", laeuft: false };
+let rundeZuletzt = { raum: "", laeuft: false, andere: [] };
 async function rundeAnschieben(raum) {
   const hier = () => spielerRunde()?.raum === raum;
   await wartenBis(() => hier() && spielerTakt.at > 0, 60000, "");
@@ -10711,8 +10723,10 @@ function profilStandSenden() {
  */
 function spielerFreundeStand(stand = profilStand()) {
   const raum = spielerRunde()?.raum || "";
+  const andere = raum && rundeZuletzt.raum === raum ? rundeZuletzt.andere : [];
   return { ...stand, profile: stand.profile.filter((p) => p.aktiv),
-    freunde: { ...stand.freunde, freunde: stand.freunde.freunde.map((f) => ({ ...f, zusammen: Boolean(raum && f.online && f.spielt && tempRaeume.mit(f.id) === raum) })) } };
+    freunde: { ...stand.freunde, freunde: stand.freunde.freunde.map((f) => ({ ...f,
+      zusammen: Boolean(raum) && (Boolean(f.online && f.spielt && tempRaeume.mit(f.id) === raum) || schautMit(f, laeuftHier, andere)) })) } };
 }
 
 function profilGeaendert() {
@@ -18180,7 +18194,11 @@ function sendWatchpartyWatchstate(nachricht) {
   // Dieselben Angaben dreifach: Kopfzeile, Player und Karten.
   if (istOffen) {
     zeigeLeisteImPlayer(mitglieder);
-    rundeZuletzt = { raum: String(nachricht.room || raum || ""), laeuft: mitglieder.some((m) => !m.me && !m.paused) };
+    const vorher = rundeZuletzt;
+    rundeZuletzt = { raum: String(nachricht.room || raum || ""), laeuft: mitglieder.some((m) => !m.me && !m.paused),
+      andere: mitglieder.filter((m) => !m.me).map((m) => m.name) };
+    // Kommt oder geht jemand, aendert sich im Freunde-Menue, wer noch gefragt werden kann.
+    if (vorher.raum !== rundeZuletzt.raum || vorher.andere.join("\n") !== rundeZuletzt.andere.join("\n")) profilStandSenden();
     spielerVorbereitungsAnzeige = nachricht.preparation
       ? { ...nachricht.preparation, key: nachricht.key, room: nachricht.room || raum,
         myId: watchparty.geraetId } : null;

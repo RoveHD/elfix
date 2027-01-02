@@ -58,6 +58,8 @@
   let fluechtig = new Set();
   /** Wer in welchem Titel gerade wo steht - der letzte Stand des Relays. */
   const staende = new Map();
+  // Wird gerufen, wenn in einer Runde jemand kommt oder geht.
+  let wechsel = () => {};
   let ytQueueRoom = "";
   /** Das Player-Promise meldet damit erst nach Seek und Pufferung Bereitschaft. */
   const MELDE_BEREIT = "__elfix:wp:bereit:";
@@ -93,7 +95,12 @@
       onDeviceIdentity: (identitaet) => ereignis("watchparty:identitaet", identitaet),
       onControl: (steuerung) => ereignis("watchparty:steuerung", steuerung),
       onWatchstate: (stand) => {
-        if (stand && stand.key) staende.set(`${stand.room || ""}|${stand.key}`, stand.members || []);
+        if (stand && stand.key) {
+          const wer = () => andereNamen(stand.key, stand.room).join("\n");
+          const vorher = wer();
+          staende.set(`${stand.room || ""}|${stand.key}`, stand.members || []);
+          if (wer() !== vorher) wechsel();
+        }
         ereignis("watchparty:stand", stand);
       },
       onChat: (zeile) => ereignis("watchparty:chat", zeile),
@@ -1214,9 +1221,17 @@
     return (staende.get(`${room || ""}|${key}`) || []).some((m) => m && m.id !== ich && !m.paused);
   }
 
+  /** Die Namen der anderen, die den Titel in dieser Runde gerade schauen. */
+  function andereNamen(key, room) {
+    const ich = raeume ? raeume.geraetId : "";
+    return (staende.get(`${room || ""}|${key}`) || []).filter((m) => m && m.id !== ich).map((m) => String(m.name || ""));
+  }
+
   // Als Modul im Kern erreichbar: Java ruft "watchparty-bruecke.konfigurieren".
   module.exports = Object.assign({
     andereSpielen,
+    andereNamen,
+    beiWechsel: (rueckruf) => { wechsel = rueckruf; },
     konfigurieren,
     status,
     eintraege,

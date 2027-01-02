@@ -6290,6 +6290,7 @@ function wrappedPosterwand(poster) {
       bild.src = eintrag.bild;
       bild.alt = "";
       bild.loading = "lazy";
+      bild.addEventListener("error", () => bild.remove(), { once: true });
       band.append(bild);
     }
     wand.append(band);
@@ -6809,6 +6810,7 @@ function wrappedPoster(bild) {
   knoten.className = "wrapped-poster";
   knoten.src = bild;
   knoten.alt = "";
+  knoten.addEventListener("error", () => knoten.remove(), { once: true });
   return knoten;
 }
 

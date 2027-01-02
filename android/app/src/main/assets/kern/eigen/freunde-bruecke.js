@@ -15,7 +15,7 @@
  */
 (function () {
   const { Freunde } = require("freunde");
-  const { FreundeApp } = require("freunde-app");
+  const { FreundeApp, schautMit } = require("freunde-app");
   const { ZEICHEN } = require("freunde-post");
   const freundeKarte = require("freunde-karte");
   const { TempRaeume } = require("temp-raeume");
@@ -123,6 +123,7 @@
       }
     });
     profile.beiAenderung(abgleichen);
+    runde.beiWechsel(melden);
     setInterval(() => { for (const raum of raeume.faellig(inBenutzung)) raumVerlassen(raum); }, 10000);
     return stand();
   }
@@ -214,6 +215,7 @@
   function spielt(neu) {
     laeuft = neu && neu.url ? neu : null;
     spieltMelden();
+    if (client) melden();
     return true;
   }
 
@@ -511,7 +513,9 @@
     for (const [id, at] of gefragt) if (nun - at > MITSCHAUEN_GILT_MS) gefragt.delete(id);
     const profil = aktives();
     const status = client.status();
-    const hier = laeuft ? runde.lageFuer(laeuft.url).room : "";
+    const lageHier = laeuft ? runde.lageFuer(laeuft.url) : {};
+    const hier = lageHier.room || "";
+    const andere = hier ? runde.andereNamen(lageHier.key, hier) : [];
     const folge = (s) => (s.folge ? ` · S${s.staffel || 1} F${s.folge}` : "");
     const rang = (f) => (f.spielt ? 0 : f.online ? 1 : 2);
     const code = (status.ich && status.ich.code) || "";
@@ -528,7 +532,7 @@
       vergleichen: Boolean(profil.vergleichen),
       freunde: app.liste().sort((a, b) => rang(a) - rang(b) || Number(b.favorit) - Number(a.favorit) || b.letzte - a.letzte).map((f) => {
         // Wer schon mit in der Runde sitzt, braucht weder Frage noch Einladung.
-        const zusammen = Boolean(hier && f.online && f.spielt && raeume.mit(f.id) === hier);
+        const zusammen = Boolean(hier) && (Boolean(f.online && f.spielt && raeume.mit(f.id) === hier) || schautMit(f, laeuft, andere));
         return { ...person(f), echt: f.name, spitz: f.spitz, online: f.online === true, schaut: Boolean(f.online && f.spielt), stoeren: Boolean(f.stoeren),
           favorit: f.favorit, melden: f.melden, sicht: f.sicht !== false, post: f.post, ungelesen: f.ungelesen, karte: f.karte, zusammen,
           gefragt: gefragt.has(f.id),

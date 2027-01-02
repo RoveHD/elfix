@@ -250,4 +250,23 @@ class FreundeApp {
   }
 }
 
-module.exports = { FreundeApp };
+const gleichgemacht = (text) => String(text || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+
+/**
+ * Sitzt dieser Freund schon mit in der Runde? Das Relay verraet absichtlich nicht,
+ * welches Geraet eines Raums zu welchem Freund gehoert. Es genuegt, was ohnehin da
+ * ist: entweder heisst einer der anderen so wie der Freund, oder er schaut genau
+ * die Folge, die hier mit anderen zusammen laeuft.
+ * @param hier { titel, staffel, folge } was hier laeuft
+ * @param andere die Namen der anderen, die in der Runde gerade schauen
+ */
+function schautMit(freund, hier, andere) {
+  if (!freund?.online || !hier?.titel || !andere?.length) return false;
+  const name = gleichgemacht(freund.name);
+  if (name && andere.some((wer) => gleichgemacht(wer) === name)) return true;
+  const dort = freund.spielt;
+  return Boolean(dort) && gleichgemacht(dort.titel) === gleichgemacht(hier.titel) && gleichgemacht(hier.titel) !== ""
+    && (Number(dort.staffel) || 0) === (Number(hier.staffel) || 0) && (Number(dort.folge) || 0) === (Number(hier.folge) || 0);
+}
+
+module.exports = { FreundeApp, schautMit };
