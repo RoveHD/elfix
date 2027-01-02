@@ -695,10 +695,28 @@ public final class Kern {
             String methode = optionen.optString("methode", "GET");
             okhttp3.RequestBody body = koerper == null && ("GET".equals(methode) || "HEAD".equals(methode)) ? null
                 : okhttp3.RequestBody.create(null, (koerper == null ? "" : koerper).getBytes(StandardCharsets.UTF_8));
-            verbindung = http.newCall(request.method(methode, body).build());
+            okhttp3.Request anfrage = request.method(methode, body).build();
+            verbindung = http.newCall(anfrage);
             verbindungen.put(id, verbindung);
             if (!netzWartend.contains(id)) { verbindung.cancel(); return; }
-            try (okhttp3.Response response = verbindung.execute()) {
+            okhttp3.Response erste;
+            long beginn = android.os.SystemClock.elapsedRealtime();
+            try {
+                erste = verbindung.execute();
+            } catch (java.io.IOException aussetzer) {
+                // Ein zweiter Versuch fuer reine Abfragen, wenn die Leitung
+                // gleich am Anfang wegblieb: daran hingen leere Vorschlags- und
+                // Kalenderreihen. Nach einer langen Wartezeit nicht mehr - wer
+                // fragt, hat seine eigene Frist.
+                if (body != null || verbindung.isCanceled()
+                    || android.os.SystemClock.elapsedRealtime() - beginn > 5000) throw aussetzer;
+                Thread.sleep(700);
+                if (!netzWartend.contains(id)) return;
+                verbindung = http.newCall(anfrage);
+                verbindungen.put(id, verbindung);
+                erste = verbindung.execute();
+            }
+            try (okhttp3.Response response = erste) {
                 JSONObject kopfzeilen = new JSONObject();
                 for (String name : response.headers().names()) kopfzeilen.put(name, response.header(name));
                 int grenze = optionen.optInt("maxBytes", 0);

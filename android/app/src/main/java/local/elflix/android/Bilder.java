@@ -77,7 +77,31 @@ public final class Bilder {
     private static final Bitmap.Config FARBEN = Bitmap.Config.RGB_565;
 
     private static final ExecutorService netz = Executors.newFixedThreadPool(3);
+    /** Die Suche nach Ersatz liest ganze Seiten - sie soll die Karten nicht aufhalten. */
+    private static final ExecutorService ersatzNetz = Executors.newSingleThreadExecutor();
     private static final Handler haupt = new Handler(Looper.getMainLooper());
+
+    /**
+     * Wann ein gescheiterter Abruf noch einmal laeuft.
+     *
+     * <p>Bis 2.1.36 gar nicht: ein Aussetzer im Mobilfunk, und die Karte zeigte
+     * ihre zwei Buchstaben, bis jemand die Seite neu aufbaute.
+     */
+    private static final long[] WIEDER_MS = {1500, 6000, 20_000};
+    /** So lange gilt eine Adresse ohne Ersatz als erledigt. */
+    private static final long TOT_MS = 30L * 60 * 1000;
+    private static final java.util.concurrent.ConcurrentHashMap<String, Long> tot =
+        new java.util.concurrent.ConcurrentHashMap<>();
+    /** Bilder, die auf die Rueckkehr des Netzes warten. Nur im Hauptthread. */
+    private static final java.util.ArrayList<java.lang.ref.WeakReference<ImageView>> offen =
+        new java.util.ArrayList<>();
+
+    /** Diese Adresse gibt es beim Anbieter nicht mehr (404, 410). */
+    private static final class NichtMehrDa extends java.io.IOException {
+        NichtMehrDa(String adresse) {
+            super("nicht mehr da: " + adresse);
+        }
+    }
 
     private static LruCache<String, Bitmap> speicher;
     private static boolean aufgeraeumt;
@@ -106,6 +130,16 @@ public final class Bilder {
         final String schluessel;
         final Runnable beiBild;
         final BildAntwort antwort;
+        /** Woran ein zweiter Versuch ansetzt. */
+        String adresse = "";
+        int breite;
+        int hoehe;
+        int versuch;
+
+        /** Ob dieses Bild noch gewollt ist - Listen benutzen ihre Ansichten wieder. */
+        boolean gewollt() {
+            return ziel == null || schluessel.equals(ziel.getTag());
+        }
 
         Wartender(ImageView ziel, String schluessel, Runnable beiBild) {
             this.ziel = ziel;
@@ -136,7 +170,9 @@ public final class Bilder {
      *
      * <p>Der Aufruf kehrt sofort zurueck; geholt wird nebenher. Bis dahin
      * bleibt stehen, was die Karte ohnehin zeigt - der gestaltete Platzhalter
-     * mit den Anfangsbuchstaben. Kommt nie ein Bild (kein Netz, kaputte
+     * mit den Anfangsbuchstaben. Scheitert der Abruf am Netz, laeuft er von
+     * selbst noch einmal ({@link #WIEDER_MS}); hat der Anbieter das Bild
+     * geloescht, kommt das heutige ({@link Bildersatz}). Kommt nie eines (kaputte
      * Adresse, Anbieter blockt), bleibt er einfach stehen; ein Loch entsteht
      * nicht.
      *
@@ -276,6 +312,9 @@ public final class Bilder {
      */
     private static void anstellen(Context context, String adresse, String schluessel,
                                   int breite, int hoehe, Wartender wartender) {
+        wartender.adresse = adresse;
+        wartender.breite = breite;
+        wartender.hoehe = hoehe;
         synchronized (laufend) {
             java.util.ArrayList<Wartender> warteschlange = laufend.get(schluessel);
             if (warteschlange != null) {
@@ -287,24 +326,77 @@ public final class Bilder {
             laufend.put(schluessel, warteschlange);
         }
         netz.execute(() -> {
-            Bitmap bild = holen(context, adresse, breite, hoehe);
-            if (bild != null) speicher(context).put(schluessel, bild);
-            java.util.ArrayList<Wartender> fertig;
-            synchronized (laufend) {
-                fertig = laufend.remove(schluessel);
-            }
-            if (fertig == null) return;
-            haupt.post(() -> {
-                for (Wartender einer : fertig) {
-                    if (einer.antwort != null) {
-                        if (bild != null) einer.antwort.bereit(einer.schluessel, bild);
-                        else einer.antwort.fehlgeschlagen(einer.schluessel);
-                    } else if (bild != null) {
-                        zeigen(einer.ziel, einer.schluessel, bild, einer.beiBild, true);
+            try {
+                Bitmap bild = holen(context, adresse, breite, hoehe);
+                fertigstellen(context, schluessel, bild, bild == null && !istTot(adresse));
+            } catch (NichtMehrDa weg) {
+                // Die Wartenden bleiben angehaengt: kommt der Ersatz, ist er ihr Bild.
+                ersatzNetz.execute(() -> {
+                    Bitmap ersatz = null;
+                    boolean nochmal = false;
+                    try {
+                        ersatz = ersatzHolen(context, lesbareAdresse(adresse), breite, hoehe);
+                    } catch (NichtMehrDa endgueltig) {
+                        tot.put(adresse, android.os.SystemClock.elapsedRealtime());
+                        Log.d(TAG, "Titelbild ohne Ersatz: " + adresse);
+                    } catch (Exception | OutOfMemoryError fehler) {
+                        nochmal = true;
                     }
-                }
-            });
+                    fertigstellen(context, schluessel, ersatz, nochmal);
+                });
+            }
         });
+    }
+
+    /**
+     * Das Ergebnis an alle verteilen, die darauf warten.
+     *
+     * @param nochmal ob ein weiterer Versuch lohnt, wenn kein Bild da ist
+     */
+    private static void fertigstellen(Context context, String schluessel, Bitmap bild, boolean nochmal) {
+        if (bild != null) speicher(context).put(schluessel, bild);
+        java.util.ArrayList<Wartender> fertig;
+        synchronized (laufend) {
+            fertig = laufend.remove(schluessel);
+        }
+        if (fertig == null) return;
+        haupt.post(() -> {
+            for (Wartender einer : fertig) {
+                if (bild != null) {
+                    if (einer.antwort != null) einer.antwort.bereit(einer.schluessel, bild);
+                    else zeigen(einer.ziel, einer.schluessel, bild, einer.beiBild, true);
+                } else if (nochmal && einer.versuch < (einer.antwort == null ? WIEDER_MS.length : 1)) {
+                    // Der Titelhintergrund haelt solange das vorige Bild fest;
+                    // er fragt deshalb nur ein zweites Mal.
+                    haupt.postDelayed(() -> {
+                        if (!einer.gewollt()) return;
+                        anstellen(context, einer.adresse, einer.schluessel, einer.breite, einer.hoehe, einer);
+                    }, WIEDER_MS[einer.versuch++]);
+                } else if (einer.antwort != null) {
+                    einer.antwort.fehlgeschlagen(einer.schluessel);
+                } else if (nochmal && einer.gewollt()) {
+                    einer.ziel.setTag(R.id.elfix_bild_offen, einer);
+                    offen.add(new java.lang.ref.WeakReference<>(einer.ziel));
+                }
+            }
+        });
+    }
+
+    /** Das Netz ist wieder da: alles noch Sichtbare holen, was daran gescheitert war. */
+    private static void offeneHolen(Context context) {
+        java.util.ArrayList<java.lang.ref.WeakReference<ImageView>> liste = new java.util.ArrayList<>(offen);
+        offen.clear();
+        for (java.lang.ref.WeakReference<ImageView> verweis : liste) {
+            ImageView ziel = verweis.get();
+            if (ziel == null) continue;
+            Object auftrag = ziel.getTag(R.id.elfix_bild_offen);
+            ziel.setTag(R.id.elfix_bild_offen, null);
+            if (!(auftrag instanceof Wartender)) continue;
+            Wartender einer = (Wartender) auftrag;
+            if (!einer.gewollt() || ziel.getDrawable() != null) continue;
+            einer.versuch = 0;
+            anstellen(context, einer.adresse, einer.schluessel, einer.breite, einer.hoehe, einer);
+        }
     }
 
     /**
@@ -565,16 +657,24 @@ public final class Bilder {
             aufgeraeumt = true;
             Context anwendung = context.getApplicationContext();
             netz.execute(() -> aufraeumen(anwendung));
+            Netz.beiRueckkehr(anwendung, () -> offeneHolen(anwendung));
         }
         return speicher;
     }
 
     /* --------------------------------------------------------------- Holen */
 
-    private static Bitmap holen(Context context, String adresse, int breite, int hoehe) {
+    /** Ob diese Adresse gerade erst als endgueltig leer festgestellt wurde. */
+    private static boolean istTot(String adresse) {
+        Long erledigt = tot.get(adresse);
+        return erledigt != null && android.os.SystemClock.elapsedRealtime() - erledigt < TOT_MS;
+    }
+
+    private static Bitmap holen(Context context, String adresse, int breite, int hoehe) throws NichtMehrDa {
         try {
+            String gewollt = adresse;
             if (adresse.startsWith("data:")) return ausDatenAdresse(adresse, breite, hoehe);
-            if (!adresse.startsWith("http")) return null;
+            if (!adresse.startsWith("http")) throw new NichtMehrDa(adresse);
             adresse = lesbareAdresse(adresse);
 
             File datei = ablage(context, adresse);
@@ -585,12 +685,10 @@ public final class Bilder {
                 // jedem weiteren Versuch im Weg.
                 if (!datei.delete()) Log.d(TAG, "Titelbild nicht loeschbar: " + datei.getName());
             }
-            byte[] roh = herunterladen(adresse);
-            if (roh == null || roh.length == 0) return null;
-            schreiben(datei, roh);
-            Bitmap frisch = dekodieren(datei, breite, hoehe);
-            if (frisch != null) return frisch;
-            return BitmapFactory.decodeByteArray(roh, 0, roh.length);
+            if (istTot(gewollt)) return null;
+            return ablegen(datei, herunterladen(adresse), breite, hoehe);
+        } catch (NichtMehrDa weg) {
+            throw weg;
         } catch (Exception fehler) {
             Log.d(TAG, "Titelbild nicht geladen: " + fehler);
             return null;
@@ -600,25 +698,113 @@ public final class Bilder {
         }
     }
 
-    private static byte[] herunterladen(String adresse) throws Exception {
-        HttpURLConnection verbindung = null;
+    /** Geholte Bytes auf die Platte legen und als Bild in Kartengroesse zurueckgeben. */
+    private static Bitmap ablegen(File datei, byte[] roh, int breite, int hoehe) {
+        if (roh == null || roh.length == 0) return null;
+        Bitmap bild = dekodieren(roh, breite, hoehe);
+        // Erst pruefen, dann ablegen: eine Fehlerseite mit Status 200 ist kein
+        // Bild und hat auf der Platte nichts verloren.
+        if (bild != null) schreiben(datei, roh);
+        return bild;
+    }
+
+    /**
+     * Ersatz fuer ein Bild, das der Anbieter geloescht hat - siehe {@link Bildersatz}.
+     *
+     * <p>Abgelegt wird er unter der <em>alten</em> Adresse. Damit ist er beim
+     * naechsten Mal auf jeder Karte sofort da, die sie noch im Eintrag traegt.
+     *
+     * @throws NichtMehrDa wenn es auch keinen Ersatz gibt
+     */
+    private static Bitmap ersatzHolen(Context context, String adresse, int breite, int hoehe) throws Exception {
+        File datei = ablage(context, adresse);
+        String einfach = Bildersatz.einfacheGroesse(adresse);
+        if (!einfach.isEmpty()) {
+            try {
+                Bitmap bild = ablegen(datei, herunterladen(einfach), breite, hoehe);
+                if (bild != null) return bild;
+            } catch (NichtMehrDa auchNicht) {
+                // Dann ueber die Seite des Titels.
+            }
+        }
+        String seite = Bildersatz.seiteZu(adresse);
+        if (seite.isEmpty()) throw new NichtMehrDa(adresse);
+        String[] gelandet = {seite};
+        String html = seitentext(seite, 400_000, gelandet);
+        if (!Bildersatz.gehoertZu(gelandet[0], adresse)) throw new NichtMehrDa(adresse);
+        String neu = lesbareAdresse(Bildersatz.ausSeite(html, gelandet[0]));
+        if (neu.isEmpty() || neu.equals(adresse)) throw new NichtMehrDa(adresse);
+        Bitmap bild = ablegen(datei, herunterladen(neu), breite, hoehe);
+        if (bild != null) Log.i(TAG, "Titelbild ersetzt: " + Bildersatz.name(adresse));
+        return bild;
+    }
+
+    /** Eine Seite als Text. In {@code gelandet[0]} steht danach, wo sie wirklich lag. */
+    static String seitentext(String adresse, int hoechstens, String[] gelandet) throws Exception {
+        HttpURLConnection verbindung = verbinden(adresse, "text/html,application/xhtml+xml", 8000);
         try {
-            verbindung = (HttpURLConnection) new URL(adresse).openConnection();
-            verbindung.setConnectTimeout(TIMEOUT_MS);
-            verbindung.setReadTimeout(TIMEOUT_MS);
-            verbindung.setInstanceFollowRedirects(true);
-            // Kein AVIF: BitmapFactory liest es erst ab Android 12, der Fire TV
-            // Stick hat Android 9. AniWorld/S.to liefern ohne Formatangabe
-            // aber genau das - siehe lesbareAdresse.
-            verbindung.setRequestProperty("Accept", "image/webp,image/jpeg,image/png,image/*;q=0.8");
+            if (gelandet != null) gelandet[0] = verbindung.getURL().toString();
+            StringBuilder text = new StringBuilder();
+            try (java.io.Reader leser = new java.io.InputStreamReader(verbindung.getInputStream(),
+                java.nio.charset.StandardCharsets.UTF_8)) {
+                char[] block = new char[8192];
+                int gelesen;
+                while (text.length() < hoechstens && (gelesen = leser.read(block)) > 0) {
+                    text.append(block, 0, gelesen);
+                }
+            }
+            return text.toString();
+        } finally {
+            verbindung.disconnect();
+        }
+    }
+
+    /**
+     * Eine Verbindung, die Umleitungen auch ueber die Grenze von https nach
+     * http folgt.
+     *
+     * <p>{@code HttpURLConnection} tut das nie, und AniWorld leitet genau so um
+     * (gemessen am 2.1.2027: {@code https://aniworld.to/anime/stream/…} nach
+     * {@code http://aniworld.to/anime/…}). Derselbe Wirt bleibt dabei auf https.
+     */
+    private static HttpURLConnection verbinden(String adresse, String annahme, int frist) throws Exception {
+        URL ziel = new URL(adresse);
+        for (int sprung = 0; sprung < 5; sprung += 1) {
+            HttpURLConnection verbindung = (HttpURLConnection) ziel.openConnection();
+            verbindung.setConnectTimeout(frist);
+            verbindung.setReadTimeout(frist);
+            verbindung.setInstanceFollowRedirects(false);
+            verbindung.setRequestProperty("Accept", annahme);
             verbindung.setRequestProperty("User-Agent", AGENT);
             // Manche Anbieter geben ihre Bilder nur an ihre eigene Seite
             // heraus. Der Verweis auf den eigenen Wirt ist das, was ein
             // Browser ohnehin schickte, wenn die Karte dort stuende.
-            String herkunft = herkunftVon(adresse);
+            String herkunft = herkunftVon(ziel.toString());
             if (!herkunft.isEmpty()) verbindung.setRequestProperty("Referer", herkunft);
             int status = verbindung.getResponseCode();
-            if (status < 200 || status >= 300) return null;
+            if (status >= 200 && status < 300) return verbindung;
+            String weiter = verbindung.getHeaderField("Location");
+            verbindung.disconnect();
+            if (status == 404 || status == 410) throw new NichtMehrDa(adresse);
+            if (status < 300 || status >= 400 || weiter == null) throw new java.io.IOException("Status " + status);
+            URL naechstes = new URL(ziel, weiter);
+            if (!naechstes.getProtocol().startsWith("http")) throw new java.io.IOException("Fremdes Ziel");
+            if ("https".equals(ziel.getProtocol()) && "http".equals(naechstes.getProtocol())
+                && ziel.getHost().equalsIgnoreCase(naechstes.getHost())) {
+                naechstes = new URL("https", naechstes.getHost(), naechstes.getFile());
+            }
+            ziel = naechstes;
+        }
+        throw new java.io.IOException("Zu viele Umleitungen");
+    }
+
+    private static byte[] herunterladen(String adresse) throws Exception {
+        HttpURLConnection verbindung = null;
+        try {
+            // Kein AVIF: BitmapFactory liest es erst ab Android 12, der Fire TV
+            // Stick hat Android 9. AniWorld/S.to liefern ohne Formatangabe
+            // aber genau das - siehe lesbareAdresse.
+            verbindung = verbinden(adresse, "image/webp,image/jpeg,image/png,image/*;q=0.8", TIMEOUT_MS);
             try (InputStream strom = verbindung.getInputStream()) {
                 ByteArrayOutputStream puffer = new ByteArrayOutputStream(32 * 1024);
                 byte[] block = new byte[16 * 1024];
@@ -681,10 +867,14 @@ public final class Bilder {
         int komma = adresse.indexOf(',');
         if (komma < 0 || !adresse.substring(0, komma).contains("base64")) return null;
         byte[] roh = Base64.decode(adresse.substring(komma + 1), Base64.DEFAULT);
-        if (roh.length == 0) return null;
+        return roh.length == 0 ? null : dekodieren(roh, breite, hoehe);
+    }
+
+    private static Bitmap dekodieren(byte[] roh, int breite, int hoehe) {
         BitmapFactory.Options masse = new BitmapFactory.Options();
         masse.inJustDecodeBounds = true;
         BitmapFactory.decodeByteArray(roh, 0, roh.length, masse);
+        if (masse.outWidth <= 0 || masse.outHeight <= 0) return null;
         BitmapFactory.Options einstellung = new BitmapFactory.Options();
         einstellung.inSampleSize = schrittweite(masse, breite, hoehe);
         einstellung.inPreferredConfig = FARBEN;

@@ -24,6 +24,12 @@
          *bestehende* Kachel nach, statt die ganze Seite dafuer neu zu bauen. -->
     <item name="elfix_posterbild" type="id" />
 
+    <!-- An einem Bild, dessen Abruf am Netz gescheitert ist: der Auftrag, der
+         bei wiederkehrender Verbindung noch einmal laeuft. Er haengt am Bild
+         und nicht an einer Liste, damit eine weggeworfene Karte nicht
+         festgehalten wird. -->
+    <item name="elfix_bild_offen" type="id" />
+
     <!-- An einer Schalterzeile: ihr zuletzt gezeichneter Stand. Daran
          erkennt MobileViews.schalterSetzen, ob der Daumen wandern soll oder
          schon dasteht - und ohne einen eigenen Schluessel dafuer stuende hier

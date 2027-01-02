@@ -370,6 +370,24 @@ public final class Empfehlungen {
         reihe.fehler = "";
     }
 
+    /**
+     * Das Netz ist wieder da: alle Reihen freigeben, die leer blieben oder noch
+     * den Stand von der Platte zeigen.
+     *
+     * @return ob es ueberhaupt eine gab - sonst braucht niemand neu zu zeichnen
+     */
+    public boolean nachAusfall() {
+        boolean etwas = false;
+        for (String schluessel : new ArrayList<>(reihen.keySet())) {
+            Reihe reihe = reihen.get(schluessel);
+            if (reihe == null || reihe.laeuft || !reihe.geladen) continue;
+            if (reihe.eintraege.length() > 0 && !reihe.ausSpeicher) continue;
+            erneutVersuchen(schluessel);
+            etwas = true;
+        }
+        return etwas;
+    }
+
     /** Ob diese Reihe gerade noch geholt wird - dann steht dort ein Ladehinweis. */
     public boolean laedt(String schluessel) {
         Reihe reihe = reihen.get(schluessel);

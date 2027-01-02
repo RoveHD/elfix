@@ -28,6 +28,56 @@ public final class Netz {
     }
 
     /**
+     * Bescheid geben, wenn die Verbindung nach einem Ausfall wieder da ist.
+     *
+     * <p>Nur nach einem Ausfall: Android meldet beim Anmelden sofort das
+     * bestehende Netz und spaeter jeden Wechsel zwischen WLAN und Mobilfunk.
+     * Beides ist kein Anlass, etwas noch einmal zu holen.
+     *
+     * @return die Anmeldung, zum Abmelden mit {@link #abmelden}
+     */
+    public static ConnectivityManager.NetworkCallback beiRueckkehr(Context context, Runnable was) {
+        android.os.Handler haupt = new android.os.Handler(android.os.Looper.getMainLooper());
+        ConnectivityManager.NetworkCallback horcher = new ConnectivityManager.NetworkCallback() {
+            private boolean ausgefallen = !vorhanden(context);
+
+            @Override
+            public void onLost(Network netz) {
+                ausgefallen = true;
+            }
+
+            @Override
+            public void onAvailable(Network netz) {
+                if (!ausgefallen) return;
+                ausgefallen = false;
+                // Ein Augenblick Abstand: gemeldet wird das Netz, sobald es
+                // steht, und da sind die ersten Namensabfragen oft noch zu frueh.
+                haupt.postDelayed(was, 1500);
+            }
+        };
+        try {
+            ConnectivityManager verwalter =
+                (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (verwalter == null) return null;
+            verwalter.registerDefaultNetworkCallback(horcher);
+            return horcher;
+        } catch (Exception fehler) {
+            // Ohne diese Meldung bleibt es beim naechsten Zeichnen, mehr nicht.
+            return null;
+        }
+    }
+
+    public static void abmelden(Context context, ConnectivityManager.NetworkCallback horcher) {
+        if (context == null || horcher == null) return;
+        try {
+            ((ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE))
+                .unregisterNetworkCallback(horcher);
+        } catch (Exception schonAbgemeldet) {
+            // Dann ist erreicht, was erreicht werden sollte.
+        }
+    }
+
+    /**
      * Ob eine Verbindung besteht, die auch wirklich ins Internet führt.
      *
      * <p>{@code NET_CAPABILITY_INTERNET} allein genügt nicht: ein WLAN ohne

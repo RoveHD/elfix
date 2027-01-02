@@ -302,7 +302,7 @@ public class MainActivity extends Activity {
     /** Fuer wie viele Treffer je Suche hoechstens eine Titelseite geholt wird. */
     private static final int TITELSEITEN_JE_SUCHE = 8;
     /** Und wie viel davon gelesen wird - das Cover steht bei Byte 11500. */
-    private static final int TITELSEITE_BYTES = 24_000;
+    private static final int TITELSEITE_BYTES = 40_000;
     /** Der Leser fuer die Seite vor der ersten Folge. */
     private Serienuebersicht serienuebersicht;
     private AnimeFiller animeFiller;
@@ -1472,6 +1472,9 @@ public class MainActivity extends Activity {
             bestand.nachschubHinweiseBereinigen();
             geraete.vorbereiten();
             geraete.netzBeobachten();
+            // "Sobald du wieder online bist, stehen sie hier" - dafuer muss
+            // auch jemand nachsehen.
+            if (netzHorcher == null) netzHorcher = Netz.beiRueckkehr(this, this::nachNetzausfall);
             relayAbgleichen();
             // Die erste Anbieterseite ist oft schon fertig, bevor der Kern
             // steht - sie bekommt das Suchskript deshalb hier nachgereicht.
@@ -8878,7 +8881,11 @@ public class MainActivity extends Activity {
             for (SearchResult ergebnis : offen) {
                 laeuft.add(pool.submit(() -> {
                     String kopf = seitenKopf(ergebnis.url, TITELSEITE_BYTES);
-                    String bild = kopf.isEmpty() ? "" : Trefferbild.ausMarkup(kopf, ergebnis.url);
+                    // Kam die Seite nicht, ist das keine Auskunft - dann fragt
+                    // die naechste Suche wieder.
+                    if (kopf.isEmpty()) return;
+                    String bild = Bildersatz.ausSeite(kopf, ergebnis.url);
+                    if (bild.isEmpty()) bild = Trefferbild.ausMarkup(kopf, ergebnis.url);
                     suchbilder.put(ergebnis.url, bild);
                     if (!bild.isEmpty()) ergebnis.bild = bild;
                 }));
@@ -8903,30 +8910,10 @@ public class MainActivity extends Activity {
      * die ganze Seite gebraucht, hier steht das Gesuchte im ersten Zwoelftel.
      */
     private String seitenKopf(String adresse, int hoechstens) {
-        HttpURLConnection verbindung = null;
         try {
-            verbindung = (HttpURLConnection) new URL(adresse).openConnection();
-            verbindung.setConnectTimeout(8000);
-            verbindung.setReadTimeout(8000);
-            verbindung.setInstanceFollowRedirects(true);
-            verbindung.setRequestProperty("Accept", "text/html,application/xhtml+xml");
-            verbindung.setRequestProperty("User-Agent", "Mozilla/5.0 ElflixAndroid/0.2");
-            int status = verbindung.getResponseCode();
-            if (status < 200 || status >= 400) return "";
-            StringBuilder text = new StringBuilder();
-            try (BufferedReader leser = new BufferedReader(
-                new InputStreamReader(verbindung.getInputStream(), StandardCharsets.UTF_8))) {
-                char[] block = new char[8192];
-                int gelesen;
-                while (text.length() < hoechstens && (gelesen = leser.read(block)) > 0) {
-                    text.append(block, 0, gelesen);
-                }
-            }
-            return text.toString();
+            return Bilder.seitentext(adresse, hoechstens, null);
         } catch (Exception ignoriert) {
             return "";
-        } finally {
-            if (verbindung != null) verbindung.disconnect();
         }
     }
 
@@ -11775,7 +11762,11 @@ public class MainActivity extends Activity {
             + " reusedWebView=" + (webView.getUrl() != null));
         // The website gets the whole panel on TV. The bar is one MENU press away when it is wanted.
         if (isTelevision()) setChromeCollapsed(true, false);
-        boolean sameUrl = webView.getUrl() != null && webView.getUrl().equals(url);
+        // Eine gescheiterte Seite traegt dieselbe Adresse wie die gewollte -
+        // "schon da" ist sie trotzdem nicht. "Erneut versuchen" lud deshalb
+        // gar nichts.
+        boolean sameUrl = !gescheiterteSeiten.remove(provider.id)
+            && webView.getUrl() != null && webView.getUrl().equals(url);
         if (!sameUrl) {
             showProviderLoading(provider);
             webView.loadUrl(url);
@@ -12242,7 +12233,48 @@ public class MainActivity extends Activity {
         loadingOverlay = null;
     }
 
+    /** Anbieter, in deren WebView gerade eine Fehlerseite steht. */
+    private final Set<String> gescheiterteSeiten = new HashSet<>();
+    /** Wann eine Adresse zuletzt von selbst noch einmal geladen wurde. */
+    private final Map<String, Long> seitenVersuche = new HashMap<>();
+    /** So lange gilt der eine stille Versuch je Adresse als verbraucht. */
+    private static final long SEITENVERSUCH_MS = 60_000;
+
+    /**
+     * Eine Anbieterseite kam nicht.
+     *
+     * <p>Beim ersten Mal wird still noch einmal geladen: die meisten Ausfaelle
+     * am Telefon sind ein Funkloch von einer Sekunde, und dafuer stand sofort
+     * eine Fehlerseite da. Erst der zweite Ausfall wird gemeldet.
+     */
+    private void seiteGescheitert(Provider provider, WebView ansicht, String adresse, String meldung) {
+        gescheiterteSeiten.add(provider.id);
+        long jetzt = SystemClock.uptimeMillis();
+        Long zuletzt = seitenVersuche.get(adresse);
+        if ((zuletzt == null || jetzt - zuletzt > SEITENVERSUCH_MS) && Netz.vorhanden(this)) {
+            seitenVersuche.put(adresse, jetzt);
+            Log.i(TAG, "Seite kam nicht, zweiter Versuch: " + safePath(adresse));
+            if (provider == activeProvider) showProviderLoading(provider);
+            ansicht.postDelayed(() -> {
+                if (provider != activeProvider || !"provider".equals(currentScreen)
+                    || webViews.get(provider.id) != ansicht
+                    || !gescheiterteSeiten.remove(provider.id)) return;
+                showProviderLoading(provider);
+                ansicht.loadUrl(adresse);
+            }, 1200);
+            return;
+        }
+        // Nur eine Seite des Anbieters selbst: die eines Hosters laesst sich
+        // ohne die Folgenseite davor nicht wieder oeffnen.
+        boolean eigene = safeHost(adresse).equals(safeHost(provider.startUrl));
+        showProviderError(provider, meldung, eigene ? adresse : provider.startUrl);
+    }
+
     private void showProviderError(Provider provider, String message) {
+        showProviderError(provider, message, provider == null ? "" : provider.startUrl);
+    }
+
+    private void showProviderError(Provider provider, String message, String nochmal) {
         if (provider == null || provider != activeProvider || content == null) return;
         hideProviderLoading();
         // Liegt ein Startvorhang davor, gehoert die Ansage dorthin: die
@@ -12276,7 +12308,7 @@ public class MainActivity extends Activity {
         actions.setOrientation(LinearLayout.HORIZONTAL);
         actions.setGravity(Gravity.CENTER);
         Button retry = textButton("Erneut versuchen");
-        retry.setOnClickListener(view -> openProvider(provider, provider.startUrl));
+        retry.setOnClickListener(view -> openProvider(provider, nochmal));
         actions.addView(retry);
         Button home = textButton("Zur Startseite");
         home.setOnClickListener(view -> showHome());
@@ -12967,6 +12999,8 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        Netz.abmelden(this, netzHorcher);
+        netzHorcher = null;
         if (sprachchat != null) sprachchat.schliessen();
         eigeneGeraeteLiveLoeschen();
         direktSchliessen();
@@ -13210,6 +13244,16 @@ public class MainActivity extends Activity {
      * und die Seite ihre Scrollposition: eine Reihe, die nach zehn Sekunden
      * fertig wird, darf niemanden nach oben werfen.
      */
+    private android.net.ConnectivityManager.NetworkCallback netzHorcher;
+
+    /** Die Verbindung ist zurueck: leere Reihen und Kalender nachholen. */
+    private void nachNetzausfall() {
+        if (isFinishing() || isDestroyed()) return;
+        Log.i(TAG, "Netz wieder da - Gescheitertes wird nachgeholt");
+        if (kalender != null) kalender.nachAusfall();
+        if (empfehlungen != null && empfehlungen.nachAusfall()) empfehlungenGeaendert();
+    }
+
     private void empfehlungenGeaendert() {
         if (!"home".equals(currentScreen)) return;
         heroVorschlagAuffrischen();
@@ -16746,7 +16790,9 @@ public class MainActivity extends Activity {
             // naehme die Erlaubnis einen Augenblick vor dem Sprung weg, der sie
             // braucht. Es laeuft stattdessen ab und wird verbraucht, und
             // openProvider() setzt es zurueck, sobald ELFIX selbst navigiert.
-            if (provider == activeProvider) hideProviderLoading();
+            // Bei einer gescheiterten Seite bleibt die Ladeanzeige stehen: dahinter
+            // liegt die Fehlerseite des Browsers, und der zweite Versuch laeuft schon.
+            if (provider == activeProvider && !gescheiterteSeiten.contains(provider.id)) hideProviderLoading();
             if (provider == activeProvider) rahmenKandidatSuchen(view);
             if (shouldBlockProviderNavigation(provider, url)) return;
             // Vor der TV-Navigation: was Werbung ist, soll schon weg sein,
@@ -16798,7 +16844,12 @@ public class MainActivity extends Activity {
         public void onReceivedError(WebView view, WebResourceRequest request, android.webkit.WebResourceError error) {
             super.onReceivedError(view, request, error);
             if (!request.isForMainFrame() || provider != activeProvider) return;
-            showProviderError(provider, "Die Seite konnte nicht geladen werden. Prüfe deine Internetverbindung.");
+            // Ein Abbruch ist kein Ausfall: so endet eine Seite, die von der
+            // naechsten abgeloest wird.
+            if (error != null && String.valueOf(error.getDescription()).contains("ERR_ABORTED")) return;
+            seiteGescheitert(provider, view, request.getUrl().toString(), Netz.vorhanden(MainActivity.this)
+                ? "Die Seite antwortet gerade nicht. Versuche es gleich noch einmal."
+                : "Keine Internetverbindung. Sobald sie wieder da ist, tippe auf „Erneut versuchen“.");
         }
 
         /**
@@ -16833,8 +16884,18 @@ public class MainActivity extends Activity {
         public void onReceivedHttpError(WebView view, WebResourceRequest request,
                                         WebResourceResponse antwort) {
             super.onReceivedHttpError(view, request, antwort);
-            if (antwort == null || request == null || request.isForMainFrame()) return;
-            if (provider != activeProvider) return;
+            if (antwort == null || request == null || provider != activeProvider) return;
+            if (request.isForMainFrame()) {
+                // Die Fehlerseite des Servers ("502 Bad Gateway") statt der
+                // Folge. 403 und 503 nicht: dahinter steckt die Pruefseite von
+                // Cloudflare, und die muss man bedienen koennen.
+                int haupt = antwort.getStatusCode();
+                if (haupt == 500 || haupt == 502 || haupt == 504) {
+                    seiteGescheitert(provider, view, request.getUrl().toString(),
+                        "Die Seite hat gerade eine Störung (Fehler " + haupt + "). Versuche es gleich noch einmal.");
+                }
+                return;
+            }
             // Nur Dokumente. Ein Bild oder ein Skript mit 404 ist Alltag auf
             // diesen Seiten und geht niemanden etwas an.
             if (!isSubFrameDocument(request)) return;

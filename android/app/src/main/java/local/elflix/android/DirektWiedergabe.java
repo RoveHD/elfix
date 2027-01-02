@@ -372,6 +372,14 @@ final class DirektWiedergabe {
         }
         view.setWebViewClient(new WebViewClient() {
             private boolean gelesen;
+            /** Die Seite kam nicht: einmal neu laden, statt 20 s lang die Fehlerseite zu lesen. */
+            private boolean ausgefallen;
+            private boolean nochmal;
+            @Override public void onReceivedError(WebView v, WebResourceRequest r,
+                                                  android.webkit.WebResourceError e) {
+                if (r != null && r.isForMainFrame() && (e == null
+                    || !String.valueOf(e.getDescription()).contains("ERR_ABORTED"))) ausgefallen = true;
+            }
             @Override public void onPageStarted(WebView v, String u, android.graphics.Bitmap icon) {
                 seitenHttpOk.put(v, true);
                 VerifizierungsLauf lauf = verifizierung;
@@ -404,6 +412,9 @@ final class DirektWiedergabe {
                                                        WebResourceResponse antwort) {
                 if (r == null || !r.isForMainFrame()) return;
                 seitenHttpOk.put(v, false);
+                // Nicht bei 403 und 503: das ist die Pruefseite von Cloudflare.
+                int status = antwort == null ? 0 : antwort.getStatusCode();
+                if (status == 500 || status == 502 || status == 504) ausgefallen = true;
                 VerifizierungsLauf lauf = verifizierung;
                 if (lauf != null && lauf.view == v && lauf.id == id) {
                     lauf.hauptFehler = true;
@@ -422,6 +433,17 @@ final class DirektWiedergabe {
                     lauf.frei = 0;
                 }
                 if (gelesen || seite != view || !aktuell(id) || "about:blank".equals(u)) return;
+                if (ausgefallen && !nochmal) {
+                    nochmal = true;
+                    Log.i(CrashReporter.TAG, "Seite kam nicht, zweiter Versuch: " + CookieNetz.sichereUrl(url));
+                    handler.postDelayed(() -> {
+                        if (gelesen || seite != view || !aktuell(id)) return;
+                        ausgefallen = false;
+                        if (anfrageKopf == null || CookieNetz.webViewKopfzeilen(anfrageKopf).isEmpty()) view.loadUrl(url);
+                        else view.loadUrl(url, CookieNetz.webViewKopfzeilen(anfrageKopf));
+                    }, 1200);
+                    return;
+                }
                 gelesen = true;
                 fertig.run();
             }
@@ -544,7 +566,9 @@ final class DirektWiedergabe {
                 kern.rufe("direkt-android.ordnen", Kern.args(roh, letzteSprache), (geordnet, fehler) -> {
                     if (!aktuell(id)) return;
                     try { hoster = new JSONArray(geordnet); } catch (Exception ignoriert) { hoster = roh; }
-                    if (hoster.length() == 0) {
+                    if (hoster.length() == 0 && !Netz.vorhanden(activity)) {
+                        spieler.status("Keine Internetverbindung. Sobald sie wieder da ist, unter Quellen erneut versuchen.");
+                    } else if (hoster.length() == 0) {
                         spieler.status("Keine Direktquelle gefunden. Unter Quellen erneut versuchen oder die Anbieterseite öffnen.");
                     } else if (!versucht) {
                         versucht = true;

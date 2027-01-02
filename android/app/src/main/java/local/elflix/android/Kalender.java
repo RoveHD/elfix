@@ -257,6 +257,12 @@ public final class Kalender {
         anfordern(true);
     }
 
+    /** Das Netz ist wieder da: nachholen, was daran gescheitert war. */
+    public void nachAusfall() {
+        if (laeuft || !geladen) return;
+        if (ausSpeicher || !fehler.isEmpty() || eintraege().isEmpty()) erneutVersuchen();
+    }
+
     public boolean laedt() {
         return laeuft;
     }

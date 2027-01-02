@@ -11,6 +11,7 @@ const http = require("http");
 const os = require("os");
 const path = require("path");
 const crypto = require("crypto");
+const zlib = require("zlib");
 const { spawn, execFileSync } = require("child_process");
 
 const APP = path.join(__dirname, "../../StreamingBrowserElectron");
@@ -110,8 +111,51 @@ function ablegen(ziel, inhalt) {
   schale(`run-as ${PAKET} sh -c 'mkdir -p ${path.posix.dirname(ziel)} && cp /data/local/tmp/elfix-ablage ${ziel}'`);
 }
 
+/** Ein einfarbiges Poster als PNG. */
+function poster(r, g, b) {
+  const teil = (art, daten) => {
+    const roh = Buffer.concat([Buffer.from(art), daten]);
+    const aus = Buffer.alloc(8 + roh.length);
+    aus.writeUInt32BE(daten.length, 0); roh.copy(aus, 4); aus.writeUInt32BE(zlib.crc32(roh), 4 + roh.length);
+    return aus;
+  };
+  const kopf = Buffer.alloc(13);
+  kopf.writeUInt32BE(200, 0); kopf.writeUInt32BE(300, 4); kopf[8] = 8; kopf[9] = 2;
+  const zeile = Buffer.concat([Buffer.from([0]), ...Array(200).fill(Buffer.from([r, g, b]))]);
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), teil("IHDR", kopf), teil("IDAT", zlib.deflateSync(Buffer.concat(Array(300).fill(zeile)))), teil("IEND", Buffer.alloc(0))]);
+}
+
+// Was der Anbieter an Bildern und Seiten falsch macht - und was davon ankam.
+const netz = { anfragen: [], geholt: new Set(), stoerung: true };
+const mal = (weg) => netz.anfragen.filter((x) => x === weg).length;
+function stoerfall(req, res) {
+  const weg = req.url.split("?")[0];
+  netz.anfragen.push(weg);
+  const malen = (name, farbe) => { netz.geholt.add(name); res.writeHead(200, { "content-type": "image/png" }); res.end(poster(...farbe)); return true; };
+  const weg404 = () => { res.writeHead(404); res.end("weg"); return true; };
+  // Geloescht, die Seite des Titels nennt das heutige Poster.
+  if (weg.startsWith("/public/img/cover/")) return weg404();
+  if (weg === "/serie/qaprobe") {
+    res.writeHead(200, { "content-type": "text/html" });
+    res.end("<div class=\"d-md-none show-cover-mobile\"><picture><img data-src=\"/media/images/channel/desktop/qaprobe-abcd1234?format=jpg\"></picture></div>");
+    return true;
+  }
+  if (weg === "/serie/vqprobe") return weg404();
+  if (weg === "/media/images/channel/desktop/qaprobe-abcd1234") return malen("ersetzt", [30, 160, 90]);
+  // Die ersten beiden Abrufe reissen ab.
+  if (weg === "/bilder/wackel.png") { if (mal(weg) < 3) { req.socket.destroy(); return true; } return malen("wackel", [200, 120, 30]); }
+  // Umgezogen.
+  if (weg === "/bilder/umzug.png") { res.writeHead(301, { location: "/bilder/neu.png" }); res.end(); return true; }
+  if (weg === "/bilder/neu.png") return malen("umzug", [60, 90, 220]);
+  // Eine Seite, die einmal 502 meldet, und eine, die es dauernd tut.
+  if (weg === "/einmal" && mal(weg) === 1) { res.writeHead(502, { "content-type": "text/html" }); res.end("<h1>502 Bad Gateway</h1>"); return true; }
+  if (weg === "/dauernd" && netz.stoerung) { res.writeHead(502, { "content-type": "text/html" }); res.end("<h1>502 Bad Gateway</h1>"); return true; }
+  return false;
+}
+
 function seiteAnbieten() {
   http.createServer((req, res) => {
+    if (stoerfall(req, res)) return;
     if (req.url.startsWith("/video")) {
       const alles = fs.readFileSync(VIDEO);
       const [, ab, bisHier] = /bytes=(\d+)-(\d*)/.exec(req.headers.range || "") || [0, "0", ""];
@@ -293,6 +337,54 @@ async function freunde() {
   } else console.log("(schaut noch zusammen - kein zweiter Anlauf noetig)");
 }
 
+/** Geloeschte, abgerissene und umgezogene Titelbilder; gestoerte Anbieterseiten. */
+async function bilderUndSeiten() {
+  const basis = `http://127.0.0.1:${SEITE_PORT}`;
+  const eintrag = (titel, bildweg, stunden) => ({ id: titel.toLowerCase(), providerId: "probe", providerName: "Probe", title: titel, type: "serie", season: 1, episode: 2,
+    url: `${basis}/serie/${titel.toLowerCase()}/staffel-1/episode-2`, thumbnail: basis + bildweg, progress: 40, currentTime: 500, duration: 1300, favorite: true,
+    createdAt: "2026-12-01T10:00:00.000Z", lastWatchedAt: new Date(Date.now() - stunden * 3600e3).toISOString() });
+  schale(`am force-stop ${PAKET}`);
+  ablegen("files/favorites.json", JSON.stringify([
+    eintrag("Qaprobe", "/public/img/cover/qaprobe-stream-cover-Ab12Cd34_220x330.jpg", 1), eintrag("Wzprobe", "/bilder/wackel.png", 2),
+    eintrag("Yxprobe", "/bilder/umzug.png", 3), eintrag("Vqprobe", "/public/img/cover/vqprobe-stream-cover-Ab12Cd34_220x330.jpg", 4)]));
+  await starten();
+  pruefe("Die Startseite steht mit Titeln", await finde(/probe/i, 90000));
+  pruefe("Geloeschtes Bild: das heutige Poster kommt", await bis(() => netz.geholt.has("ersetzt"), 30000), netz.anfragen);
+  pruefe("Abgerissenes Bild: ein weiterer Versuch holt es", await bis(() => netz.geholt.has("wackel"), 40000), netz.anfragen);
+  pruefe("Umgezogenes Bild kommt an", await bis(() => netz.geholt.has("umzug"), 20000), netz.anfragen);
+  await warte(3000);
+  bild("titelbilder");
+  // Die zwei Anfangsbuchstaben stehen nur da, wo kein Bild liegt. Vqprobe ist die
+  // Gegenprobe: dafuer gibt es keins, und dort muessen sie stehen bleiben.
+  const gesehen = new Map();
+  for (let i = 0; i < 6; i += 1) {
+    for (const e of sicht()) if (/^(QA|WZ|YX|VQ)$/.test(e.text) || /^(Qa|Wz|Yx|Vq)probe/.test(e.text)) gesehen.set(e.text.slice(0, 7), true);
+    if (ART === "tv") schale("input keyevent 20"); else schale("input swipe 500 1500 500 900 300");
+    await warte(700);
+  }
+  bild("titelbilder-unten");
+  pruefe("Kein Platzhalter, wo es ein Bild gibt", !["QA", "WZ", "YX"].some((x) => gesehen.has(x)), [...gesehen.keys()]);
+  if (ART === "handy") pruefe("Ohne jedes Bild bleiben die Anfangsbuchstaben", gesehen.has("VQ"), [...gesehen.keys()]);
+  pruefe("Ein Bild ohne Ersatz wird nicht staendig neu gesucht", mal("/serie/vqprobe") === 1, mal("/serie/vqprobe"));
+
+  const oeffnen = (weg) => schale(`am start -a android.intent.action.VIEW -d 'elfix://open?url=${encodeURIComponent(basis + weg)}' ${PAKET}`);
+  oeffnen("/einmal");
+  pruefe("Kurze Stoerung: die Seite laedt von selbst noch einmal", await bis(() => mal("/einmal") >= 2, 20000), mal("/einmal"));
+  await warte(2500);
+  bild("einmal");
+  pruefe("Und es steht keine Fehlerseite da", !sicht().some(passt("Erneut versuchen")), sicht().map((e) => e.text).filter(Boolean));
+  oeffnen("/dauernd");
+  pruefe("Dauernde Stoerung wird gemeldet", await finde("Erneut versuchen", 25000), sicht().map((e) => e.text).filter(Boolean));
+  bild("stoerung");
+  const vorher = mal("/dauernd");
+  netz.stoerung = false;
+  await tippe("Erneut versuchen");
+  pruefe("„Erneut versuchen“ laedt genau diese Seite", await bis(() => mal("/dauernd") > vorher, 15000), netz.anfragen.slice(-5));
+  await warte(2500);
+  bild("stoerung-vorbei");
+  pruefe("Danach ist die Seite da", !sicht().some(passt("Erneut versuchen")), sicht().map((e) => e.text).filter(Boolean));
+}
+
 (async () => {
   fs.mkdirSync(BILDER, { recursive: true });
   const ablage = fs.mkdtempSync(path.join(os.tmpdir(), "elfix-relay-"));
@@ -311,6 +403,7 @@ async function freunde() {
   await starten();
   await profile();
   if (ART === "handy") await freunde();
+  if (VIDEO) await bilderUndSeiten();
   await warte(1000);
   pruefe("Das Geraet laeuft noch", adb("get-state").trim() === "device");
   const abstuerze = fs.readFileSync(mitschrift, "utf8").split("\n").filter((z) => /FATAL EXCEPTION|ANR in local\.elflix/.test(z));

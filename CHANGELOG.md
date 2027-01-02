@@ -12,6 +12,12 @@ Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
   zum Beispiel „Sprache je Serie merken“ umgestellt oder Bleach auf die Watchlist gesetzt – auch das
   passiert nicht mehr. Umgekehrt werden Aufforderungen wie „Erzähl mir einen Witz“ oder „Hilf mir“
   wieder beantwortet; die waren seit 2.1.34 verschluckt worden.
+- **Handy und Fernseher: Titelbilder kommen wieder an.** Löscht ein Anbieter ein Bild (zuletzt zum
+  Beispiel bei Black Clover), holt ELFIX das heutige von der Seite des Titels. Reißt ein Abruf ab,
+  versucht ELFIX es noch einmal, auch wenn das Netz erst später zurück ist.
+- **Handy und Fernseher: weniger Ladefehler.** Anbieterseiten und Player laden bei einer kurzen
+  Störung von selbst ein zweites Mal. „Erneut versuchen“ öffnet jetzt genau die Seite, die gefehlt
+  hat. Vorschläge und Kalender füllen sich von selbst, sobald die Verbindung wieder da ist.
 
 ## 2.1.36 — 31. Dezember 2026
 
