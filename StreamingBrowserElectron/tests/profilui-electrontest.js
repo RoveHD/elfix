@@ -163,7 +163,8 @@ app.whenReady().then(async () => {
     await ziehen(40);
     assert.deepEqual(await js(gewischt), [], "ein kleiner Ruck zaehlt nicht");
     await ziehen(-200);
-    await js("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); ruhe()");
+    // Auch ohne Fokus: der Knopf war beim Oeffnen noch aus, weil noch keine Karte da lag.
+    await js("document.activeElement.blur(); document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); ruhe()");
     await js("document.querySelector('.profil-wischzurueck').click(); ruhe()");
     assert.deepEqual(await js(`[${gewischt}, ${vorn}]`), [[[0, false], [1, true], [1, null]], "T1"]);
     await js("document.querySelector('.profil-wischja').click(); ruhe()");

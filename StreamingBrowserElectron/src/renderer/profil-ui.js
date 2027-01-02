@@ -905,12 +905,18 @@
         karte.addEventListener("pointercancel", los);
       }
 
-      form.addEventListener("keydown", (e) => {
+      // Am Dokument, nicht am Formular: ein Knopf, der gerade ausgeht, verliert den Fokus,
+      // und dann kaemen die Pfeile hier nie an - oder spulten im Player.
+      const tasten = (e) => {
+        if (!offen()) { document.removeEventListener("keydown", tasten, true); return; }
         if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
         e.preventDefault();
+        e.stopPropagation();
         if (!e.repeat) waehlen(e.key === "ArrowRight");
-      });
+      };
+      document.addEventListener("keydown", tasten, true);
       const ende = kastenOeffnen(form, async (wahl) => {
+        document.removeEventListener("keydown", tasten, true);
         if (freundId === f.id) freundLaden();
         if (wahl?.was === "verabreden") await verabreden(f, wahl.t);
         else if (wahl) await nehmen(f, wahl.t, wahl.was);
