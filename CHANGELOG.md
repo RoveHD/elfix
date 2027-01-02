@@ -5,6 +5,18 @@ Release-Commits - was dort steht, ist auch tatsaechlich in der Version drin.
 
 ## 2.1.37 — 2. Januar 2027
 
+- **Was schauen wir?** Du und ein Freund wischt durch dieselben Vorschläge, am PC und am Handy. Mögt
+  ihr beide denselben Titel, ist es ein Treffer: gleich zusammen schauen oder dafür verabreden. Was
+  einer von euch schon kennt, kommt nicht vor.
+- **Verabreden:** Schlag einem Freund Titel, Folge, Tag und Uhrzeit vor. Sagt er zu, erinnert ELFIX
+  euch eine Viertelstunde vorher, und zum Zeitpunkt öffnet sich der gemeinsame Raum von selbst mit
+  dieser Folge. Läuft gerade etwas anderes, fragt ELFIX vorher.
+- **Benachrichtigungen am Handy:** Chat, Anfragen, Einladungen und Verabredungen kommen auf Wunsch
+  auch an, wenn ELFIX zu ist – Freundschaftsanfragen und Verabredungen mit „Annehmen“ direkt darin.
+  Zur Wahl stehen „Sofort“ (dafür zeigt Android dauerhaft eine stille Meldung) und „Etwa alle 15
+  Minuten“. Ohne deine Zustimmung bleibt es aus. Ist ELFIX zu, öffnet es sich am Handy zum Termin
+  nicht von selbst, sondern mit einem Tipp auf die Erinnerung; am PC muss ELFIX dafür offen sein.
+- Für diese drei Neuerungen brauchen beide Freunde und das Relay 2.1.37.
 - **Freunde und Watchparty:** Schaut ein Freund schon mit dir, steht dort „Ihr schaut zusammen“ statt „Mitschauen fragen“ und „Zu mir einladen“. Bisher klappte das nur in Räumen, die über „Mitschauen“ entstanden sind, jetzt in jedem Raum, am PC, Handy und Fernseher.
 - **Titelbilder im Freunde-Menü:** Bricht ein Bild beim Laden ab, versucht ELFIX es noch einmal. Klappt auch das nicht, steht dort der Anfangsbuchstabe statt eines kaputten Bildes.
 - **Hey ELFIX redet nicht mehr dazwischen.** Nebenbei Gesagtes wie „Das ist geil.“, „ich weiß.“ oder

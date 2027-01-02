@@ -69,6 +69,7 @@ def kernModule = [
     "src/freunde-app.js",
     "src/freunde-post.js",
     "src/freunde-karte.js",
+    "src/freunde-plan.js",
     "src/erfolge.js",
     "src/erfolge-katalog.js",
     "src/temp-raeume.js",

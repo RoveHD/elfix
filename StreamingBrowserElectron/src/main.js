@@ -10552,6 +10552,7 @@ async function terminStarten(id, terminId) {
   terminWarten(terminId);
   mitschauFrageWeg(`termin:${id}:${terminId}`);
   if (!freund || !t || !["steht", "jetzt"].includes(t.stand)) throw new Error("Dieser Termin gilt nicht mehr.");
+  freundeApp.terminBegonnen(t.id);
   if (spielerRunde()?.raum === t.raum) return { text: "Ihr seid schon mittendrin." };
   await titelImRaumOeffnen(await gemeinsamTeilen(freund, t, t.raum, t.eigen), t.raum);
   freundeApp.zaehlen("mitgeschaut");

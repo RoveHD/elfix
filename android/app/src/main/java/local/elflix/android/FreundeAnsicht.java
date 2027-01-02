@@ -47,6 +47,10 @@ final class FreundeAnsicht {
         void oeffnen(String url, String titel, String anbieter);
         /** Einen empfohlenen Titel auf die Watchlist setzen. */
         void merken(String url, String titel, String bild);
+        /** Die Vorschlaege der Startseite - daraus waehlt der Kern die Wischrunde. */
+        JSONArray vorschlaege();
+        /** Benachrichtigungen bei geschlossener App einstellen; fragt nach dem Recht dafuer. */
+        void benachrichtigen(int art);
         /** Die Bildadresse, wenn sie von einem bekannten Anbieter kommt, sonst leer. */
         String bild(String adresse);
     }
@@ -69,6 +73,11 @@ final class FreundeAnsicht {
     private String gezeigt = "";
     private String entwurf = "";
     private EditText feld;
+    private WischAnsicht wischen;
+    /** Aus einer Benachrichtigung: dieses Gespraech, sobald der Kern die Freunde kennt. */
+    private String gewuenscht = "";
+    /** Gerade eine Runde gestartet: sie geht auf, sobald sie im Verlauf steht. Merkt sich, welche schon da waren. */
+    private java.util.Set<String> rundenVorher;
 
     FreundeAnsicht(Activity activity, FreundeSteuerung freunde, Umgebung umgebung) {
         this.activity = activity;
@@ -78,6 +87,12 @@ final class FreundeAnsicht {
 
     boolean liegt() {
         return flaeche != null;
+    }
+
+    void oeffnenBei(String id) {
+        oeffnen();
+        if (freund(id) != null) aufschlagen(id);
+        else gewuenscht = id;
     }
 
     /** Ist gerade genau dieses Gespraech zu sehen? Dann braucht es keine Meldung dazu. */
@@ -100,12 +115,14 @@ final class FreundeAnsicht {
             activity.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         }
         offen = "";
+        gewuenscht = "";
         freunde.datenSpaeter();
         neuZeichnen();
         ranglisteHolen();
     }
 
     void schliessen() {
+        if (wischen != null) wischen.schliessen();
         if (flaeche == null) return;
         tastaturZu();
         activity.getWindow().setSoftInputMode(fensterModus);
@@ -121,6 +138,10 @@ final class FreundeAnsicht {
     }
 
     boolean zurueckTaste() {
+        if (wischen != null && wischen.liegt()) {
+            wischen.schliessen();
+            return true;
+        }
         if (flaeche == null) return false;
         if (offen.isEmpty()) schliessen();
         else zurListe();
@@ -131,7 +152,11 @@ final class FreundeAnsicht {
     void auffrischen() {
         if (flaeche == null) return;
         if (offen.isEmpty()) {
-            zeichnen();
+            if (!gewuenscht.isEmpty() && freund(gewuenscht) != null) {
+                String id = gewuenscht;
+                gewuenscht = "";
+                aufschlagen(id);
+            } else zeichnen();
             return;
         }
         if (freund(offen) == null) {
@@ -158,6 +183,7 @@ final class FreundeAnsicht {
         allesGemeinsame = false;
         seite = null;
         entwurf = "";
+        rundenVorher = null;
         neuZeichnen();
         seiteHolen();
     }
@@ -168,6 +194,13 @@ final class FreundeAnsicht {
             if (flaeche == null || !id.equals(offen) || antwort == null) return;
             seite = antwort;
             zeichnen();
+            if (rundenVorher == null) return;
+            for (JSONObject n : liste(seite, "verlauf")) {
+                if (!"wischen".equals(n.optString("art")) || !n.optBoolean("eigen") || rundenVorher.contains(n.optString("id"))) continue;
+                rundenVorher = null;
+                wischen(n);
+                return;
+            }
         });
     }
 
@@ -188,7 +221,7 @@ final class FreundeAnsicht {
     private void zeichnen() {
         if (flaeche == null) return;
         JSONObject stand = freunde.stand();
-        String jetzt = offen + vergleichOffen + allesGemeinsame + stand + seite + (offen.isEmpty() ? rangliste : "");
+        String jetzt = offen + freunde.benachrichtigen() + freunde.benachrichtigenGefragt() + vergleichOffen + allesGemeinsame + stand + seite + (offen.isEmpty() ? rangliste : "");
         if (jetzt.equals(gezeigt)) return;
         gezeigt = jetzt;
         if (rolle == null) geruest();
@@ -205,6 +238,7 @@ final class FreundeAnsicht {
             if (f == null) return;
             kopf.addView(kopfzeile(f.optString("name"), f, this::zurListe, anker -> freundMenue(anker, f)));
             kopf.addView(reiter(f));
+            if (!vergleichOffen && f.optBoolean("post")) kopf.addView(zuZweit(f));
             if (vergleichOffen) vergleichBauen(f);
             else chatBauen(f);
         }
@@ -266,6 +300,13 @@ final class FreundeAnsicht {
         if (problem.isEmpty() && !stand.optBoolean("verbunden")) problem = "Verbinde mit dem Relay …";
         if (!problem.isEmpty()) hinweis(problem);
 
+        List<JSONObject> termine = liste(stand, "termine");
+        for (JSONObject t : termine) {
+            if (!"offen".equals(t.optString("stand")) || !t.isNull("ich")) continue;
+            person(t, "Will mit dir schauen: " + t.optString("was") + ", " + t.optString("wannText"), null,
+                knopf("Zusagen", true, () -> zusagen(t.optString("id"), t.optString("termin"), true)),
+                knopf("Ablehnen", false, () -> zusagen(t.optString("id"), t.optString("termin"), false)));
+        }
         for (JSONObject p : liste(stand, "fragen")) {
             person(p, "Möchte mitschauen" + zusatz(p), null,
                 knopf("Annehmen", true, () -> tun("mitantwort", werte(p.optString("id"), true), "")),
@@ -283,6 +324,26 @@ final class FreundeAnsicht {
         }
 
         List<JSONObject> leute = liste(stand, "freunde");
+        if (!leute.isEmpty() && !freunde.benachrichtigenGefragt()) {
+            LinearLayout kasten = kasten();
+            kasten.addView(text("Nachrichten aufs Handy?", 16, Theme.TEXT_PRIMARY, true));
+            TextView satz = text("Chat, Einladungen und Verabredungen als Benachrichtigung, auch wenn ELFIX zu ist.", 14, Theme.TEXT_SECONDARY, false);
+            satz.setPadding(0, dp(4), 0, dp(10));
+            kasten.addView(satz);
+            LinearLayout reihe = waagerecht();
+            reihe.addView(knopf("Einschalten", true, this::benachrichtigenWaehlen));
+            reihe.addView(knopf("Nein danke", false, () -> freunde.benachrichtigenSetzen(FreundeWache.AUS)), nebenan());
+            kasten.addView(reihe);
+            dazu(kasten, 12);
+        }
+        boolean verabredet = false;
+        for (JSONObject t : termine) {
+            if ("offen".equals(t.optString("stand")) && t.isNull("ich")) continue;
+            if (!verabredet) ueberschrift("Verabredet");
+            verabredet = true;
+            person(t, t.optString("was") + " · " + t.optString("wannText") + ("offen".equals(t.optString("stand")) ? " · wartet auf Antwort" : ""),
+                () -> aufschlagen(t.optString("id")), "jetzt".equals(t.optString("stand")) ? knopf("Starten", true, () -> tun("terminStarten", werte(t.optString("id"), t.optString("termin")), "")) : null);
+        }
         int da = 0;
         for (JSONObject f : leute) if (f.optBoolean("online")) da += 1;
         if (leute.isEmpty()) {
@@ -335,6 +396,12 @@ final class FreundeAnsicht {
         }
 
         ueberschrift("Einstellungen");
+        int art = freunde.benachrichtigen();
+        LinearLayout meldungen = kasten();
+        meldungen.addView(text("Benachrichtigungen, wenn ELFIX zu ist", 16, Theme.TEXT_PRIMARY, true));
+        meldungen.addView(text(art == FreundeWache.SOFORT ? "Sofort" : art == FreundeWache.RUHIG ? "Etwa alle 15 Minuten" : "Aus", 13, art == FreundeWache.AUS ? Theme.TEXT_SECONDARY : Theme.PRIMARY, false));
+        meldungen.setOnClickListener(v -> benachrichtigenWaehlen());
+        dazu(meldungen, 8);
         schalter("Zeigen, was ich schaue", "Freunde sehen Titel und Folge, solange etwas läuft.", stand.optBoolean("teilen"), "teilen");
         schalter("Mit Freunden vergleichen", "Freunde sehen deine Wochenzahlen, Lieblingsgenres und wie weit du bei Serien bist. Verschlüsselt.",
             stand.optBoolean("vergleichen"), "vergleichen");
@@ -407,6 +474,214 @@ final class FreundeAnsicht {
         return knopf;
     }
 
+    private void benachrichtigenWaehlen() {
+        auswahl("Wenn ELFIX zu ist", new String[]{"Sofort – dafür steht dauerhaft eine stille Meldung in der Leiste", "Etwa alle 15 Minuten – schont den Akku", "Aus"},
+            nummer -> umgebung.benachrichtigen(nummer == 0 ? FreundeWache.SOFORT : nummer == 1 ? FreundeWache.RUHIG : FreundeWache.AUS));
+    }
+
+    private void zusagen(String id, String termin, boolean ja) {
+        freunde.auftrag("termin", werte(id, termin, ja), antwort -> {
+            umgebung.sagen(antwort.optString("text", "Das ging gerade nicht."));
+            if (ja && antwort.optBoolean("ok")) erinnernAnbieten();
+        });
+    }
+
+    /** Eine Verabredung ohne Erinnerung ist schnell vergessen - einmal fragen, mehr nicht. */
+    private void erinnernAnbieten() {
+        if (freunde.benachrichtigenGefragt()) return;
+        frage("Soll ELFIX dich erinnern?", "15 Minuten vorher und wenn es losgeht, auch wenn ELFIX zu ist.", "Ja", () -> umgebung.benachrichtigen(FreundeWache.RUHIG));
+    }
+
+    // --- Zu zweit: aussuchen und verabreden ---------------------------------------------------
+
+    private View zuZweit(JSONObject f) {
+        LinearLayout zeile = waagerecht();
+        zeile.setPadding(dp(MobileViews.SCREEN_PADDING), 0, dp(MobileViews.SCREEN_PADDING), dp(8));
+        zeile.addView(knopf("Was schauen wir?", false, () -> aussuchen(f)), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        LinearLayout.LayoutParams rechts = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+        rechts.leftMargin = dp(8);
+        zeile.addView(knopf("Verabreden", false, () -> verabreden(f, null)), rechts);
+        return zeile;
+    }
+
+    private static int gewischt(JSONObject runde) {
+        JSONObject ich = runde.optJSONObject("ich");
+        int summe = 0;
+        for (String feldName : new String[]{"ja", "nein"}) summe += ich == null || ich.optJSONArray(feldName) == null ? 0 : ich.optJSONArray(feldName).length();
+        return summe;
+    }
+
+    /** Eine angefangene Runde geht weiter; sonst beginnt eine neue. */
+    private void aussuchen(JSONObject f) {
+        JSONObject weiter = null;
+        java.util.Set<String> da = new java.util.HashSet<>();
+        for (JSONObject n : liste(seite, "verlauf")) {
+            if (!"wischen".equals(n.optString("art"))) continue;
+            da.add(n.optString("id"));
+            if (gewischt(n) < liste(n, "titel").size() && System.currentTimeMillis() - n.optLong("at") < 3 * 86_400_000L) weiter = n;
+        }
+        if (weiter != null) {
+            wischen(weiter);
+            return;
+        }
+        rundenVorher = da;
+        freunde.auftrag("aussuchen", werte(f.optString("id"), umgebung.vorschlaege()), antwort -> {
+            umgebung.sagen(antwort.optString("text", "Das ging gerade nicht."));
+            if (!antwort.optBoolean("ok")) rundenVorher = null;
+        });
+    }
+
+    private void wischen(JSONObject runde) {
+        JSONObject f = freund(offen);
+        if (f == null || wischen != null && wischen.liegt()) return;
+        tastaturZu();
+        wischen = new WischAnsicht(activity, freunde, f, runde, new WischAnsicht.Umgebung() {
+            @Override
+            public String bild(String adresse) {
+                return umgebung.bild(adresse);
+            }
+
+            @Override
+            public void sagen(String text) {
+                umgebung.sagen(text);
+            }
+
+            @Override
+            public void zusammen(String rundeId, int nr) {
+                tun("zusammen", werte(f.optString("id"), rundeId, nr), "");
+            }
+
+            @Override
+            public void verabreden(JSONObject titel) {
+                FreundeAnsicht.this.verabreden(f, titel);
+            }
+
+            @Override
+            public void geschlossen() {
+                if (flaeche != null && !offen.isEmpty()) seiteHolen();
+            }
+        });
+        wischen.oeffnen();
+    }
+
+    private void trefferWahl(JSONObject f, JSONObject runde, int nr) {
+        JSONObject t = liste(runde, "titel").get(nr);
+        auswahl(t.optString("titel"), new String[]{"Jetzt zusammen schauen", "Dafür verabreden", "Allein ansehen", "Auf die Watchlist"}, wahl -> {
+            if (wahl == 0) tun("zusammen", werte(f.optString("id"), runde.optString("id"), nr), "");
+            else if (wahl == 1) verabreden(f, t);
+            else if (wahl == 2) umgebung.oeffnen(t.optString("url"), t.optString("titel"), t.optString("anbieter"));
+            else umgebung.merken(t.optString("url"), t.optString("titel"), umgebung.bild(t.optString("bild")));
+        });
+    }
+
+    /** @param fest ein Titel aus einem Treffer; sonst wird er ausgesucht */
+    private void verabreden(JSONObject f, JSONObject fest) {
+        if (fest != null) {
+            List<JSONObject> einer = new ArrayList<>();
+            try {
+                einer.add(new JSONObject(fest.toString()).put("serie", !"film".equals(fest.optString("typ"))).put("staffel", 1).put("folge", 1));
+            } catch (Exception unmoeglich) {
+                return;
+            }
+            verabredungZeigen(f, einer);
+            return;
+        }
+        freunde.auftrag("titelwahl", new JSONArray(), antwort -> {
+            List<JSONObject> titel = liste(antwort, "titel");
+            if (titel.isEmpty()) umgebung.sagen("Schau zuerst etwas oder setz einen Titel auf deine Watchlist.");
+            else verabredungZeigen(f, titel);
+        });
+    }
+
+    private void verabredungZeigen(JSONObject f, List<JSONObject> titel) {
+        new VerabredungDialog(activity, titel).zeigen(f.optString("name"), was -> freunde.auftrag("verabreden", werte(f.optString("id"), was), antwort -> {
+            umgebung.sagen(antwort.optString("text", "Das ging gerade nicht."));
+            if (antwort.optBoolean("ok")) erinnernAnbieten();
+        }));
+    }
+
+    private View terminKarte(JSONObject n, boolean eigen) {
+        String id = offen;
+        String nr = n.optString("id");
+        String stand = n.optString("stand");
+        int leise = eigen ? 0xCCFFFFFF : Theme.TEXT_SECONDARY;
+        LinearLayout karte = senkrecht();
+        LinearLayout oben = waagerecht();
+        oben.addView(MobileViews.poster(activity, null, n.optString("titel"), umgebung.bild(n.optString("bild")), 0, 72, 104, 22, 0), new LinearLayout.LayoutParams(dp(72), dp(104)));
+        LinearLayout texte = senkrecht();
+        texte.setPadding(dp(12), 0, 0, 0);
+        texte.addView(text(eigen ? "Du schlägst vor" : "Zusammen schauen?", 12, leise, false));
+        TextView was = text(n.optString("was"), 16, Color.WHITE, true);
+        was.setMaxLines(3);
+        was.setEllipsize(TextUtils.TruncateAt.END);
+        was.setPadding(0, dp(3), 0, dp(3));
+        texte.addView(was);
+        texte.addView(text(n.optString("wannText"), 14, Color.WHITE, true));
+        oben.addView(texte, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        karte.addView(oben);
+        if (!n.optString("text").isEmpty()) karte.addView(abstand(text("„" + n.optString("text") + "“", 15, Color.WHITE, false), 10));
+        String lage = "";
+        TextView links = null;
+        TextView rechts = null;
+        if ("offen".equals(stand) && n.isNull("ich")) {
+            links = knopf("Zusagen", true, () -> zusagen(id, nr, true));
+            rechts = knopf("Ablehnen", false, () -> zusagen(id, nr, false));
+        } else if ("offen".equals(stand)) {
+            lage = "Wartet auf Antwort";
+            links = knopf("Zurückziehen", false, () -> zusagen(id, nr, false));
+        } else if ("steht".equals(stand)) {
+            lage = "✓ Abgemacht";
+            links = knopf("Absagen", false, () -> frage("Absagen?", n.optString("was") + ", " + n.optString("wannText"), "Absagen", () -> zusagen(id, nr, false)));
+        } else if ("jetzt".equals(stand)) {
+            lage = "Es ist so weit.";
+            links = knopf("Jetzt starten", true, () -> tun("terminStarten", werte(id, nr), ""));
+        } else lage = "vorbei".equals(stand) ? "Vorbei" : n.optBoolean("ich", true) ? "Abgesagt" : "Du hast abgesagt";
+        if (!lage.isEmpty()) karte.addView(abstand(text(lage, 13, leise, true), 10));
+        if (links != null) {
+            LinearLayout knoepfe = waagerecht();
+            knoepfe.addView(links, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            if (rechts != null) {
+                LinearLayout.LayoutParams masse = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+                masse.leftMargin = dp(8);
+                knoepfe.addView(rechts, masse);
+            }
+            karte.addView(abstand(knoepfe, 10));
+        }
+        return karte;
+    }
+
+    private View rundenKarte(JSONObject n, boolean eigen) {
+        JSONObject f = freund(offen);
+        List<JSONObject> titel = liste(n, "titel");
+        int ich = gewischt(n);
+        LinearLayout karte = senkrecht();
+        karte.addView(text("🍿 Was schauen wir?", 16, Color.WHITE, true));
+        karte.addView(abstand(text(titel.size() + " Vorschläge · du: " + ich + " · " + (f == null ? "" : f.optString("name")) + ": " + n.optInt("erWeit"), 13, eigen ? 0xCCFFFFFF : Theme.TEXT_SECONDARY, false), 3));
+        JSONArray treffer = n.optJSONArray("treffer");
+        for (int i = 0; f != null && treffer != null && i < treffer.length(); i += 1) {
+            int nr = treffer.optInt(i, -1);
+            if (nr < 0 || nr >= titel.size()) continue;
+            TextView zeile = knopf("♥  " + titel.get(nr).optString("titel"), false, () -> trefferWahl(f, n, nr));
+            zeile.setGravity(Gravity.CENTER_VERTICAL);
+            zeile.setMaxLines(2);
+            zeile.setMinHeight(dp(46));
+            zeile.setContentDescription("Treffer: " + titel.get(nr).optString("titel"));
+            karte.addView(abstand(zeile, 8));
+        }
+        if (ich < titel.size()) karte.addView(abstand(knopf(ich > 0 ? "Weiterwischen" : "Loswischen", true, () -> wischen(n)), 10));
+        else if ((treffer == null || treffer.length() == 0) && n.optInt("erWeit") >= titel.size()) {
+            karte.addView(abstand(text("Diesmal kein Treffer. Startet einfach eine neue Runde.", 13, eigen ? 0xCCFFFFFF : Theme.TEXT_SECONDARY, false), 8));
+        }
+        return karte;
+    }
+
+    private View abstand(View ansicht, int oben) {
+        LinearLayout.LayoutParams masse = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        masse.topMargin = dp(oben);
+        ansicht.setLayoutParams(masse);
+        return ansicht;
+    }
+
     // --- Ein Freund -----------------------------------------------------------------------
 
     private View reiter(JSONObject f) {
@@ -416,7 +691,7 @@ final class FreundeAnsicht {
         zeile.addView(knopf("Vergleich", vergleichOffen, () -> wechseln(true)), nebenan());
         zeile.addView(new View(activity), new LinearLayout.LayoutParams(0, 1, 1));
         if (f.optBoolean("schaut") && !f.optBoolean("zusammen")) zeile.addView(mitschauKnopf(f), nebenan());
-        else if (f.optBoolean("online") && !f.optBoolean("stoeren") && !f.optBoolean("zusammen")) {
+        else if ((f.optBoolean("online") || f.optBoolean("erreichbar")) && !f.optBoolean("stoeren") && !f.optBoolean("zusammen")) {
             zeile.addView(knopf("Einladen", false, () -> tun("einladen", werte(f.optString("id")), "")), nebenan());
         }
         return zeile;
@@ -503,6 +778,9 @@ final class FreundeAnsicht {
         String wort = n.optString("text");
         if ("empfehlung".equals(art)) {
             blase.addView(empfehlungsKarte(n, eigen), new LinearLayout.LayoutParams(dp(272), ViewGroup.LayoutParams.WRAP_CONTENT));
+            wort = "";
+        } else if ("termin".equals(art) || "wischen".equals(art)) {
+            blase.addView("termin".equals(art) ? terminKarte(n, eigen) : rundenKarte(n, eigen), new LinearLayout.LayoutParams(dp(272), ViewGroup.LayoutParams.WRAP_CONTENT));
             wort = "";
         } else if ("reaktion".equals(art)) {
             blase.addView(text(n.optString("titel") + folge(n.optInt("staffel"), n.optInt("folge")), 12, eigen ? Color.WHITE : Theme.TEXT_SECONDARY, false));

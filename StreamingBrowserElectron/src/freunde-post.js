@@ -214,4 +214,4 @@ function fuerAnzeige(liste, gesehen) {
   });
 }
 
-module.exports = { ZEICHEN, TEXT_MAX, KOMMENTAR_MAX, paar, verschliessen, oeffnen, inhaltSaeubern, nachricht, Postfach, fuerAnzeige };
+module.exports = { ZEICHEN, TEXT_MAX, KOMMENTAR_MAX, paar, gemeinsam, verschliessen, oeffnen, inhaltSaeubern, nachricht, Postfach, fuerAnzeige };

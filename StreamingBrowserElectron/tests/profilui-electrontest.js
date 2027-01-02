@@ -156,6 +156,15 @@ app.whenReady().then(async () => {
     await js("knopf('Wirklich entfernen?').click(); ruhe()");
     assert.deepEqual(await js("rufe.find((r, i) => i >= vorher)"), ["freundeAuftrag", "entfernen", "f"]);
   });
+  await pruefe("Verabredung: zusagen in der Liste, und zum Zeitpunkt geht es mit einem Klick los", async () => {
+    await js("neu((s) => { s.termine = [{ freundId: 'f', id: 't1', name: 'Ben', was: 'Bleach S1 F12', wannText: 'morgen um 20:00', wann: Date.now() + 86400000, stand: 'offen', ich: null, er: true }]; }); ruhe()");
+    await js("knopf('Zusagen').click(); ruhe()");
+    assert.deepEqual(await js("rufe.at(-1)"), ["freundeTermin", "f", "t1", true]);
+    await js("fenster.terminZeigen({ freund: 'f', termin: 't1', name: 'Ben', text: 'Bleach S1 F12 mit Ben', was: 'Bleach S1 F12', sekunden: 20, laeuft: false }); ruhe()");
+    await js("[...document.querySelectorAll('button')].find((b) => b.textContent === 'Jetzt starten').click(); ruhe()");
+    assert.deepEqual(await js("rufe.at(-1)"), ["freundeTerminStarten", "f", "t1"]);
+    await js("neu((s) => { s.termine = []; }); 0");
+  });
   await pruefe("Verlangt die App eine PIN, wird sie erfragt und mitgeschickt; falsch fragt noch einmal", async () => {
     await js("antwort = (name, _id, pin) => (pin === '1234' ? { ok: true } : { ok: false, text: pin ? 'Die PIN stimmt nicht.' : '', pinVon: { id: 'haupt', name: 'Elias' } }); document.querySelectorAll('#d .profil-karte .profil-wahl')[1].click(); ruhe()");
     const pin = (wert) => js(`(() => { const k = document.querySelector('.profil-kasten'); k.querySelector('input').value = '${wert}'; k.querySelector('form').requestSubmit(); return ruhe(); })()`);

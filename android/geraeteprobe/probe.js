@@ -276,6 +276,7 @@ async function freunde() {
   if (teilen) schale(`input tap ${Math.round(teilen.x)} ${Math.round(teilen.y)}`);
   schale("input keyevent 4");
   await warte(800);
+  await zuZweit(r, elias);
 
   // --- Eine Empfehlung: ganz lesbar, und "Ansehen" fuehrt in den Player ---
   await r.app.schicken(elias.id, "empfehlung", { titel: "One Piece (2023)", url: `http://127.0.0.1:${SEITE_PORT}/serie/one-piece-2023`, anbieter: "Probe", bild: "", typ: "serie", text: "hi" });
@@ -335,6 +336,86 @@ async function freunde() {
     await warte(5000);
     bild("dazu");
   } else console.log("(schaut noch zusammen - kein zweiter Anlauf noetig)");
+}
+
+/** Wischen, verabreden - und Benachrichtigungen, wenn ELFIX zu ist. */
+async function zuZweit(r, elias) {
+  const auf = async () => { await tippe(/^Freunde(,.*)?$/); await tippe("David"); await tippe("Chat"); };
+  const titel = ["Eins", "Zwei", "Drei", "Vier"].map((t) => ({ titel: `Wahl ${t}`, url: `http://127.0.0.1:${SEITE_PORT}/serie/wahl-${t.toLowerCase()}`, anbieter: "Probe", bild: "", typ: "serie" }));
+  pruefe("David startet eine Wischrunde", (await r.app.wischenStarten(elias.id, titel)).ok);
+  const runde = await bis(() => r.app.runden(elias.id)[0]);
+  r.app.wischen(elias.id, runde.id, 1, true);
+  await auf();
+  await finde(/David: 1$/, 15000);
+  bild("wischkarte");
+  await tippe("Loswischen");
+  pruefe("Der erste Vorschlag liegt da", await finde("Wahl Eins"));
+  await warte(800);
+  bild("wischen");
+  await tippe("Nein");
+  await finde("Wahl Zwei");
+  await warte(600);
+  // Nach rechts ziehen heisst Ja.
+  schale("input swipe 350 1100 950 1100 250");
+  pruefe("Beide Ja: Treffer", await finde("Treffer!"), sicht().map((e) => e.text).filter(Boolean));
+  bild("treffer");
+  await tippe("Verabreden");
+  pruefe("Der Dialog schlaegt den Treffer vor", await finde("Mit David verabreden") && sicht().some(passt("Wahl Zwei")), sicht().map((e) => e.text).filter(Boolean));
+  bild("verabreden");
+  await tippe(/^vorschlagen$/i);
+  const seins = await bis(() => r.app.termine(elias.id).find((t) => !t.eigen));
+  pruefe("David bekommt den Vorschlag", Boolean(seins) && seins.titel === "Wahl Zwei" && seins.stand === "offen", seins);
+  if (await finde("Soll ELFIX dich erinnern?", 8000)) { bild("erinnern"); schale("input keyevent 4"); await warte(600); }
+  bild("terminkarte");
+  schale("input keyevent 4");
+  await warte(700);
+
+  // --- Benachrichtigungen ---
+  schale(`pm grant ${PAKET} android.permission.POST_NOTIFICATIONS || true`);
+  await tippe("Einschalten");
+  await finde(/^Sofort/);
+  bild("benachrichtigen");
+  await tippe(/^Sofort/);
+  const dienst = () => schale(`dumpsys activity services ${PAKET}`).includes("FreundeWacheDienst");
+  pruefe("Der Dienst laeuft", await bis(dienst), schale(`dumpsys activity services ${PAKET}`).slice(0, 800));
+  schale("input keyevent 3");
+  await warte(1500);
+  const alt = schale(`pidof ${PAKET}`).trim();
+  schale(`run-as ${PAKET} kill -9 ${alt}`);
+  pruefe("Abgeschossen kommt der Dienst von selbst wieder", await bis(() => { const p = schale(`pidof ${PAKET} || true`).trim(); return p && p !== alt && dienst(); }, 60000), alt);
+  pruefe("David sieht: erreichbar, aber nicht online", await bis(() => { const f = r.f.status().freunde[0]; return f.erreichbar && !f.online; }, 40000), r.f.status().freunde[0]);
+  const leiste = () => schale("dumpsys notification --noredact");
+  await r.app.schicken(elias.id, "text", { text: "Klopf klopf" });
+  pruefe("Eine Nachricht kommt bei geschlossener App an", await bis(() => leiste().includes("Klopf klopf"), 20000));
+  const wann = Date.now() + 3 * 3600e3;
+  await r.app.verabreden(elias.id, { titel: "Nachtprobe", url: titel[0].url, anbieter: "Probe", bild: "", typ: "film", wann });
+  pruefe("Ein Vorschlag auch", await bis(() => leiste().includes("Will mit dir schauen: Nachtprobe"), 20000));
+  schale("cmd statusbar expand-notifications");
+  await warte(1500);
+  bild("leiste");
+  let ja = sicht().find(passt(/^annehmen$/i));
+  if (!ja) {
+    // Zusammengeklappt: am Text nach unten ziehen klappt sie auf.
+    const zeile = await finde(/Nachtprobe/);
+    if (zeile) schale(`input swipe ${Math.round(zeile.x)} ${Math.round(zeile.y)} ${Math.round(zeile.x)} ${Math.round(zeile.y + 500)} 400`);
+    await warte(1200);
+    ja = await finde(/^annehmen$/i);
+  }
+  bild("leiste-offen");
+  if (pruefe("„Annehmen“ steht in der Benachrichtigung", Boolean(ja), sicht().map((e) => e.text).filter(Boolean))) {
+    schale(`input tap ${Math.round(ja.x)} ${Math.round(ja.y)}`);
+    pruefe("Annehmen sagt David zu, ohne dass ELFIX aufgeht", await bis(() => r.app.termine(elias.id).find((t) => t.titel === "Nachtprobe")?.stand === "steht", 20000), r.app.termine(elias.id));
+    pruefe("Der Wecker fuer die Erinnerung ist gestellt", await bis(() => schale("dumpsys alarm").includes("FREUNDE_WECKER"), 10000));
+  }
+  schale("cmd statusbar collapse");
+  await warte(800);
+  await starten();
+  await finde(/^Profil: /, 90000);
+  pruefe("Beim Oeffnen verschwindet die gelesene Nachricht aus der Leiste", await bis(() => !/Klopf klopf/.test(leiste().split("Notification List")[1]?.split("mArchive")[0] || ""), 15000));
+  await auf();
+  pruefe("Und der Chat kennt die Zusage", await finde("✓ Abgemacht", 20000), sicht().map((e) => e.text).filter(Boolean));
+  bild("abgemacht");
+  for (let i = 0; i < 4 && !sicht().some((e) => /^Freunde(,.*)?$/.test(e.was)); i += 1) { schale("input keyevent 4"); await warte(900); }
 }
 
 /** Geloeschte, abgerissene und umgezogene Titelbilder; gestoerte Anbieterseiten. */

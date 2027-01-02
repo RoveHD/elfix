@@ -6,6 +6,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Freunde bei geschlossener App: FreundeWache. Nur wer es einschaltet. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <!--
         ELFIX kommt nicht aus einem Laden, also holt es seine Updates selbst.
@@ -98,6 +103,18 @@
         -->
         <service android:name=".SprachchatDienst" android:exported="false"
             android:foregroundServiceType="mediaPlayback|microphone" android:stopWithTask="true" />
+
+        <service android:name=".FreundeWacheDienst" android:exported="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Hält auf Wunsch eine Verbindung zum eigenen Server des Nutzers, damit Nachrichten und Einladungen von Freunden sofort ankommen." />
+        </service>
+        <service android:name=".FreundeWacheJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <receiver android:name=".FreundeEmpfaenger" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <provider
             android:name="androidx.core.content.FileProvider"

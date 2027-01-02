@@ -40,6 +40,12 @@ final class FreundeSteuerung {
         void mitschauFrageWeg(String id);
         /** Diesen Titel der Runde oeffnen. */
         void titelOeffnen(String key, String raum);
+        /** Ein verabredeter Termin steht an oder beginnt: {id, freund, name, was, wann, art, laeuft}. */
+        void terminErinnern(JSONObject termin);
+        /** Ist fuer diese Adresse ein Anbieter eingerichtet? */
+        boolean anbieterDa(String url);
+        /** Laeuft der Film klein weiter, waehrend eine andere App vorn ist? */
+        boolean bildImBild();
     }
 
     private final Context context;
@@ -47,8 +53,10 @@ final class FreundeSteuerung {
     private final Watchparty watchparty;
     private final Mitschauen mitschauen;
     private final Umgebung umgebung;
+    private final FreundeWache wache;
+    private boolean vorn;
     private final Handler haupt = new Handler(Looper.getMainLooper());
-    private final Runnable schlafen = () -> rufe("wach", Kern.args(false));
+    private final Runnable schlafen = () -> rufe("wach", Kern.args(false, 0));
     private final Runnable datenSenden = this::datenJetzt;
 
     private JSONObject stand = new JSONObject();
@@ -63,13 +71,41 @@ final class FreundeSteuerung {
         this.watchparty = watchparty;
         this.mitschauen = mitschauen;
         this.umgebung = umgebung;
+        wache = FreundeWache.von(context);
     }
 
     void starten() {
         // Von einem frueheren Abend uebrig: der Raum ist laengst zu.
         watchparty.setzeFreundeRaeume(new HashSet<>());
-        rufe("starten", Kern.args(lesen()));
+        rufe("starten", Kern.args(lesen(), wache.gemeldetBis()));
+        rufe("wache", Kern.args(wache.art() != FreundeWache.AUS));
+        FreundeWache.mitschauAntwort = (id, ja) -> haupt.post(() -> {
+            umgebung.mitschauFrageWeg(id);
+            auftrag("mitantwort", Kern.args(id, ja), antwort -> {
+                if (!antwort.optBoolean("ok")) umgebung.sagen(antwort.optString("text", "Das ging gerade nicht."), "");
+            });
+        });
         datenSpaeter();
+    }
+
+    /** @return {@link FreundeWache#AUS}, RUHIG oder SOFORT */
+    int benachrichtigen() {
+        return wache.art();
+    }
+
+    boolean benachrichtigenGefragt() {
+        return wache.gefragt();
+    }
+
+    void benachrichtigenSetzen(int art) {
+        wache.artSetzen(art);
+        rufe("wache", Kern.args(art != FreundeWache.AUS));
+        umgebung.standGeaendert();
+    }
+
+    /** Sieht gerade niemand auf ELFIX? Dann gehoert eine Meldung in die Leiste des Systems. */
+    private boolean unsichtbar() {
+        return !vorn || umgebung.bildImBild();
     }
 
     void abgleichen(Geraete geraete) {
@@ -83,11 +119,19 @@ final class FreundeSteuerung {
 
     void vordergrund(boolean an) {
         haupt.removeCallbacks(schlafen);
-        if (an) rufe("wach", Kern.args(true));
+        if (an && !vorn) wache.einrichten();
+        vorn = an;
+        wache.vorn(an);
+        rufe("sichtbar", Kern.args(an));
+        if (an) rufe("wach", Kern.args(true, wache.gemeldetBis()));
         else haupt.postDelayed(schlafen, SCHLAF_MS);
     }
 
     void beenden() {
+        vorn = false;
+        FreundeWache.mitschauAntwort = null;
+        wache.kernVerbunden(false);
+        wache.vorn(false);
         haupt.removeCallbacksAndMessages(null);
     }
 
@@ -157,6 +201,16 @@ final class FreundeSteuerung {
         });
     }
 
+    /** Aus einer Benachrichtigung: die App geht gerade erst auf, der Kern vielleicht auch. */
+    void auftragSobaldBereit(String was, JSONArray werte, Consumer<JSONObject> fertig) {
+        kern.wennBereit(() -> auftrag(was, werte, fertig));
+    }
+
+    /** Der Auftrag hinter einer angetippten Benachrichtigung, oder {@code null}. */
+    void einloesen(String kennung, Consumer<JSONObject> fertig) {
+        wache.einloesen(kennung, auftrag -> haupt.post(() -> fertig.accept(auftrag)));
+    }
+
     void seite(String id, Consumer<JSONObject> fertig) {
         kern.rufe("freunde-bruecke.seite", Kern.args(id), (wert, fehler) ->
             fertig.accept(fehler != null || wert == null || "null".equals(wert) ? null : Profile.parsen(wert)));
@@ -185,6 +239,7 @@ final class FreundeSteuerung {
                 boolean vorher = an();
                 stand = wert;
                 if (!vorher && an()) datenSpaeter();
+                wache.kernVerbunden(an() && stand.optBoolean("verbunden"));
                 umgebung.standGeaendert();
                 break;
             }
@@ -192,11 +247,24 @@ final class FreundeSteuerung {
                 schreiben(wert.optString("text"));
                 break;
             case "freunde:melden":
-                if (wert.optString("frage").isEmpty()) umgebung.sagen(wert.optString("text"), wert.optString("freund"));
-                else umgebung.mitschauFrage(wert.optString("frage"), wert.optString("text"));
+                if (wert.optString("frage").isEmpty()) {
+                    if (unsichtbar() && wache.art() != FreundeWache.AUS) wache.vomKern(wert.optString("text"), wert);
+                    else umgebung.sagen(wert.optString("text"), wert.optString("freund"));
+                } else {
+                    umgebung.mitschauFrage(wert.optString("frage"), wert.optString("text"));
+                    if (unsichtbar()) wache.mitschauFrage(wert.optString("frage"), wert.optString("text"));
+                }
                 break;
             case "freunde:frageweg":
                 umgebung.mitschauFrageWeg(wert.optString("id"));
+                wache.mitschauFrageWeg(wert.optString("id"));
+                break;
+            case "freunde:wache":
+                wache.angaben(wert);
+                break;
+            case "freunde:termin":
+                if (unsichtbar() && wache.art() != FreundeWache.AUS) wache.erinnerung(wert);
+                else umgebung.terminErinnern(wert);
                 break;
             case "freunde:raeume": {
                 Set<String> codes = new HashSet<>();
@@ -222,6 +290,9 @@ final class FreundeSteuerung {
             switch (wunsch.optString("was")) {
                 case "lage":
                     getan(nr, lage(), "");
+                    break;
+                case "anbieter":
+                    getan(nr, new JSONObject().put("da", umgebung.anbieterDa(wunsch.optString("url"))), "");
                     break;
                 case "raumDazu":
                     watchparty.setzeEingeschaltet(true);

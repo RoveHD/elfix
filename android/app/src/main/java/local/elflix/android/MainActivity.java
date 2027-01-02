@@ -1540,6 +1540,7 @@ public class MainActivity extends Activity {
         }
         if (profile.gesperrt()) profilAnsicht.warten();
         deepLinkOeffnen(getIntent());
+        freundeAbsicht(getIntent());
         // Der Pruefstand. Im Release ist das ein leerer Aufruf: dort uebersetzt
         // Gradle die Fassung aus src/release/java, und die tut nichts.
         pruefumgebung = new Pruefumgebung() {
@@ -7964,6 +7965,21 @@ public class MainActivity extends Activity {
                 freundeAnsicht.schliessen();
                 watchpartyEintragOeffnen(key, raum);
             }
+
+            @Override
+            public void terminErinnern(JSONObject termin) {
+                MainActivity.this.terminErinnern(termin);
+            }
+
+            @Override
+            public boolean anbieterDa(String url) {
+                return anbieterZuAdresse(url) != null;
+            }
+
+            @Override
+            public boolean bildImBild() {
+                return direktImPip;
+            }
         });
         freundeAnsicht = new FreundeAnsicht(this, freunde, new FreundeAnsicht.Umgebung() {
             @Override
@@ -7989,6 +8005,21 @@ public class MainActivity extends Activity {
                 android.content.Intent absicht = new android.content.Intent(android.content.Intent.ACTION_SEND)
                     .setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, text);
                 startActivity(android.content.Intent.createChooser(absicht, "Freundescode teilen"));
+            }
+
+            @Override
+            public JSONArray vorschlaege() {
+                JSONArray aus = new JSONArray();
+                if (empfehlungen == null) return aus;
+                for (String reihe : new String[]{Empfehlungen.FUER_DICH, Empfehlungen.ANIME, Empfehlungen.SERIE, Empfehlungen.FILM, Empfehlungen.NEUES}) {
+                    for (JSONObject eintrag : empfehlungen.eintraege(reihe)) aus.put(eintrag);
+                }
+                return aus;
+            }
+
+            @Override
+            public void benachrichtigen(int art) {
+                benachrichtigenEinstellen(art);
             }
 
             @Override
@@ -8032,6 +8063,90 @@ public class MainActivity extends Activity {
                 String host = safeHost(adresse);
                 return anbieterZuAdresse(adresse) != null || "image.tmdb.org".equals(host) || "s4.anilist.co".equals(host)
                     || "i.ytimg.com".equals(host) ? adresse : "";
+            }
+        });
+    }
+
+    private static final int BENACHRICHTIGEN = 815;
+    private int benachrichtigenWunsch;
+    private android.app.AlertDialog terminFrage;
+
+    private void benachrichtigenEinstellen(int art) {
+        if (art != FreundeWache.AUS && android.os.Build.VERSION.SDK_INT >= 33
+            && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            benachrichtigenWunsch = art;
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, BENACHRICHTIGEN);
+            return;
+        }
+        freunde.benachrichtigenSetzen(art);
+        if (art != FreundeWache.AUS && !getSystemService(android.app.NotificationManager.class).areNotificationsEnabled()) {
+            freundeMelden("Android blockiert gerade Benachrichtigungen von ELFIX. Erlaube sie in den App-Einstellungen.");
+        }
+    }
+
+    /** Kurz vorher ein Hinweis; zum Zeitpunkt geht es von selbst los - ausser hier laeuft gerade etwas. */
+    private void terminErinnern(JSONObject termin) {
+        long minuten = Math.max(1, Math.round((termin.optLong("wann") - System.currentTimeMillis()) / 60_000.0));
+        String was = termin.optString("was") + " mit " + termin.optString("name");
+        if (!"jetzt".equals(termin.optString("art"))) {
+            freundeMelden("In " + (minuten == 1 ? "einer Minute" : minuten + " Minuten") + ": " + was);
+            return;
+        }
+        if (isFinishing()) return;
+        if (terminFrage != null) terminFrage.dismiss();
+        boolean laeuft = termin.optBoolean("laeuft");
+        Runnable starten = () -> freundeAuftragVonAussen("terminAussen", Kern.args(termin.optString("freund"), termin.optString("id")));
+        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this).setTitle("Ihr seid verabredet").setMessage(was)
+            .setNegativeButton(laeuft ? "Später" : "Nicht jetzt", null).setPositiveButton("Jetzt starten", (d, w) -> starten.run()).create();
+        dialog.setCanceledOnTouchOutside(false);
+        terminFrage = dialog;
+        dialog.show();
+        if (laeuft) return;
+        new android.os.CountDownTimer(20_000, 500) {
+            @Override
+            public void onTick(long rest) {
+                if (dialog.isShowing()) dialog.setMessage(was + "\n\nGeht in " + (rest / 1000 + 1) + " Sekunden von selbst auf.");
+                else cancel();
+            }
+
+            @Override
+            public void onFinish() {
+                if (!dialog.isShowing()) return;
+                dialog.dismiss();
+                if (webLiveImVordergrund) starten.run();
+            }
+        }.start();
+    }
+
+    private void freundeAuftragVonAussen(String was, JSONArray werte) {
+        freundeMelden("Einen Moment …");
+        freunde.auftragSobaldBereit(was, werte, antwort -> {
+            String text = antwort.optString("text");
+            if (!text.isEmpty() || !antwort.optBoolean("ok")) freundeMelden(text.isEmpty() ? "Das ging gerade nicht." : text);
+        });
+    }
+
+    /** Eine Benachrichtigung wurde angetippt. Ohne gueltige Kennung geschieht nichts. */
+    private void freundeAbsicht(android.content.Intent intent) {
+        if (freunde == null || intent == null || !FreundeWache.AKTION_OEFFNEN.equals(intent.getAction())) return;
+        String kennung = intent.getStringExtra(FreundeWache.KENNUNG);
+        intent.removeExtra(FreundeWache.KENNUNG);
+        if (kennung == null) return;
+        freunde.einloesen(kennung, auftrag -> {
+            if (auftrag == null || isFinishing() || isDestroyed()) return;
+            switch (auftrag.optString("was")) {
+                case "einladung":
+                    freundeAuftragVonAussen("einladungAussen", Kern.args(auftrag.optString("id"), auftrag.optString("raum"), auftrag.optString("titel")));
+                    break;
+                case "begonnen":
+                    freundeAuftragVonAussen("terminAussen", Kern.args(auftrag.optString("freund"), auftrag.optString("id")));
+                    break;
+                case "chat":
+                    // Ueber dem Film: erst der Chat, der Film laeuft darunter nicht unbemerkt weiter.
+                    freundeAnsicht.oeffnenBei(auftrag.optString("freund"));
+                    break;
+                default:
+                    freundeOeffnen();
             }
         });
     }
@@ -13036,6 +13151,7 @@ public class MainActivity extends Activity {
         if (profile != null) profile.beenden();
         if (freunde != null) freunde.beenden();
         if (mitschauFrage != null) mitschauFrage.dismiss();
+        if (terminFrage != null) terminFrage.dismiss();
         Pruefstand.abbauen(this, pruefumgebung);
         if (kern != null) kern.beenden();
         super.onDestroy();
@@ -13050,6 +13166,7 @@ public class MainActivity extends Activity {
         }
         setIntent(intent);
         deepLinkOeffnen(intent);
+        freundeAbsicht(intent);
     }
 
     /** Mikrofon neben dem Suchfeld: die Spracheingabe des Systems oeffnen. */
@@ -13077,6 +13194,12 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         if (sprachchat != null && sprachchat.berechtigungsAntwort(requestCode)) return;
+        if (requestCode == BENACHRICHTIGEN && freunde != null) {
+            boolean erlaubt = grantResults.length > 0 && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;
+            freunde.benachrichtigenSetzen(erlaubt ? benachrichtigenWunsch : FreundeWache.AUS);
+            if (!erlaubt) freundeMelden("Ohne die Erlaubnis von Android bleiben Benachrichtigungen aus.");
+            return;
+        }
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
     }
 

@@ -79,7 +79,7 @@ function geraet(key, name, profil = {}) {
 }
 
 /** Status, Sicht, Mitschauen, Post und Vergleich zwischen zwei Freunden. */
-async function freundschaft(anna, ben, keys) {
+async function freundschaft(anna, ben, keys, annaLaptop) {
   const fassade = (g, key, name) => {
     const x = { gemeldet: [], notizen: {}, gesehen: false, gespeichert: null, an: true };
     x.karte = karten.bauen({ woche: { folgen: 3, sekunden: 4000 }, alles: { folgen: 30 }, favoriten: [] });
@@ -167,6 +167,26 @@ async function freundschaft(anna, ben, keys) {
     const antwort = await ja();
     assert.deepEqual([antwort.raum, antwort.titel], ["Anna-Ben", "Naruto"]);
     assert.equal((await anna.f.mitschauenAntwort(benId(), { ja: true, raum: "Anna-Ben" })).ok, false, "eine Anfrage gilt einmal");
+  });
+  await pruefe("Stille Leitung: nicht online, aber erreichbar - und die Nachricht kommt an", async () => {
+    const empfangen = [];
+    const still = new WS(`ws://127.0.0.1:${port}`);
+    still.on("message", (d) => empfangen.push(JSON.parse(d)));
+    await new Promise((f) => still.once("open", f));
+    anna.f.trennen();
+    annaLaptop.f.konfigurieren({ an: false });
+    still.send(JSON.stringify({ type: "frhello", still: true, nachweis: schluessel.freundeNachweis(keys.anna), seit: 0 }));
+    await bis(() => empfangen.some((n) => n.type === "frstate"), "stiller Stand");
+    await bis(() => ben.freund("Anna")?.online === false && ben.freund("Anna").erreichbar === true, "erreichbar, nicht online");
+    await b.app.schicken(annaId(), "text", { text: "Bist du da?" });
+    const eintrag = await bis(() => empfangen.filter((n) => n.type === "frpost").flatMap((n) => n.eintraege).find((e) => post.oeffnen(post.paar(keys.anna), post.paar(keys.ben).pub, e.blob, false)?.text === "Bist du da?"), "Post auf der stillen Leitung");
+    assert.ok(eintrag.nr > 0);
+    still.close();
+    await bis(() => ben.freund("Anna")?.erreichbar !== true, "nicht mehr erreichbar");
+    anna.f.konfigurieren({ an: false });
+    anna.f.konfigurieren({ an: true, serverUrl: `ws://127.0.0.1:${port}`, nachweis: schluessel.freundeNachweis(keys.anna), pub: post.paar(keys.anna).pub, profil: { name: "Anna", farbe: "#22c55e", zeichen: "", at: Date.now() } });
+    annaLaptop.an();
+    await bis(() => anna.freund("Ben")?.online && ben.freund("Anna")?.online, "Anna ist wieder da");
   });
   await pruefe("Nicht stoeren und Unsichtbar", async () => {
     await anna.f.statusSetzen("stoeren");
@@ -370,7 +390,7 @@ async function hauptteil() {
     await bis(() => anna.freund("Ben")?.online, "Freunde aus der Sicherung", 20000);
     assert.equal(fs.readdirSync(ABLAGE).some((n) => n.includes(".defekt-")), true);
   });
-  await freundschaft(anna, ben, keys);
+  await freundschaft(anna, ben, keys, annaLaptop);
 
   await pruefe("Loeschen: weg bei den Freunden und auf dem zweiten Geraet abgeschaltet", async () => {
     await bis(() => annaLaptop.f.status().verbunden, "Laptop", 20000);

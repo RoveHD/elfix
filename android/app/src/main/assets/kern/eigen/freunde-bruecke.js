@@ -16,8 +16,13 @@
 (function () {
   const { Freunde } = require("freunde");
   const { FreundeApp, schautMit } = require("freunde-app");
-  const { ZEICHEN } = require("freunde-post");
+  const post = require("freunde-post");
+  const { ZEICHEN } = post;
   const freundeKarte = require("freunde-karte");
+  const plan = require("freunde-plan");
+  const watchlist = require("watchlist");
+  const folgenadresse = require("folgenadresse");
+  const { websocketAdresse } = require("watchparty");
   const { TempRaeume } = require("temp-raeume");
   const { istFreundeRaum, raumName } = require("raumname");
   const erfolge = require("erfolge");
@@ -44,6 +49,11 @@
   let favoriten = [];
   let sitzungen = [];
   let datenDa = false;
+  // Liegt die App sichtbar vorn? Nur dann erinnert sie selbst; sonst tut es Java.
+  let vorn = false;
+  let wacheAn = false;
+  let wacheZuletzt = "";
+  const wacheSchluessel = new Map();
 
   const einladungen = new Map();
   const fragenMit = new Map();
@@ -91,8 +101,11 @@
 
   // --- Einrichten ---------------------------------------------------------------
 
-  /** @param datei der Inhalt von freunde.json dieses Profils, oder "" */
-  function starten(datei) {
+  /**
+   * @param datei der Inhalt von freunde.json dieses Profils, oder ""
+   * @param gemeldetBis bis zu dieser Nummer hat die Benachrichtigung schon Bescheid gesagt
+   */
+  function starten(datei, gemeldetBis) {
     if (client) return stand();
     client = new Freunde({
       onStand: () => { app.standNeu(); melden(); },
@@ -111,6 +124,7 @@
       schreiben: (daten) => ereignis("freunde:datei", { text: JSON.stringify(daten) }),
       umgebung: {
         schluessel: () => (ablage() ? ablage().freundeSchluessel() : ""),
+        name: () => aktives().name || "",
         notizen: () => aktives().notizen || {},
         gesehen: folgeGesehen,
         vergleichen: () => Boolean(aktives().vergleichen),
@@ -118,13 +132,20 @@
         // schickten sonst abwechselnd leicht verschiedene Zahlen.
         karteRuht: () => Boolean(aktives().vergleichen) && (!datenDa || rechnerDabei()),
         karte: eigeneKarte,
-        melden: (text, freund) => sagen(text, freund),
+        melden: (text, freund, n) => sagen(text, freund, n && n.art === "termin" ? { termin: n.id } : {}),
         geaendert: melden
       }
     });
     profile.beiAenderung(abgleichen);
     runde.beiWechsel(melden);
-    setInterval(() => { for (const raum of raeume.faellig(inBenutzung)) raumVerlassen(raum); }, 10000);
+    app.gemeldetBis = Number(gemeldetBis) || 0;
+    setInterval(() => {
+      for (const raum of raeume.faellig(inBenutzung)) raumVerlassen(raum);
+      if (!vorn || !aktives().freunde || profile.stand().gesperrt) return;
+      const jetzt = app.erinnerungen();
+      for (const t of jetzt) ereignis("freunde:termin", { ...terminKurz(t), art: t.erinnerung, laeuft: Boolean(laeuft) });
+      if (jetzt.length) melden();
+    }, 10000);
     return stand();
   }
 
@@ -155,10 +176,53 @@
   }
 
   /** Liegt die App laenger weg, ist man auch fuer Freunde nicht da. */
-  function wach(an) {
+  function wach(an, gemeldetBis) {
     schlaeft = an !== true;
     if (!client) return;
+    app.gemeldetBis = Math.max(app.gemeldetBis, Number(gemeldetBis) || 0);
     if (schlaeft) { client.trennen(); melden(); } else if (client.an) client.verbinden();
+  }
+
+  function sichtbar(an) { vorn = an === true; }
+
+  // --- Was Java braucht, um bei geschlossener App Bescheid zu sagen -----------------
+
+  const terminKurz = (t) => ({ id: t.id, freund: t.freundId, name: t.name, was: t.was, wann: t.wann, ich: t.ich, er: t.er });
+
+  /** Ohne eingeschaltete Benachrichtigungen verlaesst nichts davon den Kern. */
+  function wache(an) {
+    wacheAn = an === true;
+    wacheZuletzt = "";
+    wacheMelden();
+  }
+
+  function wacheMelden() {
+    if (!wacheAn || !client || !ablage() || profile.stand().gesperrt) return;
+    let satz = null;
+    if (!aktives().freunde) satz = { aus: true };
+    else if (client.stand && client.adresse) {
+      const eigenes = app.paar();
+      const status = client.status();
+      // Ein Profil mit PIN verraet auf dem Sperrbildschirm nichts - dann braucht es auch keine Schluessel.
+      const diskret = Boolean((profile.stand().profile || []).find((p) => p.aktiv && p.pin));
+      const schluessel = (pub) => {
+        if (diskret || !pub || !eigenes) return "";
+        if (!wacheSchluessel.has(pub)) {
+          try { wacheSchluessel.set(pub, post.gemeinsam(eigenes, pub).toString("base64")); } catch { wacheSchluessel.set(pub, ""); }
+        }
+        return wacheSchluessel.get(pub);
+      };
+      satz = { url: websocketAdresse(client.adresse), nachweis: client.nachweis, pub: (eigenes && eigenes.pub) || "", seit: app.seit, diskret,
+        ruhe: Boolean(status.ich && status.ich.status === "stoeren"),
+        freunde: Object.fromEntries(status.freunde.map((f) => [f.id, { name: app.name(f), pub: f.pub || "", k: schluessel(f.pub) }])),
+        anfragen: status.anfragen.map((p) => p.id),
+        termine: app.anstehendes().slice(0, 40).map(terminKurz),
+        runden: Object.fromEntries(status.freunde.flatMap((f) => app.runden(f.id).slice(-3).map((r) => [r.id, { meine: r.ich.ja, seine: r.er.ja, titel: r.titel.map((t) => t.titel) }]))) };
+    }
+    const text = satz && JSON.stringify(satz);
+    if (!text || text === wacheZuletzt) return;
+    wacheZuletzt = text;
+    ereignis("freunde:wache", satz);
   }
 
   const rechnerDabei = () => {
@@ -239,11 +303,11 @@
     const id = nachricht.von.id;
     const name = [...app.name(app.freund(id) || nachricht.von)].slice(0, 40).join("");
     const titel = String(nachricht.titel || "").slice(0, 120);
-    if (nachricht.art === "anfrage") sagen(`${name} möchte mit dir befreundet sein.`);
+    if (nachricht.art === "anfrage") sagen(`${name} möchte mit dir befreundet sein.`, null, { anfrage: id });
     else if (nachricht.art === "angenommen") sagen(`${name} hat deine Anfrage angenommen.`);
     else if (nachricht.art === "einladung" && !runde.codeBeanstandung(String(nachricht.raum || ""))) {
       einladungen.set(id, { id, von: nachricht.von, raum: nachricht.raum, titel, at: Date.now() });
-      sagen(`${name} lädt dich zur Watchparty ein${titel ? `: ${titel}` : ""}.`);
+      sagen(`${name} lädt dich zur Watchparty ein${titel ? `: ${titel}` : ""}.`, null, { einladung: id, raum: nachricht.raum, titel });
     } else if (nachricht.art === "mitschauen") {
       fragenMit.set(id, { id, von: nachricht.von, titel, at: Date.now() });
       sagen(`${name} möchte bei ${titel || "dir"} mitschauen.`, nachricht.von, { frage: id });
@@ -282,10 +346,56 @@
 
   /** Der Raum fuer heute mit diesem Freund. Steht schon einer, ist es derselbe. */
   function raumFuerFreund(freund) {
-    const da = raeume.mit(freund.id);
-    if (da) return da;
-    const teil = (name) => ((String(name).normalize("NFC").match(/[\p{L}\p{N}]+/u) || [""])[0]).slice(0, 12);
-    return [teil(aktives().name) || "ELFIX", teil(freund.name), require("crypto").randomBytes(6).toString("hex")].filter(Boolean).join("-");
+    return raeume.mit(freund.id) || plan.neuerRaum(aktives().name, freund.name);
+  }
+
+  /**
+   * Einen Titel fuer beide in diesen Raum stellen.
+   * @param zuerst false: der andere stellt ihn ein, hier wird kurz darauf gewartet -
+   *   sonst staende er bei gleichzeitigem Beginn zweimal da
+   */
+  async function gemeinsamTeilen(freund, was, raum, zuerst) {
+    if (!(await tun("anbieter", { url: was.url })).da) throw new Error("Den Anbieter dazu hast du nicht eingerichtet.");
+    await raumBetreten(raum, { temporaer: true, freundId: freund.id });
+    const url = plan.startAdresse(was.url);
+    const stelle = plan.folgeAus(url);
+    const satz = { title: was.titel, url, providerName: was.anbieter || "", thumbnail: was.bild || "", type: was.typ || fortschritt.inferMediaType(url) || "serie",
+      season: stelle.staffel || was.staffel || 0, episode: stelle.folge || was.folge || 0 };
+    const key = runde.titelSchluessel(satz);
+    if (!zuerst) await wartenBis(() => eintrag(key, raum), 6000, "").catch(() => {});
+    if (eintrag(key, raum)) return key;
+    if (!key || !runde.teilen({ ...satz, key }, raum)) throw new Error("Der Titel ließ sich nicht teilen.");
+    await wartenBis(() => eintrag(key, raum), 8000, "Der Raum hat den Titel nicht bestätigt.");
+    return key;
+  }
+
+  async function terminStarten(id, terminId) {
+    const freund = app.freund(id);
+    const t = app.termin(id, terminId);
+    if (!freund || !t || !["steht", "jetzt"].includes(t.stand)) throw new Error("Dieser Termin gilt nicht mehr.");
+    app.terminBegonnen(t.id);
+    if ((await tun("lage", {})).raum === t.raum) return { text: "Ihr seid schon mittendrin." };
+    await titelImRaumOeffnen(await gemeinsamTeilen(freund, t, t.raum, t.eigen), t.raum);
+    app.zaehlen("mitgeschaut");
+    return { text: `${t.was} geht auf.` };
+  }
+
+  /** Aus einer Benachrichtigung: die App geht gerade erst auf, die Leitung steht noch nicht. */
+  const erstVerbinden = () => wartenBis(() => client.status().verbunden, 25000, "Das Relay ist gerade nicht erreichbar.");
+
+  /** Was sich zu zweit aussuchen laesst: nichts, das einer von beiden kennt. @param vorschlaege die Reihen von Java */
+  function wischVorschlaege(freund, vorschlaege) {
+    const ich = eigeneKarte();
+    const er = app.karteVon(freund.id);
+    const kennt = new Set([...ich.serien, ...((er && er.serien) || [])].map((s) => s.key));
+    const genresVon = require("empfehlung-bruecke").genresVon;
+    const alle = (Array.isArray(vorschlaege) ? vorschlaege : []).filter((v) => v && v.title && v.url && !v.viaSearch);
+    const rest = alle.map((v) => ({ titel: v.title, url: v.url, anbieter: v.providerName || "", bild: v.image || "", typ: v.type || "" }));
+    const vorgemerkt = favoriten.filter((f) => watchlist.istVorgemerkt(f) && !f.watchpartyRoom && !f.lastWatchedAt && !f.watched && !(f.completedEpisodes || []).length)
+      .map((f) => ({ titel: titelVon(f), url: f.url, anbieter: f.providerName || "", bild: f.thumbnail || "", typ: f.type || "" }));
+    const beide = er ? freundeKarte.fuerBeide(alle, (v) => genresVon(v.url), ich, er, plan.WISCHEN_MAX) : [];
+    const erlaubt = (t) => /^https?:/.test(t.url) && !folgenadresse.istFreieSeite(t.url) && !kennt.has(taste.titelSchluessel(t.titel)) && !istVersteckt(t.titel);
+    return plan.mischen([beide, vorgemerkt, rest].map((liste) => liste.filter(erlaubt)), taste.titelSchluessel);
   }
 
   /** Der Abend ist vorbei: austragen, der Titel gehoert wieder nur einem selbst. */
@@ -476,6 +586,54 @@
       gekonnt(await app.schicken(id, "empfehlung", { titel, url: was.url, anbieter: was.anbieter, bild: was.bild, typ: was.typ, text }));
       return { text: `„${titel}“ ist empfohlen.` };
     },
+    titelwahl() {
+      const offene = favoriten.filter((f) => f.lastWatchedAt || watchlist.istVorgemerkt(f));
+      const sortiert = neuesteZuerst(offene, (f) => f.lastWatchedAt).filter((f) => /^https?:/.test(String(f.url)) && !folgenadresse.istFreieSeite(f.url) && !istVersteckt(titelVon(f)));
+      return { titel: einmal(sortiert.map((f) => {
+        const gelesen = folgenadresse.lesen(f.url);
+        return { titel: titelVon(f), url: f.url, anbieter: f.providerName || "", bild: f.customThumbnail || f.thumbnail || "", typ: f.type || "", serie: Boolean(gelesen && !gelesen.filme),
+          staffel: (gelesen && gelesen.staffel) || Number(f.season) || 1, folge: (gelesen && gelesen.folge) || Number(f.episode) || 1 };
+      }), (t) => taste.titelSchluessel(t.titel), 80) };
+    },
+    async verabreden(id, was) { return gekonnt(await app.verabreden(id, was)); },
+    async termin(id, terminId, ja) { return gekonnt(await app.terminAntworten(id, terminId, ja === true)); },
+    terminStarten,
+    async terminAussen(id, terminId) {
+      await erstVerbinden();
+      // Die Post kommt kurz nach dem Stand.
+      await wartenBis(() => app.termin(id, terminId), 8000, "Dieser Termin gilt nicht mehr.");
+      return terminStarten(id, terminId);
+    },
+    async einladungAussen(id, raum, titel) {
+      await erstVerbinden();
+      const freund = app.freund(id);
+      if (!freund || runde.codeBeanstandung(String(raum || ""))) throw new Error("Diese Einladung gilt nicht mehr.");
+      einladungen.set(id, { id, von: freund, raum, titel: String(titel || "").slice(0, 120), at: Date.now() });
+      return einladung(id, true);
+    },
+    async aussuchen(id, vorschlaege) {
+      const freund = app.freund(id);
+      if (!freund) throw new Error("Das geht nur bei Freunden.");
+      if (!datenDa) throw new Error("Einen Moment noch, deine Titel werden geladen.");
+      return gekonnt(await app.wischenStarten(id, wischVorschlaege(freund, vorschlaege)));
+    },
+    wischen(id, rundeId, nr, ja) {
+      const treffer = app.wischen(id, rundeId, Number(nr), ja === true);
+      if (!treffer) throw new Error("Diese Runde gibt es nicht mehr.");
+      return { treffer };
+    },
+    async zusammen(id, rundeId, nr) {
+      const freund = app.freund(id);
+      const r = app.runden(id).find((x) => x.id === rundeId);
+      const t = r && r.titel[Number(nr)];
+      if (!freund || !t) throw new Error("Diese Runde gibt es nicht mehr.");
+      if (!freund.online && !freund.erreichbar) throw new Error(`${app.name(freund)} ist gerade nicht online. Verabredet euch dafür.`);
+      const raum = raumFuerFreund(freund);
+      const key = await gemeinsamTeilen(freund, t, raum, true);
+      const antwort = gekonnt(await client.einladen(id, raum, (eintrag(key, raum) || {}).title || t.titel));
+      await titelImRaumOeffnen(key, raum);
+      return antwort;
+    },
     async reagieren(id, folge, zeichen, text) {
       return gekonnt(await app.schicken(id, "reaktion", { key: taste.titelSchluessel(folge.titel), titel: folge.titel, staffel: folge.staffel, folge: folge.folge, zeichen, text }));
     }
@@ -535,7 +693,7 @@
         const zusammen = Boolean(hier) && (Boolean(f.online && f.spielt && raeume.mit(f.id) === hier) || schautMit(f, laeuft, andere));
         return { ...person(f), echt: f.name, spitz: f.spitz, online: f.online === true, schaut: Boolean(f.online && f.spielt), stoeren: Boolean(f.stoeren),
           favorit: f.favorit, melden: f.melden, sicht: f.sicht !== false, post: f.post, ungelesen: f.ungelesen, karte: f.karte, zusammen,
-          gefragt: gefragt.has(f.id),
+          gefragt: gefragt.has(f.id), erreichbar: f.erreichbar === true,
           lage: !f.online ? "Offline" : zusammen ? "Ihr schaut zusammen" : f.spielt ? `Schaut ${f.spielt.titel}${folge(f.spielt)}` : f.stoeren ? "Nicht stören" : "Online" };
       }),
       anfragen: status.anfragen.map(person),
@@ -543,6 +701,7 @@
       blockiert: status.blockiert.map(person),
       einladungen: [...einladungen.values()].map((e) => ({ ...person(app.freund(e.id) || e.von), titel: e.titel })),
       fragen: [...fragenMit.values()].map((e) => ({ ...person(app.freund(e.id) || e.von), titel: e.titel })),
+      termine: app.anstehendes().slice(0, 20).map((t) => ({ ...person(app.freund(t.freundId)), termin: t.id, was: t.was, wannText: t.wannText, stand: t.stand, ich: t.ich })),
       schautGerade: laeuft ? laeuft.titel : ""
     };
   }
@@ -551,7 +710,7 @@
   let meldeUhr = 0;
   function melden() {
     if (meldeUhr) return;
-    meldeUhr = setTimeout(() => { meldeUhr = 0; ereignis("freunde:stand", stand()); }, 60);
+    meldeUhr = setTimeout(() => { meldeUhr = 0; ereignis("freunde:stand", stand()); wacheMelden(); }, 60);
   }
 
   const einmal = (liste, schluessel, hoechstens) => {
@@ -596,5 +755,5 @@
     return leute.length ? freundeKarte.rangliste([{ id: "ich", name: ich.name, farbe: ich.farbe, zeichen: ich.zeichen, ich: true, karte: eigeneKarte() }, ...leute]) : [];
   }
 
-  module.exports = { starten, konfigurieren, wach, daten, spielt, getan, auftrag, stand, seite, rangliste, raumName, istFreundeRaum };
+  module.exports = { starten, konfigurieren, wach, sichtbar, wache, daten, spielt, getan, auftrag, stand, seite, rangliste, raumName, istFreundeRaum };
 })();

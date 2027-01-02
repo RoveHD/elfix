@@ -10,6 +10,7 @@ const { Freunde } = require("../src/freunde");
 const { FreundeApp } = require("../src/freunde-app");
 const { WatchpartyRaeume } = require("../src/watchparty-raeume");
 const karten = require("../src/freunde-karte");
+const post = require("../src/freunde-post");
 const { istFreundeRaum } = require("../shared/raumname");
 const { kernStarten } = require("./androidkern");
 
@@ -28,7 +29,7 @@ const geheim = (id) => crypto.createHash("sha256").update(id).digest("base64url"
 
 /** Das Handy: der Kern und ein Java, das nur Buch fuehrt. */
 async function handy() {
-  const h = { datei: "", dateien: {}, gemeldet: [], getan: [], fluechtig: [], fest: [], lage: {}, stand: {}, weg: [], steuerung: [] };
+  const h = { datei: "", dateien: {}, gemeldet: [], termine: [], wache: null, getan: [], fluechtig: [], fest: [], lage: {}, stand: {}, weg: [], steuerung: [] };
   const raeume = () => h.rufe("watchparty-bruecke.konfigurieren", { enabled: h.fest.length + h.fluechtig.length > 0, serverUrl: RELAY, rooms: [...h.fest, ...h.fluechtig],
     fluechtig: h.fluechtig, deviceName: "Handy", deviceId: "handy-1", deviceSecret: geheim("handy-1") });
   h.rufe = kernStarten({ hoechstens: 2500, ereignis(art, wert) {
@@ -36,6 +37,8 @@ async function handy() {
     if (art === "freunde:datei") h.datei = wert.text;
     if (art === "freunde:stand") h.stand = wert;
     if (art === "freunde:melden") h.gemeldet.push(wert);
+    if (art === "freunde:termin") h.termine.push(wert);
+    if (art === "freunde:wache") h.wache = wert;
     if (art === "freunde:frageweg") h.weg.push(wert.id);
     if (art === "watchparty:steuerung") h.steuerung.push(wert);
     if (art === "freunde:raeume") { h.fluechtig = wert.codes; raeume(); }
@@ -43,7 +46,7 @@ async function handy() {
       h.getan.push(wert);
       if (wert.was === "raumDazu") { h.fest.push(wert.raum); raeume(); }
       if (wert.was === "mitspielen") h.lage = { raum: wert.raum, key: wert.key };
-      setTimeout(() => h.rufe("freunde-bruecke.getan", wert.nr, wert.was === "lage" ? h.lage : {}, ""), 5);
+      setTimeout(() => h.rufe("freunde-bruecke.getan", wert.nr, wert.was === "lage" ? h.lage : wert.was === "anbieter" ? { da: !wert.url.includes("fremd") } : {}, ""), 5);
     }
   } });
   await h.rufe("profil-bruecke.starten", { dateien: {}, ordner: [], fernseher: false, name: "Elias" });
@@ -220,6 +223,63 @@ function rechner() {
   pruefe("Auch im Dauerraum: ihr schaut zusammen", await bis(() => h.stand.freunde?.[0]?.zusammen === true && h.stand.freunde[0].lage === "Ihr schaut zusammen"), h.stand.freunde);
   r.wp.verlasseStand("serie:naruto", "Bangus");
   pruefe("Geht David aus der Runde, kann man ihn wieder fragen", await bis(() => h.stand.freunde?.[0]?.zusammen === false), h.stand.freunde);
+
+  // --- Was schauen wir? ---
+  await h.rufe("freunde-bruecke.spielt", null);
+  h.lage = {};
+  const vorschlag = (title, n) => ({ title, url: `https://aniworld.to/anime/stream/wahl-${n}`, type: "anime", providerName: "AniWorld", image: "" });
+  const wenige = await h.auftrag("aussuchen", david.id, [vorschlag("Eins", 1), vorschlag("Zwei", 2)]);
+  pruefe("Mit zu wenigen Vorschlaegen beginnt keine Runde", wenige.ok === false && /zu wenige/.test(wenige.text), wenige);
+  const los = await h.auftrag("aussuchen", david.id, [vorschlag("Bleach", 0), ...["Eins", "Zwei", "Drei", "Vier", "Fuenf"].map((t, n) => vorschlag(t, n + 1))]);
+  pruefe("Das Handy startet eine Runde", los.ok, los);
+  const runde = await bis(() => r.app.runden(elias.id)[0]);
+  pruefe("David hat dieselben Vorschlaege - ohne den, den beide kennen", runde && runde.titel.length === 5 && !runde.titel.some((t) => t.titel === "Bleach"), runde);
+  r.app.wischen(elias.id, runde.id, 0, true);
+  r.app.wischen(elias.id, runde.id, 1, false);
+  const meine = async () => (await h.rufe("freunde-bruecke.seite", david.id)).verlauf.find((n) => n.art === "wischen");
+  const weit = await bis(async () => { const n = await meine(); return n && n.erWeit === 2 && n; }, 12000);
+  pruefe("Man sieht, wie weit David ist, aber nicht, was er mag", Boolean(weit) && !("er" in weit) && weit.treffer.length === 0, weit);
+  pruefe("Beide Ja: Treffer. Nur einer: keiner", (await h.auftrag("wischen", david.id, runde.id, 1, true)).treffer.length === 0
+    && (await h.auftrag("wischen", david.id, runde.id, 0, true)).treffer.join() === "0");
+  pruefe("David erfaehrt vom Treffer", await bis(() => r.gemeldet.some((t) => t.startsWith("Treffer mit") && t.endsWith("Eins")), 12000), r.gemeldet);
+  const zwei = await h.auftrag("zusammen", david.id, runde.id, 0);
+  const geladen = await bis(() => r.hinweise.find((x) => x.art === "einladung" && x.titel === "Eins"), 12000);
+  pruefe("Zusammen schauen laedt David in den Raum ein", zwei.ok && geladen && istFreundeRaum(geladen.raum), [zwei, r.hinweise]);
+  pruefe("Und oeffnet den Titel hier", await bis(() => h.getan.some((t) => t.was === "oeffnen" && t.raum === geladen.raum)), h.getan);
+
+  // --- Verabreden ---
+  await h.rufe("freunde-bruecke.wache", true);
+  await h.rufe("freunde-bruecke.sichtbar", true);
+  const wann = Date.now() + 40 * 60000;
+  const plan = await r.app.verabreden(elias.id, { titel: "Bleach", url: "https://aniworld.to/anime/stream/bleach", anbieter: "AniWorld", bild: "", typ: "serie", staffel: 1, folge: 12, wann });
+  pruefe("David schlaegt etwas vor", plan.ok, plan);
+  const termin = await bis(async () => (await h.jetzt()).termine[0]);
+  pruefe("Am Handy steht der Vorschlag, noch ohne Antwort", termin && termin.was === "Bleach S1 F12" && termin.stand === "offen" && termin.ich === null, termin);
+  pruefe("Die Wache kennt ihn fuer die Benachrichtigung", await bis(() => h.wache?.termine?.some((t) => t.id === termin.termin && t.ich === null)), h.wache);
+  const offen = post.oeffnen(r.app.paar(), h.wache.pub, post.verschliessen(r.app.paar(), h.wache.pub, { art: "text", text: "x", id: "0".repeat(16) }), true);
+  pruefe("Und hat den Schluessel, mit dem David schreibt", Boolean(offen) && h.wache.freunde[david.id].k === post.gemeinsam(r.app.paar(), h.wache.pub).toString("base64"), h.wache);
+  pruefe("Zusagen geht", (await h.auftrag("termin", david.id, termin.termin, true)).ok);
+  pruefe("David sieht: abgemacht", await bis(() => r.app.termine(elias.id)[0]?.stand === "steht"), r.app.termine(elias.id));
+  await warte(2700);
+  pruefe("40 Minuten vorher erinnert noch nichts", h.termine.length === 0, h.termine);
+  h.rufe.vor(26 * 60000);
+  pruefe("Eine Viertelstunde vorher schon", await bis(() => h.termine.some((t) => t.art === "bald" && t.id === termin.termin), 9000), h.termine);
+  h.rufe.vor(15 * 60000);
+  pruefe("Und wenn es losgeht", await bis(() => h.termine.some((t) => t.art === "jetzt" && t.laeuft === false), 9000), h.termine);
+  await warte(2700);
+  pruefe("Jedes genau einmal", h.termine.length === 2, h.termine);
+  h.getan.length = 0;
+  const beginnt = await h.auftrag("terminStarten", david.id, termin.termin);
+  const gemeinsam = h.getan.find((t) => t.was === "oeffnen");
+  pruefe("Der Raum geht auf, mit genau dieser Folge", beginnt.ok && gemeinsam?.raum === r.app.termine(elias.id)[0].raum
+    && (await h.rufe("watchparty-bruecke.eintraege")).some((e) => e.room === gemeinsam.raum && e.url.endsWith("/staffel-1/episode-12")), [beginnt, h.getan]);
+  const fremd = await r.app.verabreden(elias.id, { titel: "X", url: "https://fremd.example/x", anbieter: "", bild: "", typ: "film", wann: Date.now() + 42 * 60000 });
+  const zweiter = fremd.ok && await bis(async () => (await h.jetzt()).termine.find((t) => t.was === "X"));
+  await h.auftrag("termin", david.id, zweiter.termin, true);
+  h.rufe.vor(3 * 60000);
+  const ohne = await h.auftrag("terminStarten", david.id, zweiter.termin);
+  pruefe("Ohne den Anbieter dazu sagt das Handy warum", ohne.ok === false && /Anbieter/.test(ohne.text), ohne);
+  await h.rufe("freunde-bruecke.sichtbar", false);
 
   // --- Weg und wieder da ---
   await h.rufe("freunde-bruecke.wach", false);

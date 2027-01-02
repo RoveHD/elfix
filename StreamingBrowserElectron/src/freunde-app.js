@@ -142,17 +142,16 @@ class FreundeApp {
       if (!angekommen || angekommen.eigen || angekommen.nr <= this.gemeldetBis) continue;
       if (angekommen.art === "wischwahl") angekommen.treffer = this.treffer(eintrag.id, angekommen.zu).filter((titel) => !vorher.includes(titel));
       const text = this.postText(freund, angekommen);
-      if (text) neu.push([freund, text]);
+      if (text) neu.push([freund, text, angekommen]);
     }
     this.sichern();
     this.umgebung.geaendert();
     if (this.client.stand?.ich?.status === "stoeren") return;
     if (neu.length > 2) this.umgebung.melden(`${neu.length} neue Nachrichten von Freunden.`, neu.at(-1)[0]);
-    else for (const [freund, text] of neu) this.umgebung.melden(text, freund);
+    else for (const [freund, text, n] of neu) this.umgebung.melden(text, freund, n);
   }
 
   /** Was dazu zu sagen ist - leer, wenn es niemanden unterbrechen soll. */
-
   postText(freund, n) {
     const name = this.name(freund);
     if (n.art === "empfehlung") return `${name} empfiehlt dir ${n.titel}${n.text ? `: ${n.text}` : ""}`;
@@ -242,6 +241,9 @@ class FreundeApp {
     const antwort = await this.schicken(id, "terminantwort", { zu: terminId, ja: ja === true });
     return antwort.ok ? { ok: true, text: ja === true ? `Abgemacht: ${t.was}, ${t.wannText}. ELFIX erinnert dich.` : "Abgesagt." } : antwort;
   }
+
+  /** Der Termin ist schon aufgegangen: dazu kommt keine Erinnerung mehr. */
+  terminBegonnen(terminId) { this.erinnert.set(terminId, "jetzt"); this.sichern(); }
 
   /** Woran jetzt zu erinnern ist. Jedes kommt hier genau einmal heraus. */
   erinnerungen() {
