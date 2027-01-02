@@ -375,6 +375,8 @@ final class DirektWiedergabe {
             /** Die Seite kam nicht: einmal neu laden, statt 20 s lang die Fehlerseite zu lesen. */
             private boolean ausgefallen;
             private boolean nochmal;
+            /** Bis der zweite Anlauf losgeht - solange zaehlt kein "fertig" der Fehlerseite. */
+            private boolean wartet;
             @Override public void onReceivedError(WebView v, WebResourceRequest r,
                                                   android.webkit.WebResourceError e) {
                 if (r != null && r.isForMainFrame() && (e == null
@@ -432,13 +434,15 @@ final class DirektWiedergabe {
                     lauf.serverAntwort = Boolean.TRUE.equals(seitenHttpOk.get(v)) && !lauf.hauptFehler;
                     lauf.frei = 0;
                 }
-                if (gelesen || seite != view || !aktuell(id) || "about:blank".equals(u)) return;
+                if (gelesen || seite != view || !aktuell(id) || "about:blank".equals(u) || wartet) return;
                 if (ausgefallen && !nochmal) {
                     nochmal = true;
+                    wartet = true;
                     Log.i(CrashReporter.TAG, "Seite kam nicht, zweiter Versuch: " + CookieNetz.sichereUrl(url));
                     handler.postDelayed(() -> {
                         if (gelesen || seite != view || !aktuell(id)) return;
                         ausgefallen = false;
+                        wartet = false;
                         if (anfrageKopf == null || CookieNetz.webViewKopfzeilen(anfrageKopf).isEmpty()) view.loadUrl(url);
                         else view.loadUrl(url, CookieNetz.webViewKopfzeilen(anfrageKopf));
                     }, 1200);

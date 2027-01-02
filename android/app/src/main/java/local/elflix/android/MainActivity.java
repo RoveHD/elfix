@@ -1974,7 +1974,7 @@ public class MainActivity extends Activity {
             String label = String.valueOf(item.getTitle());
             WebView webView = currentWebView();
             if ("Neu laden".equals(label)) {
-                if (webView != null) webView.reload();
+                if (webView != null) seiteNeuLaden(webView);
             } else if ("Startseite des Anbieters".equals(label)) {
                 if (activeProvider != null) openProvider(activeProvider, activeProvider.startUrl);
             } else if ("Anbieter wechseln".equals(label)) {
@@ -2147,7 +2147,7 @@ public class MainActivity extends Activity {
         collapsedChrome.addView(browserFavoriteIcon, new LinearLayout.LayoutParams(dp(52), dp(52)));
         collapsedChrome.addView(TvViews.iconButton(this, R.drawable.ic_reload, () -> {
             WebView webView = currentWebView();
-            if (webView != null) webView.reload();
+            if (webView != null) seiteNeuLaden(webView);
         }), new LinearLayout.LayoutParams(dp(52), dp(52)));
 
         // Kept for the shared code paths (provider cycling, focus helpers) but no longer rendered:
@@ -11765,7 +11765,7 @@ public class MainActivity extends Activity {
         // Eine gescheiterte Seite traegt dieselbe Adresse wie die gewollte -
         // "schon da" ist sie trotzdem nicht. "Erneut versuchen" lud deshalb
         // gar nichts.
-        boolean sameUrl = !gescheiterteSeiten.remove(provider.id)
+        boolean sameUrl = gescheiterteSeiten.remove(provider.id) == null
             && webView.getUrl() != null && webView.getUrl().equals(url);
         if (!sameUrl) {
             showProviderLoading(provider);
@@ -12233,8 +12233,18 @@ public class MainActivity extends Activity {
         loadingOverlay = null;
     }
 
-    /** Anbieter, in deren WebView gerade eine Fehlerseite steht. */
-    private final Set<String> gescheiterteSeiten = new HashSet<>();
+    private android.net.ConnectivityManager.NetworkCallback netzHorcher;
+
+    /** Die Verbindung ist zurueck: leere Reihen und Kalender nachholen. */
+    private void nachNetzausfall() {
+        if (isFinishing() || isDestroyed()) return;
+        Log.i(TAG, "Netz wieder da - Gescheitertes wird nachgeholt");
+        if (kalender != null) kalender.nachAusfall();
+        if (empfehlungen != null && empfehlungen.nachAusfall()) empfehlungenGeaendert();
+    }
+
+    /** Je Anbieter die Adresse, an deren Stelle in seiner WebView gerade eine Fehlerseite steht. */
+    private final Map<String, String> gescheiterteSeiten = new HashMap<>();
     /** Wann eine Adresse zuletzt von selbst noch einmal geladen wurde. */
     private final Map<String, Long> seitenVersuche = new HashMap<>();
     /** So lange gilt der eine stille Versuch je Adresse als verbraucht. */
@@ -12248,7 +12258,7 @@ public class MainActivity extends Activity {
      * eine Fehlerseite da. Erst der zweite Ausfall wird gemeldet.
      */
     private void seiteGescheitert(Provider provider, WebView ansicht, String adresse, String meldung) {
-        gescheiterteSeiten.add(provider.id);
+        gescheiterteSeiten.put(provider.id, adresse);
         long jetzt = SystemClock.uptimeMillis();
         Long zuletzt = seitenVersuche.get(adresse);
         if ((zuletzt == null || jetzt - zuletzt > SEITENVERSUCH_MS) && Netz.vorhanden(this)) {
@@ -12258,7 +12268,7 @@ public class MainActivity extends Activity {
             ansicht.postDelayed(() -> {
                 if (provider != activeProvider || !"provider".equals(currentScreen)
                     || webViews.get(provider.id) != ansicht
-                    || !gescheiterteSeiten.remove(provider.id)) return;
+                    || !gescheiterteSeiten.remove(provider.id, adresse)) return;
                 showProviderLoading(provider);
                 ansicht.loadUrl(adresse);
             }, 1200);
@@ -12268,6 +12278,14 @@ public class MainActivity extends Activity {
         // ohne die Folgenseite davor nicht wieder oeffnen.
         boolean eigene = safeHost(adresse).equals(safeHost(provider.startUrl));
         showProviderError(provider, meldung, eigene ? adresse : provider.startUrl);
+    }
+
+    /** "Neu laden" von Hand. Stand da eine Fehlerkarte, macht sie der Ladeanzeige Platz. */
+    private void seiteNeuLaden(WebView ansicht) {
+        if (activeProvider != null && gescheiterteSeiten.remove(activeProvider.id) != null) {
+            showProviderLoading(activeProvider);
+        }
+        ansicht.reload();
     }
 
     private void showProviderError(Provider provider, String message) {
@@ -13244,16 +13262,6 @@ public class MainActivity extends Activity {
      * und die Seite ihre Scrollposition: eine Reihe, die nach zehn Sekunden
      * fertig wird, darf niemanden nach oben werfen.
      */
-    private android.net.ConnectivityManager.NetworkCallback netzHorcher;
-
-    /** Die Verbindung ist zurueck: leere Reihen und Kalender nachholen. */
-    private void nachNetzausfall() {
-        if (isFinishing() || isDestroyed()) return;
-        Log.i(TAG, "Netz wieder da - Gescheitertes wird nachgeholt");
-        if (kalender != null) kalender.nachAusfall();
-        if (empfehlungen != null && empfehlungen.nachAusfall()) empfehlungenGeaendert();
-    }
-
     private void empfehlungenGeaendert() {
         if (!"home".equals(currentScreen)) return;
         heroVorschlagAuffrischen();
@@ -16792,7 +16800,10 @@ public class MainActivity extends Activity {
             // openProvider() setzt es zurueck, sobald ELFIX selbst navigiert.
             // Bei einer gescheiterten Seite bleibt die Ladeanzeige stehen: dahinter
             // liegt die Fehlerseite des Browsers, und der zweite Versuch laeuft schon.
-            if (provider == activeProvider && !gescheiterteSeiten.contains(provider.id)) hideProviderLoading();
+            // Ist es dagegen eine andere Seite, ist der Ausfall von eben erledigt.
+            String gescheitert = gescheiterteSeiten.get(provider.id);
+            if (gescheitert != null && !isSameUrl(url, gescheitert)) gescheiterteSeiten.remove(provider.id);
+            if (provider == activeProvider && !gescheiterteSeiten.containsKey(provider.id)) hideProviderLoading();
             if (provider == activeProvider) rahmenKandidatSuchen(view);
             if (shouldBlockProviderNavigation(provider, url)) return;
             // Vor der TV-Navigation: was Werbung ist, soll schon weg sein,
