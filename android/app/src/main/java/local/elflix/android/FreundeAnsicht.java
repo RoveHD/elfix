@@ -635,7 +635,7 @@ final class FreundeAnsicht {
         karte.addView(abstand(text("Gewischt: du " + ich + " · " + (f == null ? "" : f.optString("name")) + " " + n.optInt("er"), 13, eigen ? 0xCCFFFFFF : Theme.TEXT_SECONDARY, false), 3));
         if (f == null) return karte;
         for (JSONObject t : liste(n, "treffer")) {
-            TextView zeile = knopf("♥  " + t.optString("titel"), false, () -> trefferWahl(f, t));
+            TextView zeile = knopf(WischAnsicht.HERZ + "  " + t.optString("titel"), false, () -> trefferWahl(f, t));
             zeile.setGravity(Gravity.CENTER_VERTICAL);
             zeile.setMaxLines(2);
             zeile.setMinHeight(dp(46));

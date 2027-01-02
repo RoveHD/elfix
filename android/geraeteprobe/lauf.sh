@@ -20,7 +20,8 @@ for versuch in 1 2 3; do
   adb shell settings put global window_animation_scale 0
   adb shell settings put global transition_animation_scale 0
   # Eigene Bildebenen des WebViews sind das, woran die Grafikemulation stirbt.
-  adb shell "echo '_ --disable-features=WebViewSurfaceControl' > /data/local/tmp/webview-command-line; chmod 644 /data/local/tmp/webview-command-line"
+  # Dasselbe gilt fuer Videobilder aus dem Geraete-Decoder: hier rechnet der WebView sie selbst.
+  adb shell "echo '_ --disable-features=WebViewSurfaceControl --disable-accelerated-video-decode' > /data/local/tmp/webview-command-line; chmod 644 /data/local/tmp/webview-command-line"
   adb install -g "$apk"
   timeout 720 node "$hier/probe.js" "$art" 2>&1 | tee "$BILDER/probe-$versuch.txt"
   ergebnis=${PIPESTATUS[0]}

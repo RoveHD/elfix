@@ -447,6 +447,15 @@ async function bilderUndSeiten() {
     if (ART === "tv") schale("input keyevent 20"); else schale("input swipe 500 1500 500 900 300");
     await warte(700);
   }
+  if (ART === "handy") {
+    // Der vierte Titel liegt rechts ausserhalb seiner Reihe.
+    const reihe = sicht().findLast(passt("Qaprobe"));
+    for (let i = 0; reihe && i < 3 && !gesehen.has("VQ"); i += 1) {
+      schale(`input swipe 950 ${Math.round(reihe.y)} 250 ${Math.round(reihe.y)} 300`);
+      await warte(900);
+      if (sicht().some(passt("VQ"))) gesehen.set("VQ", true);
+    }
+  }
   bild("titelbilder-unten");
   pruefe("Kein Platzhalter, wo es ein Bild gibt", !["QA", "WZ", "YX"].some((x) => gesehen.has(x)), [...gesehen.keys()]);
   if (ART === "handy") pruefe("Ohne jedes Bild bleiben die Anfangsbuchstaben", gesehen.has("VQ"), [...gesehen.keys()]);

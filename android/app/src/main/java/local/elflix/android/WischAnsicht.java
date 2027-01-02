@@ -47,6 +47,8 @@ final class WischAnsicht {
     private static final float DAHINTER = 0.93f;
     private static final int GRUEN = 0xFF1FC77A;
     private static final int ROT = 0xFFFF4F6D;
+    /** Mit dem Zusatz bleibt es ein Zeichen in unserer Farbe; sonst malt Android ein rotes Emoji. */
+    static final String HERZ = "♥\uFE0E";
     private static final int GELB = 0xFFF5B72E;
 
     private final Activity activity;
@@ -130,9 +132,9 @@ final class WischAnsicht {
         LinearLayout unten = new LinearLayout(activity);
         unten.setGravity(Gravity.CENTER);
         unten.setPadding(dp(20), dp(14), dp(20), dp(26));
-        zurueckKnopf = rund("↶", "Letzte Karte zurück", GELB, 48, 20, this::zuruecknehmen);
+        zurueckKnopf = rund("↶", "Letzte Karte zurück", GELB, 48, 26, this::zuruecknehmen);
         neinKnopf = rund("✕", "Nein", ROT, 68, 28, () -> waehlen(false));
-        jaKnopf = rund("♥", "Ja", GRUEN, 68, 28, () -> waehlen(true));
+        jaKnopf = rund(HERZ, "Ja", GRUEN, 68, 28, () -> waehlen(true));
         unten.addView(zurueckKnopf);
         unten.addView(neinKnopf);
         unten.addView(jaKnopf);
@@ -378,7 +380,7 @@ final class WischAnsicht {
         paar.setGravity(Gravity.CENTER);
         paar.setPadding(0, dp(20), 0, dp(20));
         paar.addView(ring(umgebung.ich()));
-        TextView herz = text("♥", 32, Color.WHITE, true);
+        TextView herz = text(HERZ, 32, Color.WHITE, true);
         herz.setPadding(dp(14), 0, dp(14), 0);
         paar.addView(herz);
         paar.addView(ring(freund));
